@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline';">
+  <title>Orchid Session</title>
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="../../dist/renderer/renderer.css">
+</head>
+<body>
+  <div id="session-bar">
+    <span class="session-status-dot starting" id="status-dot"></span>
+    <span id="session-title">Starting...</span>
+    <span id="session-info"></span>
+  </div>
+  <div id="terminal-host"></div>
+  <script src="../../dist/renderer/session-renderer.js"></script>
+</body>
+</html>

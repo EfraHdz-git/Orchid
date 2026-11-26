@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor">
+  <!-- Upper left petal -->
+  <path d="M 7.5 3.5 C 5 4.5, 3.5 7, 4 9.5 C 4.5 11, 6 11.5, 7.5 11 C 9 10.5, 10 9, 9.5 7 C 9.2 5.2, 8.5 4, 7.5 3.5 Z" opacity="0.85"/>
+  <!-- Upper right petal -->
+  <path d="M 16.5 3.5 C 19 4.5, 20.5 7, 20 9.5 C 19.5 11, 18 11.5, 16.5 11 C 15 10.5, 14 9, 14.5 7 C 14.8 5.2, 15.5 4, 16.5 3.5 Z" opacity="0.85"/>
+  <!-- Side petal left -->
+  <path d="M 5 12 C 3 13.5, 3 16, 4.5 17.5 C 6 18.5, 8 18, 9 16.5 C 9.8 15, 9 13.5, 7.5 12.5 C 6.5 12, 5.5 11.8, 5 12 Z" opacity="0.7"/>
+  <!-- Side petal right -->
+  <path d="M 19 12 C 21 13.5, 21 16, 19.5 17.5 C 18 18.5, 16 18, 15 16.5 C 14.2 15, 15 13.5, 16.5 12.5 C 17.5 12, 18.5 11.8, 19 12 Z" opacity="0.7"/>
+  <!-- Center lip petal (characteristic orchid feature) -->
+  <path d="M 12 10 C 9.5 11, 8.5 14, 9.5 16.5 C 10.5 18.5, 13.5 18.5, 14.5 16.5 C 15.5 14, 14.5 11, 12 10 Z"/>
+  <!-- Column (center) -->
+  <circle cx="12" cy="11.5" r="1.2" opacity="0.6"/>
+</svg>

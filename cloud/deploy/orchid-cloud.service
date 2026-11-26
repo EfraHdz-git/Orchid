@@ -1,0 +1,21 @@
+[Unit]
+Description=Orchid Cloud API (classifier + event hub)
+After=network.target
+
+[Service]
+Type=simple
+User=ec2-user
+Group=ec2-user
+WorkingDirectory=/var/www/api/orchid
+# Non-secret config lives here; secrets (API keys) go in /etc/orchid-cloud.env
+# which has an SELinux-friendly context set up by remote-setup.sh
+EnvironmentFile=/etc/orchid-cloud.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/var/www/api/orchid/venv/bin/python -m uvicorn orchid_cloud.app:app --host 0.0.0.0 --port 8421 --log-level info --proxy-headers
+Restart=on-failure
+RestartSec=3
+StandardOutput=append:/var/log/orchid-cloud.log
+StandardError=append:/var/log/orchid-cloud.log
+
+[Install]
+WantedBy=multi-user.target
