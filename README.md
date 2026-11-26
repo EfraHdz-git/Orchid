@@ -151,6 +151,8 @@ npm run dev
 
 Portfolio project, used privately by the author to supervise his own Claude Code sessions. The VS Code extension, local engine and Orchid Cloud are the active path. The Electron desktop shell is an earlier experiment and is not maintained at the same level. The cloud event hub is in-memory by design for a single instance; a shared pub/sub layer would be required for horizontal scaling. There is no automated test suite in the current working tree; earlier tests targeted modules that were removed during the move to the hook-based architecture.
 
+> **About this repository.** This is a public snapshot of a project I develop privately. It was published with credentials, account identifiers and private data removed, so its history starts at publication.
+
 ## Author
 
 Built by Efraim Hernandez · https://efraprojects.com
