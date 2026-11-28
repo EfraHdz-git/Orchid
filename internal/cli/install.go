@@ -56,7 +56,9 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	command := fmt.Sprintf("%q hook claude-code --timeout %d", filepath.ToSlash(o.exe), o.timeout)
 	return editSettings(o, stdout, stderr, func(groups []json.RawMessage) []json.RawMessage {
 		ours, _ := json.Marshal(map[string]any{
-			"matcher": "*",
+			// ".*" rather than "*": older Claude Code versions treat the matcher
+			// as a regex, where "*" is invalid and silently matches nothing.
+			"matcher": ".*",
 			"hooks":   []map[string]any{{"type": "command", "command": command, "timeout": o.timeout}},
 		})
 		return append(withoutOwlid(groups), ours)
