@@ -130,7 +130,8 @@ func runService(args []string, stdout, stderr io.Writer) int {
 			return ExitError
 		}
 		for path, content := range plan.files {
-			if err := os.MkdirAll(filepath.Dir(path), 0o755); err == nil {
+			err := os.MkdirAll(filepath.Dir(path), 0o755)
+			if err == nil {
 				err = os.WriteFile(path, []byte(content), 0o644)
 			}
 			if err != nil {
