@@ -25,7 +25,7 @@ func (cm *CommandMatch) matches(c *Command, d Decision) bool {
 	if len(cm.FlagsAny) > 0 {
 		flags := flagNames(args)
 		hit := slices.ContainsFunc(cm.FlagsAny, func(f string) bool { return slices.Contains(flags, f) })
-		if !hit && !(restrictive && slices.ContainsFunc(args, mayBeFlag)) {
+		if !hit && (!restrictive || !slices.ContainsFunc(args, mayBeFlag)) {
 			return false
 		}
 	}

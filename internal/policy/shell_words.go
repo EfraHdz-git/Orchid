@@ -91,7 +91,7 @@ func (s *scope) fields(parts []syntax.WordPart, split bool) []Arg {
 		case *syntax.DblQuoted:
 			b.started = true // "" is still an argument
 			for j, q := range p.Parts {
-				var qn syntax.WordPart = next
+				qn := syntax.WordPart(next)
 				if j+1 < len(p.Parts) {
 					qn = p.Parts[j+1]
 				}

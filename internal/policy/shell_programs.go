@@ -45,7 +45,7 @@ var execEnvPrefixes = []string{"DYLD_", "GIT_CONFIG_KEY_", "GIT_CONFIG_VALUE_", 
 var safeEnvValues = flagSet("", "true", "false", ":", "cat", "less", "more", "vi", "vim", "nano")
 
 func envRisk(name, value string, known bool) string {
-	risky := execEnv[name] && !(known && safeEnvValues[value])
+	risky := execEnv[name] && (!known || !safeEnvValues[value])
 	for _, p := range execEnvPrefixes {
 		risky = risky || strings.HasPrefix(strings.ToUpper(name), p)
 	}
@@ -153,7 +153,7 @@ var packageExecValueFlags = flagSet("-p", "--package", "-w", "--workspace", "--f
 func (a *analyzer) packageExec(cmd Command, prog string, args []Arg) ([]Command, bool) {
 	rest := args
 	if prog != "npx" && prog != "bunx" {
-		if len(args) == 0 || !args[0].exact() || (args[0].Value != "exec" && !(prog == "npm" && args[0].Value == "x")) {
+		if len(args) == 0 || !args[0].exact() || (args[0].Value != "exec" && (prog != "npm" || args[0].Value != "x")) {
 			return nil, false
 		}
 		rest = args[1:]
