@@ -25,13 +25,15 @@ func fileCall(kind event.Kind, path string) *event.ToolCall {
 
 // The corpus: commands an agent (or an injected prompt) could use to slip a
 // risky action past a naive prefix or substring matcher.
+type corpusCase struct {
+	cmd      string
+	decision Decision
+	rule     string
+}
+
 func TestShellCorpus(t *testing.T) {
 	ev := builtinEvaluator(t)
-	cases := []struct {
-		cmd      string
-		decision Decision
-		rule     string
-	}{
+	cases := []corpusCase{
 		// Plain allows
 		{"ls -la", Allow, "shell.read_only"},
 		{"git status && git diff --stat", Allow, "git.read"},
@@ -110,6 +112,7 @@ func TestShellCorpus(t *testing.T) {
 		{"terraform apply -auto-approve", Escalate, "infra.mutate"},
 		{"some-unknown-tool --go", Escalate, ""},
 	}
+	cases = append(cases, evasionCorpus...) // eval_evasion_test.go
 	for _, tc := range cases {
 		got := ev.Evaluate(shellCall(tc.cmd))
 		if got.Decision != tc.decision || got.RuleID != tc.rule {

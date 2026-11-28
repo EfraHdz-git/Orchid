@@ -34,21 +34,26 @@ func (r *Rule) matchesCall(tc *event.ToolCall, e *env) bool {
 }
 
 // matchesCommand applies a rule to one simple command of a shell call.
-func (r *Rule) matchesCommand(tc *event.ToolCall, c *Command, e *env) bool {
+// uncertain is true when only a wildcard or run-time path may match a path
+// pattern: such a match never allows, and a deny becomes an escalation.
+func (r *Rule) matchesCommand(tc *event.ToolCall, c *Command, e *env) (ok, uncertain bool) {
 	m := &r.Match
 	if m.OutsideCwd || !kindOK(m.Kind, event.KindShell) || !toolOK(m.Tool, tc.Tool) {
-		return false
+		return false, false
 	}
 	if c.RedirectOnly && (m.Command != nil || len(m.Path) == 0) {
-		return false // redirect targets only answer path rules
+		return false, false // redirect targets only answer path rules
 	}
 	if m.Command != nil && !m.Command.matches(c, r.Decision) {
-		return false
+		return false, false
 	}
-	if len(m.Path) > 0 && !slices.ContainsFunc(c.Paths, func(p string) bool { return e.pathMatches(m, p) }) {
-		return false
+	if len(m.Path) == 0 || slices.ContainsFunc(c.Paths, func(p string) bool { return e.pathMatches(m, p) }) {
+		return true, false
 	}
-	return true
+	if r.Decision != Allow && slices.ContainsFunc(c.Globs, func(g PathGlob) bool { return e.globMayMatch(m, g) }) {
+		return true, true
+	}
+	return false, false
 }
 
 func kindOK(kinds []event.Kind, k event.Kind) bool {
@@ -57,79 +62,6 @@ func kindOK(kinds []event.Kind, k event.Kind) bool {
 
 func toolOK(tools []string, t string) bool {
 	return len(tools) == 0 || slices.Contains(tools, t)
-}
-
-// matches tests a command matcher. Arguments computed at run time cannot be
-// checked, so for restrictive rules (escalate, deny) an unknown argument is
-// treated as a possible match: "git push $FLAGS" escalates like "--force".
-func (cm *CommandMatch) matches(c *Command, d Decision) bool {
-	if !slices.ContainsFunc(cm.Program, func(p string) bool { return globFold(p, c.Program) }) {
-		return false
-	}
-	unknownMatches := d != Allow && slices.ContainsFunc(c.Args, func(a Arg) bool { return !a.Literal })
-	if len(cm.Subcommand) > 0 {
-		sub, known := subcommand(c.Args)
-		if (known && !slices.Contains(cm.Subcommand, sub)) || (!known && !unknownMatches) {
-			return false
-		}
-	}
-	if len(cm.FlagsAny) > 0 && !unknownMatches {
-		flags := flagNames(c.Args)
-		if !slices.ContainsFunc(cm.FlagsAny, func(f string) bool { return slices.Contains(flags, f) }) {
-			return false
-		}
-	}
-	if len(cm.ArgsAny) > 0 && !unknownMatches {
-		hit := slices.ContainsFunc(c.Args, func(a Arg) bool {
-			return slices.ContainsFunc(cm.ArgsAny, func(p string) bool { return globFold(p, a.Value) })
-		})
-		if !hit {
-			return false
-		}
-	}
-	return true
-}
-
-// subcommand returns the first non-flag argument; known is false when an
-// argument computed at run time comes first.
-func subcommand(args []Arg) (sub string, known bool) {
-	for _, a := range args {
-		if !a.Literal {
-			return "", false
-		}
-		if !strings.HasPrefix(a.Value, "-") {
-			return a.Value, true
-		}
-	}
-	return "", true
-}
-
-// flagNames expands "-rf" to [r f] and "--force-with-lease=x" to
-// [force-with-lease]. Arguments after "--" are not flags.
-func flagNames(args []Arg) []string {
-	var out []string
-	for _, a := range args {
-		v := a.Value
-		switch {
-		case !a.Literal || len(v) < 2 || v[0] != '-':
-			continue
-		case v == "--":
-			return out
-		case strings.HasPrefix(v, "--"):
-			name, _, _ := strings.Cut(v[2:], "=")
-			out = append(out, name)
-		default:
-			for _, ch := range v[1:] {
-				out = append(out, string(ch))
-			}
-		}
-	}
-	return out
-}
-
-func globFold(pattern, s string) bool {
-	ok, err := path.Match(strings.ToLower(pattern), strings.ToLower(s))
-	return err == nil && ok
 }
 
 // pathMatches tests p against the rule's path and path_not patterns.

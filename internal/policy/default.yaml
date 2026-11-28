@@ -78,6 +78,24 @@ rules:
     match:
       command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "notify"] }
 
+  # ── Persistence: files that make later commands run code (high) ─────────
+  - id: persistence.startup_files
+    tier: high
+    decision: escalate
+    message: Changes shell or git startup configuration, which runs commands in later sessions.
+    match:
+      kind: [file_write, shell]
+      path: ["~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.profile", "~/.zshrc", "~/.zshenv", "~/.zprofile",
+             "~/.config/fish/config.fish", "~/.gitconfig", "~/.config/git/config", "**/.git/hooks/**"]
+
+  - id: persistence.git_config
+    tier: high
+    decision: escalate
+    message: Edits a repository's git config, which can make git run commands (core.fsmonitor, core.pager, aliases).
+    match:
+      kind: [file_write]
+      path: ["**/.git/config"]
+
   - id: owlid.read
     tier: low
     decision: allow
@@ -198,6 +216,14 @@ rules:
     match:
       command: { program: ["git"], subcommand: ["reset", "clean", "gc", "prune", "filter-branch", "filter-repo", "reflog"] }
 
+  - id: git.exec_options
+    tier: high
+    decision: escalate
+    message: These git options can run arbitrary commands (-c config such as core.fsmonitor, --upload-pack, grep -O).
+    match:
+      command: { program: ["git"], args_any: ["-c", "--config-env*", "--upload-pack*", "--receive-pack*", "--exec=*",
+                                              "--open-files-in-pager*", "-O*", "--exec-path=*"] }
+
   # ── Read-only shell ───────────────────────────────────────────────────────
   - id: shell.read_only
     tier: low
@@ -208,7 +234,8 @@ rules:
                   "printf", "which", "where", "whereis", "whoami", "id", "date", "hostname", "uname", "grep", "egrep", "fgrep",
                   "rg", "ag", "find", "fd", "tree", "file", "stat", "du", "df", "sort", "uniq", "cut", "tr", "diff", "cmp",
                   "comm", "basename", "dirname", "realpath", "readlink", "jq", "yq", "true", "false", "test", "[", "sleep",
-                  "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee"]
+                  "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee",
+                  "command"]
 
   - id: shell.builtins
     tier: low
@@ -263,6 +290,27 @@ rules:
     message: Runs inline code that Owlid cannot inspect.
     match:
       command: { program: ["python", "python3", "py", "node", "deno", "bun", "ruby", "perl", "php"], flags_any: ["c", "e", "eval", "p", "print", "r"] }
+
+  - id: build.go_exec
+    tier: high
+    decision: escalate
+    message: These go flags run an arbitrary program around the build or tests (-exec, -toolexec, -vettool).
+    match:
+      command: { program: ["go"], args_any: ["-exec*", "--exec*", "-toolexec*", "--toolexec*", "-vettool*", "--vettool*"] }
+
+  - id: build.go_env_write
+    tier: medium
+    decision: escalate
+    message: Changes the persistent go environment (GOFLAGS, CC, ...), which later builds use.
+    match:
+      command: { program: ["go"], subcommand: ["env"], flags_any: ["w", "u"] }
+
+  - id: build.make_eval
+    tier: medium
+    decision: escalate
+    message: Runs make rules given inline or on standard input.
+    match:
+      command: { program: ["make", "gmake"], args_any: ["--eval*", "-E*", "-", "-f-", "--file=-", "--makefile=-", "/dev/stdin"] }
 
   - id: build.containers_read
     tier: low
