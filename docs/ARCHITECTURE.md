@@ -1,0 +1,399 @@
+# Orchid v1 Architecture
+
+> Status: design, pre-implementation. Orchid is a working name (see [Open questions](#17-open-questions)).
+> The v0 Python implementation is preserved under the `v0-python` tag.
+
+## 1. Purpose
+
+AI coding agents are most useful when they run unattended and most dangerous at the same moment. Developers now run many agents at once (Claude Code, Codex, Gemini CLI, Cursor) across several machines, and every one of them either interrupts constantly or runs with permissions nobody is watching.
+
+**Orchid is an open-source supervision layer for AI coding agents.** It sits on the hooks that agents already expose and decides, for every action:
+
+1. **Rules settle the obvious cases** (deterministic, explainable, instant).
+2. **A lead agent handles the ambiguous ones** (optional LLM, bring your own model).
+3. **Humans are asked only about what is actually risky**, on whatever surface they are already using: the terminal, a phone, Slack, or their AI assistant (Claude, ChatGPT, Gemini).
+
+Every decision is recorded in a tamper-evident audit log that doubles as a training dataset.
+
+The same core scales from one developer to a team: in team mode, risky actions route to whoever owns that risk (a staff engineer, the platform team, security), which turns Orchid into change management for AI agents.
+
+## 2. Design principles
+
+| # | Principle | Consequence |
+|---|---|---|
+| P1 | **The model advises, the human decides.** | No LLM (lead agent, ChatGPT, Claude, Gemini) can approve a risky action. Decisions require a human gesture on a surface the model cannot operate. |
+| P2 | **Supervise actions, never people.** | Orchid reports agent actions that cross a policy line. It never collects prompts, conversations, keystrokes or productivity metrics. |
+| P3 | **Local-first.** | Raw session data never leaves the machine. Only escalations and metadata leave, and only if policy allows. |
+| P4 | **Fail safe, not open.** | If anything is unreachable, critical rules still enforce and everything else falls back to the agent's native prompt. Never a silent allow. |
+| P5 | **Agent-agnostic.** | One canonical event model; thin adapters per agent. |
+| P6 | **Stay out of the inner loop.** | At the desk, Orchid is quiet. Waiting on a human is the last resort, not the default. |
+| P7 | **Structured decisions only.** | Approve, deny, answer a structured question, stop. No free-form text injected into a running session. |
+| P8 | **Every decision is data.** | The audit log is designed as a dataset from day one (context, decision, decider, outcome). |
+| P9 | **Policy is code.** | Policies live in files, are reviewed in PRs, and are visible to everyone they apply to. |
+
+## 3. Operating modes
+
+| Mode | Who | Orchid's behavior |
+|---|---|---|
+| **Solo, at desk** | One developer, present | Logs everything, enforces critical rules, routes routine prompts to the agent's native UI, runs the attention router ("terminal 4 has waited 8 min"). |
+| **Solo, away** | One developer, away | Escalations go to remote surfaces: push, Slack, AI assistant. Unanswered approvals park instead of failing open. |
+| **Team** | Developers plus approvers | Escalations route by risk ownership defined in repo policy (two-person rule supported). Hub provides inbox, audit, reports and exports. |
+
+Presence (present, away, unknown) is detected per machine from OS idle time and recent local interaction. Policy can treat each state differently. Escalations to other people ignore the developer's presence.
+
+## 4. System overview
+
+```mermaid
+flowchart LR
+  subgraph M["Developer machine (one daemon per user)"]
+    A1["Claude Code"] --> H["orchid hook &lt;agent&gt;"]
+    A2["Codex CLI"] --> H
+    A3["Gemini CLI"] --> H
+    A4["Cursor"] --> H
+    A5["other CLIs via orchid run / shims"] --> D
+    H -- "local IPC" --> D["orchid daemon<br/>policy · lead agent · approvals<br/>audit (SQLite) · outbox · local UI"]
+    H -. "daemon down" .-> S["offline policy snapshot"]
+    D --> N1["local notifiers<br/>(desktop, ntfy)"]
+  end
+  D -- "outbound only (wss/https)<br/>classes B, C, D" --> HUB
+  subgraph HUB["orchid hub (self-hosted or Orchid Cloud)"]
+    I["inbox · routing · identity"]
+    MCP["MCP server + MCP Apps card"]
+    NT["notifiers: Slack, ChatGPT Events,<br/>Claude trigger, ntfy, email"]
+    X["exports: OpenTelemetry, webhook, SIEM"]
+    P["passkey approval page"]
+  end
+  MCP <--> C1["Claude / ChatGPT / Gemini /<br/>Claude Code / Cursor (as MCP clients)"]
+```
+
+A single Go binary, `orchid`, provides every role (`hook`, `daemon`, `hub`, CLI). The hub is optional: a solo developer can run without it.
+
+## 5. Components
+
+### 5.1 Hook adapter: `orchid hook <agent>`
+
+Invoked by the agent for each hooked event. Must start and answer fast (target: under 20 ms when rules decide).
+
+- Reads the agent-specific hook JSON from stdin and translates it to a canonical `ToolCall` (section 6).
+- Sends it to the daemon over local IPC (Unix domain socket; Go supports AF_UNIX on Windows 10+, named pipe as fallback).
+- Translates the `Decision` back into the agent's expected output (JSON fields, exit codes).
+- **If the daemon is unreachable**: evaluates the offline snapshot (critical rules only). Match means deny. No match means `ask`, which hands the decision to the agent's native permission prompt. It never returns a silent allow.
+- Its client timeout is always derived from the agent's configured hook timeout minus a safety margin, so the adapter can never give up before the daemon has answered. (The v0 design flaw: the hook gave up at 120 s while the server held for 600 s, which allowed the action.)
+
+### 5.2 Daemon: `orchid daemon`
+
+Per-user background process. Owns all decisions on the machine.
+
+**Decision pipeline** for each `ToolCall`:
+
+```
+grants ─► rules ─► lead agent (optional) ─► human ─► park
+  │         │            │                     │        │
+ allow   allow/deny/   allow-low-risk /     decision   deny with
+ (one-   escalate      recommend /                     "parked as
+ time)                 escalate                        request X"
+```
+
+1. **Grants**: a matching one-time grant (5.2.3) allows immediately.
+2. **Rules engine** (section 7): returns allow, deny or escalate with the matched rule id and tier.
+3. **Lead agent** (5.2.1): only for `escalate` results not marked critical. May resolve low-risk items within its authority, otherwise annotates the escalation with an explanation and recommendation.
+4. **Human**: routed by mode, presence and policy (section 9).
+5. **Park**: if no human answers within `hold_timeout`, the tool call is denied with an explicit message and the request stays open.
+
+#### 5.2.1 Lead agent
+
+An LLM-backed supervisor with bounded authority. Pluggable providers: Anthropic API, Amazon Bedrock, OpenAI, local models (Ollama / llama.cpp).
+
+| May | May not |
+|---|---|
+| Explain any action in plain language, with risk and safer alternatives | Approve anything at tier `critical` or `high` |
+| Answer `AskUserQuestion` clarifications from the user's past answers, above a confidence threshold | Answer questions that the policy marks as decision questions |
+| Triage end-of-turn events across sessions into one digest | Read data outside the event and its local context |
+| Detect stuck agents (repeated failures, loops), idle waits and cross-session file conflicts | Act without an audit record (`decided_by: lead-agent`) |
+
+#### 5.2.2 Attention router
+
+At the desk, Orchid does not interrupt routine work. It watches waiting time and failure patterns across sessions and raises only meaningful signals (a session blocked on a prompt for N minutes, a test failing N times in a row, two agents editing the same file).
+
+#### 5.2.3 Parking and one-time grants
+
+Remote humans can be slower than any hook timeout. Instead of holding forever or allowing after a timeout:
+
+1. After `hold_timeout`, the hook returns deny: `Parked as request <id>; awaiting approval. End your turn.`
+2. The request stays open in the inbox.
+3. When a human approves later, Orchid creates a **one-time grant**: `sha256(session_id, tool_name, canonical(tool_input))`, single use, with an expiry (default 24 h).
+4. When the user tells the agent to continue, the agent retries the same call, the grant matches, and the action proceeds.
+
+No session is resumed or written to externally (no `--resume` races). For background sessions that Orchid itself launched headless, the daemon may resume them automatically.
+
+#### 5.2.4 Audit store and outbox
+
+- SQLite (pure-Go driver, no cgo). Append-only `audit` table plus an `outbox` for events bound for the hub.
+- Each record is **hash-chained** (`prev_hash`) and **signed** with a per-device Ed25519 key, so it is tamper-evident.
+- Outbox delivery is idempotent (event ids) with a checkpoint that advances only on acknowledgment, and exponential backoff when the hub is down.
+
+#### 5.2.5 Local UI
+
+React + Vite single-page app compiled into the binary (`go:embed`) and served on `localhost`. Screens: live sessions, pending items, audit search, and a policy tester ("would this command be allowed?").
+
+### 5.3 Hub: `orchid hub`
+
+Optional server. One binary plus Postgres (SQLite for single-user). Can be **self-hosted** (in a company network, behind its SSO) or used as **Orchid Cloud** (hosted, multi-tenant).
+
+- **Daemon gateway**: authenticated outbound websocket per device. The hub never connects to developer machines.
+- **Inbox and routing**: pending escalations, approver groups, the two-person rule, fallback chains.
+- **Identity**: device enrollment (`orchid login`, device-code flow), OIDC SSO for people, passkeys (WebAuthn) for approvals.
+- **MCP server**: Streamable HTTP with OAuth 2.1, plus an MCP Apps approval card (section 10).
+- **Notifiers**: Slack, ntfy, email, webhook, ChatGPT MCP Events, Claude scheduled-task API trigger, Gemini scheduled digest.
+- **Exports**: OpenTelemetry logs, signed webhooks, SIEM-friendly JSON, signed audit export for auditors.
+- **Dashboard** (5 screens): Inbox, Audit, Reports, Policy (read-only, from repos), Team.
+
+### 5.4 CLI
+
+| Command | Purpose |
+|---|---|
+| `orchid init <agent>` | Install hooks for an agent (idempotent, reversible with `orchid uninstall`) |
+| `orchid doctor` | Health check with scriptable exit codes (0 healthy, 1 degraded, 2 unhealthy) |
+| `orchid policy test "<cmd>"` | Show how a command or tool call would be decided and why |
+| `orchid run <cmd>` / `orchid shim add <name>` | Launch-time policy for tools without hooks |
+| `orchid login` | Enroll the device with a hub |
+| `orchid replay <file>` | Re-run recorded tool calls through the current policy (evaluation) |
+
+## 6. Canonical event model
+
+```yaml
+ToolCall:
+  id: ulid
+  agent: claude-code | codex | gemini-cli | cursor | shim
+  agent_version: string
+  session_id: string            # agent's own session id
+  parent_session_id: string?    # subagent lineage when the agent provides it
+  machine_id: string
+  user: string                  # OS user
+  cwd: string
+  repo: { root, remote, branch }?
+  tool: string                  # agent-native tool name
+  kind: shell | file_read | file_write | web | mcp | spawn_agent | question | other
+  input: object                 # agent-native input (stays local, class A)
+  normalized:
+    command: string?            # shell text
+    paths: [string]             # every path the call touches
+    urls: [string]
+  presence: present | away | unknown
+
+Decision:
+  tool_call_id: ulid
+  outcome: allow | deny | ask | park
+  reason: string                # shown to the agent and the human
+  rule_id: string?
+  tier: low | medium | high | critical
+  decided_by: rules | grant | lead-agent | human:<id> | snapshot | native
+  surface: hook | local-ui | passkey | mcp-app | mcp-code | slack | ntfy | native?
+  latency_ms: int
+
+AuditRecord: ToolCall (minus class A fields) + Decision
+  + escalation_target, approvers[], outcome_followup (reverted? incident?)
+  + prev_hash, signature
+```
+
+`kind` normalization is what makes policies portable across agents (one shell rule covers Claude Code `Bash`, Codex shell, Gemini `run_shell_command`, Cursor shell execution, and `orchid run`).
+
+## 7. Policy model
+
+### 7.1 Policy files
+
+Layered, merged in order: built-in defaults, user (`~/.orchid/policy.yaml`), repo (`.orchid/policy.yaml`, reviewed via PRs), org (pushed by the hub in team mode). Lower layers cannot weaken a `critical` rule from a higher layer.
+
+```yaml
+version: 1
+rules:
+  - id: secrets.read
+    tier: critical
+    match: { kind: [file_read, file_write], path: ["**/.env*", "**/*.pem", "~/.ssh/**"] }
+    decision: deny
+    message: "Secrets files are off limits to agents."
+
+  - id: shell.navigate
+    tier: low
+    match: { kind: shell, command: { all_of_programs: [ls, pwd, cat, head, tail, wc, echo, cd] } }
+    decision: allow
+
+  - id: git.force_push
+    tier: high
+    match: { kind: shell, command: { program: git, args_any: ["push --force", "push -f", "--force-with-lease"] } }
+    decision: escalate
+
+escalate:                       # team mode routing
+  - match: { rule: git.force_push }
+    approvers: ["@staff-eng"]
+  - match: { tier: critical }
+    approvers: ["@security"]
+    require: 2
+
+presence:
+  present: { escalate_to: native }    # at desk: let the agent's own prompt ask
+  away:    { escalate_to: remote, hold_timeout: 5m }
+```
+
+### 7.2 Evaluation semantics
+
+- All matching rules are collected; **the most severe outcome wins** (deny > escalate > allow). Rule order does not matter.
+- Every decision carries the winning `rule_id`, `tier` and message.
+- A policy file that fails validation does not take effect. The daemon keeps the last good policy in force and `doctor` reports degraded.
+
+### 7.3 Shell analysis
+
+Shell commands are parsed into a syntax tree (`mvdan.cc/sh`), not matched as strings. Every simple command in the tree is evaluated, including those inside `;`, `&&`, `||`, pipes, subshells, command substitution, `xargs`, `sh -c`, `bash -c` and `eval` (recursively, depth-limited). A command is allowed only if **every** part is allowed. Constructs that cannot be analyzed statically (dynamic `eval`, unknown interpreters fed from stdin) escalate.
+
+PowerShell gets a smaller dedicated analyzer for common cmdlets; anything it cannot classify escalates.
+
+### 7.4 Offline snapshot
+
+The daemon writes an atomic, versioned snapshot containing only `critical` rules. The hook adapter evaluates it when the daemon is unavailable, so secrets and destructive-command protections hold during restarts and upgrades.
+
+## 8. Agent adapters
+
+Capabilities as researched in November 2026; each adapter carries contract tests against the agent's current hook schema.
+
+| Agent | Pre-action hook | Coverage | Notes |
+|---|---|---|---|
+| Claude Code | `PreToolUse` (+ `PermissionRequest`, `Stop`, `Notification`, `SessionStart`) | All tools | Richest integration. `AskUserQuestion` answered through the deny reason. |
+| Codex CLI | `PreToolUse` / `PostToolUse` | Shell only (currently) | Other tools covered by Codex's own sandbox and approval modes. |
+| Gemini CLI | `BeforeTool` | All tools | |
+| Cursor | `beforeShellExecution` and related hooks | Shell, MCP, file reads | |
+| Anything else | `orchid run` / PATH shims | Process launch only | Advisory at launch time; no visibility inside the child process. |
+
+Orchid complements, not replaces, each agent's own sandbox and permission system. When Orchid returns `ask`, the native prompt (including Claude Code Remote Control on a phone) remains fully functional.
+
+## 9. Human decision routing and authority
+
+Routing inputs: tier, policy `escalate` rules, mode, presence, approver availability. Fallback chain: primary approvers, then backups, then park.
+
+**Authority matrix** (what each surface can do):
+
+| Surface | Notify | Explain | Decide normal | Decide high / critical |
+|---|---|---|---|---|
+| Agent's native prompt (at desk) | yes | no | yes | yes (solo) |
+| Local UI (`localhost`) | yes | yes | yes | yes (solo) |
+| Passkey approval page (hub) | no | yes | yes | yes |
+| MCP Apps card, user click | no | yes | yes | no (links to passkey page) |
+| MCP tool call + one-time code | no | yes | yes | no |
+| Slack button (SSO-bound user) | yes | short | yes | configurable |
+| ntfy action (HMAC-signed) | yes | short | yes | no |
+| ChatGPT Events automation / Claude scheduled task / Gemini digest | yes | yes | **no** | **no** |
+| Lead agent | yes | yes | low tier only | no |
+
+The one-time code for the MCP tool path is delivered only through a channel the model cannot read (push text, Slack DM) and never appears in any MCP tool output.
+
+## 10. AI assistants as the user interface
+
+Orchid has no mobile app. AI assistants the user already has are the interface.
+
+**MCP tools** exposed by the hub:
+
+| Tool | Type |
+|---|---|
+| `inbox`, `explain`, `sessions`, `audit`, `report` | read-only |
+| `decide`, `answer`, `stop_session` | gated (section 9) |
+| `propose_rule`, `apply_rule` | `propose` is read-only and returns a policy diff; `apply` is gated |
+
+**MCP Apps**: `decide` and `inbox` declare a `ui://orchid/approval-card` resource, so clients that support MCP Apps (Claude, ChatGPT, VS Code, Cursor and others) render an interactive approval card with buttons.
+
+**Chat-native notifications**: MCP is pull-based in chat clients, so Orchid uses each platform's own way to start work and notify:
+
+| Platform | Mechanism | Latency | Role |
+|---|---|---|---|
+| ChatGPT | MCP Events (webhook delivery, Standard Webhooks signatures, protocol 2026-07-28) | near real time | User-defined automation explains and notifies |
+| ChatGPT | Scheduled Tasks with connectors (about hourly) | hourly | Digest |
+| Claude | Scheduled task API trigger (`/v1/claude_code/routines/{id}/fire`) | seconds to minutes | Cloud session investigates via MCP and pushes a notification |
+| Gemini | Scheduled actions (custom MCP in Spark tasks) | timer | Digest |
+| Any | ntfy, Slack, email, webhook | instant | Baseline, no AI vendor dependency |
+
+Events carry only a request id, machine, one-line summary and tier; assistants pull details through `explain`. The hub coalesces bursts and enforces per-surface rate limits and daily caps (an AI-triggered run consumes the user's plan quota).
+
+## 11. Data classes and transport
+
+| Class | Content | Leaves the machine |
+|---|---|---|
+| A | Transcripts, prompts, full tool inputs, file contents | Never |
+| B | The escalated action: command, paths, diff excerpt, rule, explanation, with secrets redacted | Only when escalated remotely |
+| C | Decision metadata (section 6 audit fields, no content) | If org/user enables `telemetry: metadata` |
+| D | Aggregates (autonomy rate, counts, cost) | If reporting is enabled |
+
+Redaction runs on the daemon before anything is queued: secret patterns, high-entropy tokens, and paths matched by `critical` rules. The effective telemetry setting is always visible to the developer.
+
+## 12. Threat model
+
+**Assets**: the developer's machine and credentials, repositories, production systems the agent can reach, approval authority, audit integrity, privacy of session content.
+
+| Threat | Mitigation |
+|---|---|
+| Prompt injection makes an LLM approve a risky action (lead agent or chat assistant reading attacker-controlled commands, diffs, files) | P1: models cannot decide high/critical; chat approvals need a user gesture (MCP Apps click, passkey) or an out-of-band one-time code. |
+| Spoofed or replayed approval | Approvals are bound to request id, signed (HMAC for ntfy, WebAuthn for passkeys, SSO identity for Slack), single use, and expire. Grants are tied to the exact tool-call hash. |
+| Shell obfuscation to slip past rules (chaining, `sh -c`, substitution, aliases) | Syntax-tree analysis of every sub-command; unanalyzable constructs escalate. |
+| Daemon down, crashed or upgrading | Offline snapshot enforces critical rules; otherwise fall back to native `ask`. Never silent allow. |
+| Hook timeout shorter than hold time (fail-open by timeout) | Adapter timeout derived from the agent's hook timeout; parking instead of indefinite holds. |
+| Audit tampering | Hash chain + per-device signatures, verified by the hub. |
+| Data exfiltration through Orchid itself (hub, AI vendors) | Class A never leaves; redaction before queueing; minimal event payloads to AI platforms; self-hosted hub option. |
+| Compromised hub | Hub cannot execute anything on machines; it can only deliver decisions for requests the daemon originated, and critical-tier approvals require a passkey signature the daemon verifies. |
+| Developer disables hooks (team mode) | Use the agents' managed-settings mechanisms where available; the hub flags devices that stop reporting. Orchid does not use stealth. |
+| Malicious local process talks to the daemon | IPC restricted to the owning user (socket permissions / pipe ACL); no TCP listener for decisions. The local UI binds to loopback, checks the `Origin` header, and requires a session token. |
+| Supply chain (a tool that sees everything must be trustworthy) | Reproducible builds, signed releases (cosign), SBOM, minimal dependencies. |
+
+## 13. Data and model strategy
+
+1. **v1**: rules plus an optional frontier model through the provider of the user's choice.
+2. **Collect**: every human decision is a labeled example (context, tier, decision, decider, later outcome such as a revert). Sharing is opt-in and redacted.
+3. **Evaluate**: `orchid replay` and the `eval/` harness compare rules-only, LLM-only and hybrid on labeled tool calls: approvals avoided, dangerous actions missed, latency, cost.
+4. **Distill**: once enough labels exist, fine-tune a small open-weight model for risk classification and triage. It runs locally: fast, free per call, and no data leaves the machine.
+
+Orchid does not train general code models; frontier models are rented for open-ended reasoning.
+
+## 14. Technology choices
+
+| Area | Choice | Why |
+|---|---|---|
+| Language | Go | Single static binary per platform, fast startup for hooks, easy cross-compilation |
+| Shell parsing | `mvdan.cc/sh/v3` | Mature Bash/POSIX parser with a full syntax tree |
+| Storage | SQLite (`modernc.org/sqlite`, no cgo); Postgres for multi-user hubs | Zero-install local store; standard server DB |
+| HTTP / websocket | `net/http` + a small router; `coder/websocket` | Standard library first |
+| MCP | Official Go MCP SDK (Streamable HTTP) | Spec compliance |
+| UI | React + Vite, embedded with `go:embed` | One binary serves local UI and hub dashboard |
+| Telemetry export | OpenTelemetry | Companies keep data in their existing tools |
+| Release | goreleaser, cosign signatures, SBOM; Homebrew, Scoop, `go install` | Trustworthy distribution |
+
+## 15. Repository layout
+
+```
+cmd/orchid/            single binary entry point (subcommands)
+internal/
+  adapter/             claudecode, codex, gemini, cursor, shim
+  event/               canonical ToolCall / Decision / AuditRecord
+  policy/              loader, evaluator, shell/, powershell/, paths/, snapshot/
+  daemon/              pipeline, approvals, parking, grants, presence
+  lead/                lead agent, providers (anthropic, bedrock, openai, ollama)
+  audit/               SQLite store, hash chain, signing, outbox
+  ipc/                 local socket / pipe transport
+  notify/              ntfy, slack, email, webhook, chatgpt, claude, gemini
+  hub/                 gateway, inbox, routing, identity, exports
+  mcp/                 MCP server, tools, MCP Apps resources
+web/                   React app (local UI + hub dashboard), embedded at build
+policies/              built-in policy packs
+eval/                  dataset tools and evaluation harness
+docs/                  this file, ROADMAP.md, protocol docs, paper drafts
+```
+
+## 16. Non-goals
+
+- Not a chat client and not a way to type into running sessions.
+- Not developer monitoring: no prompts, keystrokes or productivity metrics.
+- Not a general AI code reviewer. (Orchid's PR integration reports how a change was produced, see ROADMAP.)
+- Not a sandbox. Orchid complements OS and agent sandboxes; it does not replace them.
+
+## 17. Open questions
+
+1. **Name.** "Orchid Security" is a funded company in AI-agent identity governance. A rename before the v1 public launch is recommended.
+2. **License.** Proposed: Apache-2.0 for the daemon, adapters and policy engine; hub license to be decided (Apache-2.0 vs AGPL-3.0 for open-core protection).
+3. **Hook timeout ceilings** per agent, which bound `hold_timeout`.
+4. **Subagent lineage**: which agents expose parent/child session ids in hook payloads.
+5. **Self-hosted passkeys** require HTTPS on a stable domain; document the minimal setup.
