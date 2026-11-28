@@ -94,6 +94,14 @@ func TestShellCorpus(t *testing.T) {
 		{"cat .env.example", Allow, "shell.read_only"},
 		{"ls > /dev/sda", Deny, "devices.raw_write"},
 
+		// The agent cannot quietly disable or loosen its own supervision
+		{"owlid uninstall claude-code", Escalate, "owlid.self_control"},
+		{"echo '{}' > ~/.claude/settings.json", Escalate, "owlid.tamper"},
+		{"cp evil.yaml .owlid/policy.yaml", Escalate, "owlid.tamper"},
+		{"owlid policy test 'ls'", Allow, "owlid.read"},
+		{`export PATH="$HOME/go/bin:$PATH"; mkdir -p out && go build ./...`, Allow, "shell.builtins"},
+		{"gh repo rename other", Escalate, "build.gh_write"},
+
 		// Unknown programs fall back to the default
 		{"terraform apply -auto-approve", Escalate, "infra.mutate"},
 		{"some-unknown-tool --go", Escalate, ""},
@@ -124,6 +132,9 @@ func TestFileCalls(t *testing.T) {
 		{event.KindFileWrite, "/etc/hosts", Escalate, "files.write_outside_cwd"},
 		{event.KindFileWrite, "../other-repo/x.go", Escalate, "files.write_outside_cwd"},
 		{event.KindFileWrite, "/repo/.env.local", Deny, "secrets.files"},
+		{event.KindFileWrite, "/home/dev/.owlid/policy.yaml", Escalate, "owlid.tamper"},
+		{event.KindFileWrite, "/repo/.claude/settings.local.json", Escalate, "owlid.tamper"},
+		{event.KindFileRead, "/home/dev/.claude/settings.json", Allow, "files.read"},
 	}
 	for _, tc := range cases {
 		got := ev.Evaluate(fileCall(tc.kind, tc.path))

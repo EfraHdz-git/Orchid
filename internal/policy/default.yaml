@@ -36,6 +36,30 @@ rules:
     match:
       command: { program: ["dd", "mkfs*", "fdisk", "parted", "diskpart", "format", "wipefs"] }
 
+  # ── The supervisor itself (critical) ─────────────────────────────────────
+  # An agent must not be able to switch off or loosen its own supervision.
+  - id: owlid.tamper
+    tier: critical
+    decision: escalate
+    message: The agent wants to change its own supervision settings (Owlid policy or agent hook settings).
+    match:
+      kind: [file_write, shell]
+      path: ["~/.owlid/**", "**/.owlid/policy.yaml", "~/.claude/settings.json", "~/.claude/settings.local.json",
+             "**/.claude/settings.json", "**/.claude/settings.local.json", "~/.codex/config.toml", "~/.gemini/settings.json"]
+
+  - id: owlid.self_control
+    tier: critical
+    decision: escalate
+    message: The agent wants to install, remove or restart Owlid.
+    match:
+      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon"] }
+
+  - id: owlid.read
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["owlid"], subcommand: ["version", "policy", "audit", "help", "doctor"] }
+
   # ── Privilege, remote access, publishing (high) ──────────────────────────
   - id: shell.privilege
     tier: high
@@ -162,6 +186,14 @@ rules:
                   "comm", "basename", "dirname", "realpath", "readlink", "jq", "yq", "true", "false", "test", "[", "sleep",
                   "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee"]
 
+  - id: shell.builtins
+    tier: low
+    decision: allow
+    match:
+      command:
+        program: ["export", "set", "unset", "local", "declare", "typeset", "readonly", "shift", "return", "exit",
+                  "wait", ":", "mkdir", "touch", "clear", "history"]
+
   - id: shell.inplace_edit
     tier: medium
     decision: escalate
@@ -231,7 +263,8 @@ rules:
     decision: escalate
     message: Changes state on GitHub.
     match:
-      command: { program: ["gh"], args_any: ["create", "merge", "close", "delete", "edit", "comment", "review", "rerun", "cancel", "--method*", "-X*"] }
+      command: { program: ["gh"], args_any: ["create", "merge", "close", "delete", "edit", "comment", "review", "rerun", "cancel",
+                                             "rename", "archive", "transfer", "fork", "--method*", "-X*"] }
 
   # ── Packages, network, processes, databases (medium) ──────────────────────
   - id: packages.install
