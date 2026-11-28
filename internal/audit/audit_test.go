@@ -89,7 +89,7 @@ func TestReopenContinuesChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s2.Close()
+	defer func() { _ = s2.Close() }()
 	appendN(t, s2, 2)
 	if n, err := s2.Verify(context.Background()); err != nil || n != 4 {
 		t.Fatalf("n=%d err=%v", n, err)

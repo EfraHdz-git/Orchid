@@ -118,7 +118,7 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 		log.Error("audit log", "err", err)
 		return ExitError
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	sock := paths.Socket(dir)
 	l, err := ipc.Listen(sock)
@@ -126,7 +126,7 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 		log.Error("cannot listen", "socket", sock, "err", err)
 		return ExitError
 	}
-	defer os.Remove(sock)
+	defer func() { _ = os.Remove(sock) }() // best effort; Listen clears stale sockets anyway
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

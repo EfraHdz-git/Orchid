@@ -177,7 +177,7 @@ func (s *Store) Rows(ctx context.Context, limit int) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer rs.Close()
+	defer func() { _ = rs.Close() }()
 	var out []Row
 	for rs.Next() {
 		var r Row
@@ -224,9 +224,13 @@ func LoadOrCreateKey(path string) (ed25519.PrivateKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
-	if _, err := f.WriteString(hex.EncodeToString(priv.Seed()) + "\n"); err != nil {
-		return nil, err
+	_, werr := f.WriteString(hex.EncodeToString(priv.Seed()) + "\n")
+	if cerr := f.Close(); werr == nil {
+		werr = cerr // a failed close can mean the key never reached disk
+	}
+	if werr != nil {
+		_ = os.Remove(path)
+		return nil, werr
 	}
 	return priv, nil
 }

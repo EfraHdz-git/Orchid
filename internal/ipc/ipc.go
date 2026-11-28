@@ -88,7 +88,7 @@ func Serve(ctx context.Context, l net.Listener, h Handler) error {
 }
 
 func handle(ctx context.Context, conn net.Conn, h Handler) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	var req Request
 	resp := Response{}
@@ -108,7 +108,7 @@ func Call(ctx context.Context, sock string, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if deadline, ok := ctx.Deadline(); ok {
 		_ = conn.SetDeadline(deadline)
 	}
