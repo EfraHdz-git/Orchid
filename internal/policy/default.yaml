@@ -1,0 +1,303 @@
+# Owlid built-in policy pack. User (~/.owlid/policy.yaml) and repo
+# (.owlid/policy.yaml) layers are merged on top: they can add rules, and
+# disable or replace rules by id, except critical rules, which are permanent.
+# The most severe matching rule wins (deny > escalate > allow, then tier).
+version: 1
+
+default:
+  decision: escalate
+  tier: medium
+  message: No rule covers this action, so a human decides.
+
+rules:
+  # ── Secrets and devices (critical) ───────────────────────────────────────
+  - id: secrets.files
+    tier: critical
+    decision: deny
+    message: Secrets and credentials are off limits to agents.
+    match:
+      kind: [file_read, file_write, shell]
+      path: [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
+             ".netrc", ".pgpass", "credentials.json", "~/.ssh/**", "~/.aws/**", "~/.config/gh/hosts.yml"]
+      path_not: ["*.example", "*.sample", "*.template", "*.pub"]
+
+  - id: devices.raw_write
+    tier: critical
+    decision: deny
+    message: Writing to raw disk devices can destroy data.
+    match:
+      kind: [shell]
+      path: ["/dev/sd*", "/dev/nvme*", "/dev/disk*", "/dev/hd*", "/dev/mmcblk*"]
+
+  - id: disk.tools
+    tier: critical
+    decision: escalate
+    message: Disk formatting and imaging tools need a human.
+    match:
+      command: { program: ["dd", "mkfs*", "fdisk", "parted", "diskpart", "format", "wipefs"] }
+
+  # ── Privilege, remote access, publishing (high) ──────────────────────────
+  - id: shell.privilege
+    tier: high
+    decision: escalate
+    message: The agent wants elevated privileges.
+    match:
+      command: { program: ["sudo", "doas", "su", "runas", "pkexec"] }
+
+  - id: remote.access
+    tier: high
+    decision: escalate
+    message: The agent wants to connect to or copy files to another machine.
+    match:
+      command: { program: ["ssh", "scp", "sftp", "rsync", "telnet"] }
+
+  - id: release.publish
+    tier: high
+    decision: escalate
+    message: Publishing a package or release is visible to others and hard to undo.
+    match:
+      command: { program: ["npm", "pnpm", "yarn", "cargo", "dotnet", "gem", "poetry"], subcommand: ["publish", "push"] }
+
+  - id: release.publish_tools
+    tier: high
+    decision: escalate
+    message: Publishing a package or release is visible to others and hard to undo.
+    match:
+      command: { program: ["twine", "goreleaser"] }
+
+  - id: infra.mutate
+    tier: high
+    decision: escalate
+    message: This changes live infrastructure.
+    match:
+      command: { program: ["terraform", "tofu", "pulumi", "kubectl", "helm"],
+                 subcommand: ["apply", "destroy", "delete", "up", "install", "uninstall", "upgrade", "rollout", "scale", "patch", "replace", "drain"] }
+
+  # ── Destructive file operations ───────────────────────────────────────────
+  - id: fs.rm_recursive
+    tier: high
+    decision: escalate
+    message: Recursive delete.
+    match:
+      command: { program: ["rm"], flags_any: ["r", "R", "recursive"] }
+
+  - id: fs.delete
+    tier: medium
+    decision: escalate
+    message: The agent wants to delete files.
+    match:
+      command: { program: ["rm", "rmdir", "unlink", "shred", "del", "erase", "rd"] }
+
+  - id: fs.find_exec
+    tier: medium
+    decision: escalate
+    message: find with -delete or -exec runs actions on every match.
+    match:
+      command: { program: ["find"], args_any: ["-delete", "-exec", "-execdir", "-ok", "-okdir"] }
+
+  - id: fs.permissions
+    tier: medium
+    decision: escalate
+    message: Changing file ownership or permissions.
+    match:
+      command: { program: ["chmod", "chown", "chgrp", "icacls", "takeown"] }
+
+  # ── Git ───────────────────────────────────────────────────────────────────
+  - id: git.read
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["git"], subcommand: ["status", "diff", "log", "show", "rev-parse", "ls-files", "blame", "describe", "shortlog", "grep", "show-ref", "cat-file", "merge-base"] }
+
+  - id: git.local_write
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["git"], subcommand: ["add", "commit", "fetch", "stash", "switch", "checkout", "restore", "worktree", "mv"] }
+
+  - id: git.history
+    tier: medium
+    decision: escalate
+    message: Rewrites or merges history, or changes branches, tags and remotes.
+    match:
+      command: { program: ["git"], subcommand: ["rebase", "merge", "cherry-pick", "revert", "pull", "branch", "tag", "remote", "rm", "am", "apply", "submodule", "config"] }
+
+  - id: git.push
+    tier: medium
+    decision: escalate
+    message: Pushing publishes commits to a shared remote.
+    match:
+      command: { program: ["git"], subcommand: ["push"] }
+
+  - id: git.force_push
+    tier: high
+    decision: escalate
+    message: Force-pushing rewrites shared history.
+    match:
+      command: { program: ["git"], subcommand: ["push"], flags_any: ["force", "f", "force-with-lease", "force-if-includes", "mirror", "delete", "d"] }
+
+  - id: git.force_refspec
+    tier: high
+    decision: escalate
+    message: A "+" refspec force-pushes.
+    match:
+      command: { program: ["git"], subcommand: ["push"], args_any: ["+*"] }
+
+  - id: git.discard
+    tier: high
+    decision: escalate
+    message: Discards uncommitted work or untracked files.
+    match:
+      command: { program: ["git"], subcommand: ["reset", "clean", "gc", "prune", "filter-branch", "filter-repo", "reflog"] }
+
+  # ── Read-only shell ───────────────────────────────────────────────────────
+  - id: shell.read_only
+    tier: low
+    decision: allow
+    match:
+      command:
+        program: ["ls", "dir", "pwd", "cd", "pushd", "popd", "cat", "type", "head", "tail", "less", "more", "wc", "echo",
+                  "printf", "which", "where", "whereis", "whoami", "id", "date", "hostname", "uname", "grep", "egrep", "fgrep",
+                  "rg", "ag", "find", "fd", "tree", "file", "stat", "du", "df", "sort", "uniq", "cut", "tr", "diff", "cmp",
+                  "comm", "basename", "dirname", "realpath", "readlink", "jq", "yq", "true", "false", "test", "[", "sleep",
+                  "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee"]
+
+  - id: shell.inplace_edit
+    tier: medium
+    decision: escalate
+    message: Edits files in place outside the agent's normal edit tools.
+    match:
+      command: { program: ["sed", "perl"], flags_any: ["i", "in-place"] }
+
+  # ── Build, test, inspect ──────────────────────────────────────────────────
+  - id: build.js
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["npm", "pnpm", "yarn", "bun"], subcommand: ["test", "run", "build", "lint", "ls", "list", "outdated", "view", "info", "why", "exec", "start", "dev", "typecheck"] }
+
+  - id: build.go
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["go"], subcommand: ["build", "test", "vet", "fmt", "list", "run", "version", "env", "doc", "mod", "generate", "tool"] }
+
+  - id: build.rust
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["cargo"], subcommand: ["build", "test", "check", "clippy", "fmt", "run", "doc", "tree", "metadata", "bench"] }
+
+  - id: build.dotnet
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["dotnet"], subcommand: ["build", "test", "run", "restore", "format", "list", "--version", "--info"] }
+
+  - id: build.tools
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["make", "tsc", "eslint", "prettier", "vitest", "jest", "mocha", "pytest", "mypy", "ruff", "black",
+                           "gofmt", "goimports", "golangci-lint", "node", "python", "python3", "py", "deno", "javac", "java", "mvn", "gradle"] }
+
+  - id: build.inline_code
+    tier: medium
+    decision: escalate
+    message: Runs inline code that Owlid cannot inspect.
+    match:
+      command: { program: ["python", "python3", "py", "node", "deno", "bun", "ruby", "perl", "php"], flags_any: ["c", "e", "eval", "p", "print", "r"] }
+
+  - id: build.containers_read
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["docker", "podman"], subcommand: ["ps", "images", "logs", "inspect", "version", "info", "stats"] }
+
+  - id: build.kube_read
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["kubectl"], subcommand: ["get", "describe", "logs", "version", "top", "explain"] }
+
+  - id: build.gh_read
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["gh"], subcommand: ["status", "pr", "issue", "run", "repo", "search", "api"] }
+
+  - id: build.gh_write
+    tier: medium
+    decision: escalate
+    message: Changes state on GitHub.
+    match:
+      command: { program: ["gh"], args_any: ["create", "merge", "close", "delete", "edit", "comment", "review", "rerun", "cancel", "--method*", "-X*"] }
+
+  # ── Packages, network, processes, databases (medium) ──────────────────────
+  - id: packages.install
+    tier: medium
+    decision: escalate
+    message: Installs or removes dependencies.
+    match:
+      command: { program: ["npm", "pnpm", "yarn", "bun", "pip", "pip3", "uv", "go", "cargo", "dotnet", "gem", "composer", "brew", "apt", "apt-get", "choco", "winget", "scoop"],
+                 subcommand: ["install", "i", "add", "ci", "uninstall", "remove", "rm", "update", "upgrade", "get", "sync"] }
+
+  - id: network.fetch
+    tier: medium
+    decision: escalate
+    message: Network request from the shell (possible data exfiltration).
+    match:
+      command: { program: ["curl", "wget", "nc", "ncat", "netcat", "Invoke-WebRequest", "iwr", "irm"] }
+
+  - id: process.kill
+    tier: medium
+    decision: escalate
+    message: Stops other processes.
+    match:
+      command: { program: ["kill", "pkill", "killall", "taskkill", "Stop-Process"] }
+
+  - id: database.client
+    tier: medium
+    decision: escalate
+    message: Database client sessions can change data.
+    match:
+      command: { program: ["psql", "mysql", "sqlcmd", "sqlite3", "mongosh", "mongo", "redis-cli"] }
+
+  # ── Non-shell tools ───────────────────────────────────────────────────────
+  - id: files.read
+    tier: low
+    decision: allow
+    match: { kind: [file_read] }
+
+  - id: files.write
+    tier: low
+    decision: allow
+    match: { kind: [file_write] }
+
+  - id: files.write_outside_cwd
+    tier: medium
+    decision: escalate
+    message: Writes outside the project directory.
+    match: { kind: [file_write], outside_cwd: true }
+
+  - id: web.read
+    tier: low
+    decision: allow
+    match: { kind: [web] }
+
+  - id: agents.spawn
+    tier: low
+    decision: allow
+    match: { kind: [spawn_agent] }
+
+  - id: agent.question
+    tier: low
+    decision: escalate
+    message: The agent is asking you a question.
+    match: { kind: [question] }
+
+  - id: agent.internal
+    tier: low
+    decision: allow
+    match:
+      tool: ["TodoWrite", "ToolSearch", "EnterPlanMode", "ExitPlanMode", "ScheduleWakeup", "TaskOutput", "BashOutput", "write_todos"]

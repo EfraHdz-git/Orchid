@@ -34,7 +34,7 @@ func commands() []command {
 		{name: "init", summary: "Install Owlid hooks for an agent", phase: 1},
 		{name: "uninstall", summary: "Remove Owlid hooks for an agent", phase: 1},
 		{name: "doctor", summary: "Check health (exit 0 healthy, 1 degraded, 2 unhealthy)", phase: 1},
-		{name: "policy", summary: "Inspect and test policies: owlid policy test \"<cmd>\"", phase: 1},
+		{name: "policy", summary: "Test and validate policies: owlid policy test \"<cmd>\"", run: runPolicy},
 		{name: "replay", summary: "Re-run recorded tool calls through the current policy", phase: 1},
 		{name: "run", summary: "Launch a command under launch-time policy", phase: 2},
 		{name: "shim", summary: "Manage PATH shims for tools without hooks", phase: 2},

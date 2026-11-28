@@ -207,21 +207,27 @@ Layered, merged in order: built-in defaults, user (`~/.owlid/policy.yaml`), repo
 ```yaml
 version: 1
 rules:
-  - id: secrets.read
+  - id: secrets.files
     tier: critical
-    match: { kind: [file_read, file_write], path: ["**/.env*", "**/*.pem", "~/.ssh/**"] }
     decision: deny
-    message: "Secrets files are off limits to agents."
+    message: Secrets and credentials are off limits to agents.
+    match:
+      kind: [file_read, file_write, shell]      # shell: matched against arguments and redirect targets
+      path: [".env", ".env.*", "*.pem", "~/.ssh/**"]   # no slash = base name; otherwise full path
+      path_not: ["*.example", "*.sample"]
 
-  - id: shell.navigate
+  - id: shell.read_only
     tier: low
-    match: { kind: shell, command: { all_of_programs: [ls, pwd, cat, head, tail, wc, echo, cd] } }
     decision: allow
+    match:
+      command: { program: [ls, pwd, cat, head, tail, wc, echo, cd] }   # evaluated per simple command
 
   - id: git.force_push
     tier: high
-    match: { kind: shell, command: { program: git, args_any: ["push --force", "push -f", "--force-with-lease"] } }
     decision: escalate
+    message: Force-pushing rewrites shared history.
+    match:
+      command: { program: [git], subcommand: [push], flags_any: [force, f, force-with-lease] }
 
 escalate:                       # team mode routing
   - match: { rule: git.force_push }
@@ -237,7 +243,9 @@ presence:
 
 ### 7.2 Evaluation semantics
 
-- All matching rules are collected; **the most severe outcome wins** (deny > escalate > allow). Rule order does not matter.
+- All matching rules are collected; **the most severe outcome wins** (deny > escalate > allow, then higher tier). Rule order does not matter.
+- A later layer can add rules, and can `disable` or replace earlier rules by id. Rules with tier `critical` can never be disabled or replaced.
+- `command` matchers: `program` (globs on the base name, `.exe` stripped), `subcommand` (first non-flag argument), `flags_any` (`-rf` counts as `r` and `f`; `--force-with-lease=x` as `force-with-lease`), `args_any` (globs on single arguments). Arguments computed at run time (`$FLAGS`) count as a possible match for escalate and deny rules, never for allow rules.
 - Every decision carries the winning `rule_id`, `tier` and message.
 - A policy file that fails validation does not take effect. The daemon keeps the last good policy in force and `doctor` reports degraded.
 
