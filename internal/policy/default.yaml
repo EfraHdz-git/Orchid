@@ -50,15 +50,15 @@ rules:
   - id: owlid.self_control
     tier: critical
     decision: escalate
-    message: The agent wants to install, remove or restart Owlid.
+    message: The agent wants to control Owlid itself (install, approve, change mode or notifications).
     match:
-      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon"] }
+      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "notify"] }
 
   - id: owlid.read
     tier: low
     decision: allow
     match:
-      command: { program: ["owlid"], subcommand: ["version", "policy", "audit", "help", "doctor"] }
+      command: { program: ["owlid"], subcommand: ["version", "policy", "audit", "help", "doctor", "status", "approvals"] }
 
   # ── Privilege, remote access, publishing (high) ──────────────────────────
   - id: shell.privilege

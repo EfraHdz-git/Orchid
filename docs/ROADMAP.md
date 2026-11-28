@@ -14,8 +14,9 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 - [x] Policy engine: YAML policies, most-severe-wins, shell syntax-tree analysis, path rules, last-good policy.
 - [x] Daemon over local IPC; SQLite audit with hash chain and signatures.
 - [x] Offline enforcement of critical rules in the hook.
-- [ ] Parking and one-time grants.
-- [ ] ntfy notifier with signed action buttons.
+- [x] Parking and one-time grants (exact action, same session, single use, 24 h).
+- [x] ntfy notifier with signed action buttons; replies over a private topic (no inbound port); redaction.
+- [x] Manual desk/away switch (`owlid away` / `owlid desk`), local `approvals` / `approve` / `deny`. Presence detection replaces the switch in phase 2.
 - [x] CLI: `init`, `uninstall`, `policy test`, `audit verify` / `audit tail`.
 - [ ] CLI: `doctor`, `replay`.
 - [x] Built-in policy pack and a test corpus of tricky shell commands (chaining, `sh -c`, substitution).

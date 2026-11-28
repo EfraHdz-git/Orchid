@@ -1,11 +1,13 @@
 // Package daemon is Owlid's per-user decision service.
 //
-// Phase 1 pipeline: rules, then the agent's native prompt for escalations.
-// Remote humans, parking and one-time grants plug in after the rules step.
+// Pipeline per tool call: one-time grants, then rules, then (for
+// escalations) either the agent's native prompt (desk mode) or a remote
+// human with parking (away mode). Every decision is audited.
 package daemon
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -13,7 +15,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/EfraHdz-git/owlid/internal/approval"
 	"github.com/EfraHdz-git/owlid/internal/audit"
+	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/policy"
@@ -28,9 +32,17 @@ type Daemon struct {
 	now      func() time.Time
 	machine  string
 	user     string
+
+	// Away mode. approvals is nil when no notifier is configured.
+	approvals    *approval.Manager
+	notifierName string
+	hold         time.Duration
+	stateDir     string
+	mu           sync.Mutex
+	mode         config.Mode
 }
 
-// New returns a daemon that records to store.
+// New returns a daemon that records to store, in desk mode, with no notifier.
 func New(store *audit.Store, log *slog.Logger) *Daemon {
 	host, _ := os.Hostname()
 	name := ""
@@ -44,7 +56,27 @@ func New(store *audit.Store, log *slog.Logger) *Daemon {
 		now:      time.Now,
 		machine:  host,
 		user:     name,
+		hold:     config.DefaultHold,
+		mode:     config.ModeDesk,
 	}
+}
+
+// Machine is the host name recorded on tool calls.
+func (d *Daemon) Machine() string { return d.machine }
+
+// EnableApprovals turns on remote approvals through m. stateDir (may be
+// empty) is where the desk/away mode is persisted.
+func (d *Daemon) EnableApprovals(m *approval.Manager, notifierName string, hold time.Duration, stateDir string) {
+	d.approvals, d.notifierName, d.hold, d.stateDir = m, notifierName, hold, stateDir
+	if stateDir != "" {
+		d.mode = config.LoadState(stateDir).Mode
+	}
+}
+
+func (d *Daemon) currentMode() config.Mode {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.mode
 }
 
 // Handle answers one IPC request.
@@ -58,9 +90,63 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 		}
 		dec := d.Decide(ctx, req.ToolCall)
 		return ipc.Response{Decision: &dec}
+	case ipc.TypeStatus:
+		return ipc.Response{Status: d.status()}
+	case ipc.TypeSetMode:
+		return d.setMode(req.Mode)
+	case ipc.TypeApprovals:
+		if d.approvals == nil {
+			return ipc.Response{}
+		}
+		return ipc.Response{Approvals: d.approvals.Open()}
+	case ipc.TypeResolve:
+		by := "local:" + d.user
+		if err := d.Resolve(req.ID, req.Approve, by, event.SurfaceLocalUI); err != nil {
+			return ipc.Response{Error: err.Error()}
+		}
+		return ipc.Response{Status: d.status()}
 	default:
 		return ipc.Response{Error: fmt.Sprintf("unknown request type %q", req.Type)}
 	}
+}
+
+func (d *Daemon) status() *ipc.Status {
+	s := &ipc.Status{Version: version.Get().Version, Mode: d.currentMode(), Notifier: d.notifierName}
+	if d.approvals != nil {
+		s.Open = len(d.approvals.Open())
+	}
+	return s
+}
+
+func (d *Daemon) setMode(m config.Mode) ipc.Response {
+	if m != config.ModeDesk && m != config.ModeAway {
+		return ipc.Response{Error: "mode must be desk or away"}
+	}
+	if m == config.ModeAway && d.approvals == nil {
+		return ipc.Response{Error: "away mode needs a notifier: run `owlid notify setup`, then restart the daemon"}
+	}
+	d.mu.Lock()
+	d.mode = m
+	d.mu.Unlock()
+	if d.stateDir != "" {
+		if err := config.SaveState(d.stateDir, config.State{Mode: m}); err != nil {
+			d.log.Error("save state", "err", err)
+		}
+	}
+	d.log.Info("mode changed", "mode", m)
+	return ipc.Response{Status: d.status()}
+}
+
+// Resolve applies a human decision to a waiting or parked request.
+func (d *Daemon) Resolve(id string, approved bool, by string, surface event.Surface) error {
+	if d.approvals == nil {
+		return errors.New("approvals are not enabled")
+	}
+	err := d.approvals.Resolve(id, approval.Resolution{Approved: approved, By: by, Surface: surface})
+	if err == nil {
+		d.log.Info("approval resolved", "id", id, "approved", approved, "by", by)
+	}
+	return err
 }
 
 // Decide runs the decision pipeline for one tool call.
@@ -72,11 +158,8 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 	if tc.User == "" {
 		tc.User = d.user
 	}
-	p := d.policies.get(tc.Cwd)
-	v := policy.NewEvaluator(p).Evaluate(tc)
-	dec := toDecision(tc.ID, v)
+	dec := d.decide(ctx, tc)
 	dec.LatencyMS = d.now().Sub(start).Milliseconds()
-
 	if _, err := d.audit.Append(ctx, audit.Entry{Time: start, ToolCall: *tc, Decision: dec}); err != nil {
 		// Never block the agent on bookkeeping, but make the gap visible.
 		d.log.Error("audit append failed", "err", err, "tool_call", tc.ID)
@@ -84,9 +167,46 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 	return dec
 }
 
-// toDecision maps a policy verdict to what the agent is told. In phase 1 an
-// escalation goes to the agent's native prompt; phase 1's remote approval
-// step will route it to a human elsewhere when the developer is away.
+func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision {
+	v := policy.NewEvaluator(d.policies.get(tc.Cwd)).Evaluate(tc)
+	dec := toDecision(tc.ID, v)
+	if v.Decision != policy.Escalate || d.approvals == nil {
+		return dec // grants only answer escalations: a deny always wins
+	}
+	if by, ok := d.approvals.TakeGrant(tc); ok {
+		dec.Outcome, dec.DecidedBy, dec.Surface = event.OutcomeAllow, event.DecidedByGrant, ""
+		dec.Reason = "Owlid: approved earlier by " + by + " (one-time grant)"
+		return dec
+	}
+	if d.currentMode() != config.ModeAway {
+		return dec
+	}
+
+	req, out, err := d.approvals.Escalate(ctx, tc, v.Hit, d.hold)
+	switch {
+	case err != nil:
+		d.log.Error("notify failed; falling back to the native prompt", "err", err)
+		return dec
+	case out.Parked:
+		dec.Outcome = event.OutcomePark
+		dec.Reason = fmt.Sprintf("Owlid parked this as request %s: %s. The user is away and has been notified. "+
+			"Do not retry now; end your turn. Once they approve, the same action will be allowed once.", req.ID, message(v.Hit))
+	case out.Approved:
+		dec.Outcome = event.OutcomeAllow
+		dec.DecidedBy = event.DecidedByHuman(out.By)
+		dec.Surface = out.Surface
+		dec.Reason = "Owlid: approved by " + out.By
+	default:
+		dec.Outcome = event.OutcomeDeny
+		dec.DecidedBy = event.DecidedByHuman(out.By)
+		dec.Surface = out.Surface
+		dec.Reason = "Owlid: the user denied this action (" + out.By + ")"
+	}
+	return dec
+}
+
+// toDecision maps a policy verdict to what the agent is told when no remote
+// human is involved: escalations go to the agent's native prompt.
 func toDecision(id string, v policy.Verdict) event.Decision {
 	dec := event.Decision{ToolCallID: id, RuleID: v.RuleID, Tier: v.Tier, DecidedBy: event.DecidedByRules}
 	switch v.Decision {
@@ -116,56 +236,4 @@ func message(h policy.Hit) string {
 		return "needs a human decision"
 	}
 	return h.Message
-}
-
-// policyCache keeps the merged policy per repository and reloads it when a
-// layer file changes. A broken edit keeps the last good policy in force.
-type policyCache struct {
-	mu      sync.Mutex
-	entries map[string]*cached
-	log     *slog.Logger
-}
-
-type cached struct {
-	stamp  string
-	policy *policy.Policy
-}
-
-func (c *policyCache) get(cwd string) *policy.Policy {
-	layers := policy.LayerPaths(cwd)
-	stamp := fileStamp(layers)
-	key := layers[len(layers)-1] // the repo layer identifies the repository
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	entry := c.entries[key]
-	if entry != nil && entry.stamp == stamp {
-		return entry.policy
-	}
-	p, err := policy.Load(layers...)
-	if err == nil {
-		c.entries[key] = &cached{stamp: stamp, policy: p}
-		return p
-	}
-	if entry != nil {
-		c.log.Error("policy change rejected; keeping the last good policy", "err", err)
-		entry.stamp = stamp // do not retry until the files change again
-		return entry.policy
-	}
-	c.log.Error("policy invalid; using every layer that loads", "err", err)
-	best, _ := policy.LoadBestEffort(layers...)
-	c.entries[key] = &cached{stamp: stamp, policy: best}
-	return best
-}
-
-func fileStamp(files []string) string {
-	s := ""
-	for _, f := range files {
-		if fi, err := os.Stat(f); err == nil {
-			s += fmt.Sprintf("%s:%d:%d;", f, fi.Size(), fi.ModTime().UnixNano())
-		} else {
-			s += f + ":absent;"
-		}
-	}
-	return s
 }

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/version"
 )
 
@@ -34,6 +35,13 @@ func commands() []command {
 		{name: "init", summary: "Install Owlid hooks for an agent: owlid init claude-code", run: runInit},
 		{name: "uninstall", summary: "Remove Owlid hooks for an agent", run: runUninstall},
 		{name: "audit", summary: "Verify or tail the local audit log", run: runAudit},
+		{name: "status", summary: "Show daemon, mode, notifier and open approvals", run: runStatus},
+		{name: "away", summary: "Send escalations to your phone; park them if unanswered", run: runMode(config.ModeAway)},
+		{name: "desk", summary: "Send escalations to the agent's own prompt", run: runMode(config.ModeDesk)},
+		{name: "approvals", summary: "List waiting and parked approvals", run: runApprovals},
+		{name: "approve", summary: "Approve a request: owlid approve <id>", run: runResolve(true)},
+		{name: "deny", summary: "Deny a request: owlid deny <id>", run: runResolve(false)},
+		{name: "notify", summary: "Set up or test phone notifications (ntfy)", run: runNotify},
 		{name: "doctor", summary: "Check health (exit 0 healthy, 1 degraded, 2 unhealthy)", phase: 1},
 		{name: "policy", summary: "Test and validate policies: owlid policy test \"<cmd>\"", run: runPolicy},
 		{name: "replay", summary: "Re-run recorded tool calls through the current policy", phase: 1},

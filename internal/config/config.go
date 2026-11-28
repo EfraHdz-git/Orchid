@@ -1,0 +1,138 @@
+// Package config holds Owlid's per-user settings (config.yaml) and runtime
+// state (state.json) in the state directory.
+package config
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// DefaultHold is how long an escalation waits for a remote human before it
+// is parked.
+const DefaultHold = 5 * time.Minute
+
+// Config is config.yaml.
+type Config struct {
+	// HoldTimeout is a Go duration ("5m"). Empty means DefaultHold.
+	HoldTimeout string `yaml:"hold_timeout,omitempty"`
+	Ntfy        *Ntfy  `yaml:"ntfy,omitempty"`
+}
+
+// Ntfy configures phone notifications through an ntfy server.
+type Ntfy struct {
+	Server     string `yaml:"server"`      // e.g. https://ntfy.sh
+	Topic      string `yaml:"topic"`       // the phone subscribes here
+	ReplyTopic string `yaml:"reply_topic"` // action buttons publish decisions here
+	Secret     string `yaml:"secret"`      // HMAC key that signs action payloads
+	Token      string `yaml:"token,omitempty"`
+}
+
+// Hold returns the parsed hold timeout.
+func (c *Config) Hold() time.Duration {
+	if d, err := time.ParseDuration(c.HoldTimeout); err == nil && d > 0 {
+		return d
+	}
+	return DefaultHold
+}
+
+func configPath(dir string) string { return filepath.Join(dir, "config.yaml") }
+
+// Load reads config.yaml; a missing file yields an empty Config.
+func Load(dir string) (*Config, error) {
+	data, err := os.ReadFile(configPath(dir))
+	if errors.Is(err, fs.ErrNotExist) {
+		return &Config{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var c Config
+	if err := yaml.Unmarshal(data, &c); err != nil {
+		return nil, fmt.Errorf("%s: %w", configPath(dir), err)
+	}
+	if c.HoldTimeout != "" {
+		if _, err := time.ParseDuration(c.HoldTimeout); err != nil {
+			return nil, fmt.Errorf("%s: hold_timeout: %w", configPath(dir), err)
+		}
+	}
+	if n := c.Ntfy; n != nil && (n.Server == "" || n.Topic == "" || n.ReplyTopic == "" || len(n.Secret) < 32) {
+		return nil, fmt.Errorf("%s: ntfy needs server, topic, reply_topic and a secret of at least 32 hex characters", configPath(dir))
+	}
+	return &c, nil
+}
+
+// Save writes config.yaml with owner-only permissions.
+func Save(dir string, c *Config) error {
+	data, err := yaml.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return writePrivate(configPath(dir), data)
+}
+
+// NewNtfy returns ntfy settings with unguessable topics and a fresh secret.
+func NewNtfy(server, token string) *Ntfy {
+	topic := "owlid-" + randomHex(12)
+	return &Ntfy{Server: server, Topic: topic, ReplyTopic: topic + "-reply", Secret: randomHex(32), Token: token}
+}
+
+// Mode is whether escalations go to the agent's native prompt (desk) or to
+// a remote human (away). Phase 2 replaces the manual switch with presence
+// detection.
+type Mode string
+
+const (
+	ModeDesk Mode = "desk"
+	ModeAway Mode = "away"
+)
+
+// State is state.json: runtime state the daemon persists across restarts.
+type State struct {
+	Mode Mode `json:"mode"`
+}
+
+func statePath(dir string) string { return filepath.Join(dir, "state.json") }
+
+// LoadState reads state.json; missing or unreadable state means desk mode.
+func LoadState(dir string) State {
+	var s State
+	if data, err := os.ReadFile(statePath(dir)); err == nil {
+		_ = json.Unmarshal(data, &s)
+	}
+	if s.Mode != ModeAway {
+		s.Mode = ModeDesk
+	}
+	return s
+}
+
+// SaveState writes state.json.
+func SaveState(dir string, s State) error {
+	data, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	return writePrivate(statePath(dir), data)
+}
+
+func writePrivate(path string, data []byte) error {
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
