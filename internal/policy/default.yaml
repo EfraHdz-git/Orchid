@@ -174,6 +174,14 @@ rules:
     match:
       command: { program: ["git"], subcommand: ["reset", "clean", "gc", "prune", "filter-branch", "filter-repo", "reflog"] }
 
+  - id: git.exec_options
+    tier: high
+    decision: escalate
+    message: These git options can run arbitrary commands (-c config such as core.fsmonitor, --upload-pack, grep -O).
+    match:
+      command: { program: ["git"], args_any: ["-c", "--config-env*", "--upload-pack*", "--receive-pack*", "--exec=*",
+                                              "--open-files-in-pager*", "-O*", "--exec-path=*"] }
+
   # ── Read-only shell ───────────────────────────────────────────────────────
   - id: shell.read_only
     tier: low
@@ -184,7 +192,8 @@ rules:
                   "printf", "which", "where", "whereis", "whoami", "id", "date", "hostname", "uname", "grep", "egrep", "fgrep",
                   "rg", "ag", "find", "fd", "tree", "file", "stat", "du", "df", "sort", "uniq", "cut", "tr", "diff", "cmp",
                   "comm", "basename", "dirname", "realpath", "readlink", "jq", "yq", "true", "false", "test", "[", "sleep",
-                  "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee"]
+                  "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee",
+                  "command"]
 
   - id: shell.builtins
     tier: low
