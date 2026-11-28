@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/EfraHdz-git/owlid/internal/audit"
+	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
@@ -80,6 +81,17 @@ func TestDoctorHookProblems(t *testing.T) {
 		if l != c.level || !strings.Contains(detail, c.has) {
 			t.Errorf("%s: level=%v detail=%q", name, l, detail)
 		}
+	}
+}
+
+func TestDoctorReportsEveryNotifier(t *testing.T) {
+	dir := shortHome(t)
+	cfg := &config.Config{WhatsApp: &config.WhatsApp{PhoneNumberID: "1", Token: "t", To: []string{"5215500000000"}, Template: "x"}}
+	if err := config.Save(dir, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if l, d := levelOf(doctorChecks(t.TempDir(), ""), "notifier"); l != levelOK || !strings.Contains(d, "whatsapp") {
+		t.Fatalf("level=%v detail=%q", l, d)
 	}
 }
 

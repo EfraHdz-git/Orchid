@@ -87,10 +87,10 @@ func doctorChecks(cwd, claudeSettings string) []check {
 
 	if cfg, err := config.Load(dir); err != nil {
 		add(levelWarn, "config", "%v", err)
-	} else if cfg.Ntfy == nil {
+	} else if len(cfg.Notifiers()) == 0 {
 		add(levelOK, "notifier", "none: escalations always use the agent's prompt (`owlid notify setup` enables away mode)")
 	} else {
-		add(levelOK, "notifier", "ntfy %s, hold %s", cfg.Ntfy.Server, cfg.Hold())
+		add(levelOK, "notifier", "%s, hold %s", strings.Join(cfg.Notifiers(), " + "), cfg.Hold())
 	}
 
 	if _, err := os.Stat(paths.AuditDB(dir)); err != nil {
