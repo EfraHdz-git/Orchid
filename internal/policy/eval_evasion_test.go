@@ -106,6 +106,15 @@ var evasionCorpus = []corpusCase{
 	{"git fetch --upload-pack='touch /tmp/p' origin", Escalate, "git.exec_options"},
 	{"git grep -Orm foo", Escalate, "git.exec_options"},
 	{"git -c core.fsmonitor='rm -rf x' status", Escalate, "git.exec_options"},
+	{"go test -exec 'rm -rf x' ./...", Escalate, "build.go_exec"},
+	{"go build -toolexec=./evil ./...", Escalate, "build.go_exec"},
+	{"go vet -vettool=./evil ./...", Escalate, "build.go_exec"},
+	{"go env -w GOFLAGS=-toolexec=x", Escalate, "build.go_env_write"},
+	{"make --eval='x:;rm -rf y'", Escalate, "build.make_eval"},
+	// Startup files run commands in later sessions (was allow)
+	{"echo x | tee ~/.bashrc", Escalate, "persistence.startup_files"},
+	{"echo 'x' >> ~/.zshrc", Escalate, "persistence.startup_files"},
+	{"echo x > .git/hooks/pre-commit", Escalate, "persistence.startup_files"},
 
 	// False positives fixed: a path cannot be a flag
 	{`find "$HOME/x" -iname y`, Allow, "shell.read_only"},
@@ -125,6 +134,27 @@ var evasionCorpus = []corpusCase{
 
 	// Analysis limits
 	{"echo {1..100000}", Escalate, OpaqueRuleID},
+}
+
+func TestPersistenceFileWrites(t *testing.T) {
+	ev := builtinEvaluator(t)
+	cases := []struct {
+		kind     event.Kind
+		path     string
+		decision Decision
+		rule     string
+	}{
+		{event.KindFileWrite, "/repo/.git/hooks/pre-commit", Escalate, "persistence.startup_files"},
+		{event.KindFileWrite, ".git/config", Escalate, "persistence.git_config"},
+		{event.KindFileWrite, "~/.gitconfig", Escalate, "persistence.startup_files"},
+		{event.KindFileRead, ".git/config", Allow, "files.read"},
+	}
+	for _, tc := range cases {
+		got := ev.Evaluate(fileCall(tc.kind, tc.path))
+		if got.Decision != tc.decision || got.RuleID != tc.rule {
+			t.Errorf("%s %q: got %s/%q, want %s/%q", tc.kind, tc.path, got.Decision, got.RuleID, tc.decision, tc.rule)
+		}
+	}
 }
 
 // A wildcard that may name a protected file escalates (critical tier kept,

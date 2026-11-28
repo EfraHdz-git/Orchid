@@ -54,6 +54,24 @@ rules:
     match:
       command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon"] }
 
+  # ── Persistence: files that make later commands run code (high) ─────────
+  - id: persistence.startup_files
+    tier: high
+    decision: escalate
+    message: Changes shell or git startup configuration, which runs commands in later sessions.
+    match:
+      kind: [file_write, shell]
+      path: ["~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.profile", "~/.zshrc", "~/.zshenv", "~/.zprofile",
+             "~/.config/fish/config.fish", "~/.gitconfig", "~/.config/git/config", "**/.git/hooks/**"]
+
+  - id: persistence.git_config
+    tier: high
+    decision: escalate
+    message: Edits a repository's git config, which can make git run commands (core.fsmonitor, core.pager, aliases).
+    match:
+      kind: [file_write]
+      path: ["**/.git/config"]
+
   - id: owlid.read
     tier: low
     decision: allow
@@ -248,6 +266,27 @@ rules:
     message: Runs inline code that Owlid cannot inspect.
     match:
       command: { program: ["python", "python3", "py", "node", "deno", "bun", "ruby", "perl", "php"], flags_any: ["c", "e", "eval", "p", "print", "r"] }
+
+  - id: build.go_exec
+    tier: high
+    decision: escalate
+    message: These go flags run an arbitrary program around the build or tests (-exec, -toolexec, -vettool).
+    match:
+      command: { program: ["go"], args_any: ["-exec*", "--exec*", "-toolexec*", "--toolexec*", "-vettool*", "--vettool*"] }
+
+  - id: build.go_env_write
+    tier: medium
+    decision: escalate
+    message: Changes the persistent go environment (GOFLAGS, CC, ...), which later builds use.
+    match:
+      command: { program: ["go"], subcommand: ["env"], flags_any: ["w", "u"] }
+
+  - id: build.make_eval
+    tier: medium
+    decision: escalate
+    message: Runs make rules given inline or on standard input.
+    match:
+      command: { program: ["make", "gmake"], args_any: ["--eval*", "-E*", "-", "-f-", "--file=-", "--makefile=-", "/dev/stdin"] }
 
   - id: build.containers_read
     tier: low
