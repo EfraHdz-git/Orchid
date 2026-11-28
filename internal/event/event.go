@@ -29,6 +29,14 @@ func (a Agent) Valid() bool {
 	return oneOf(a, AgentClaudeCode, AgentCodex, AgentGeminiCLI, AgentCursor, AgentShim)
 }
 
+// NativePrompt reports whether the agent can ask its user to confirm a tool
+// call when a hook requests it. Agents without one must never be sent "ask":
+// Codex, for example, treats an unsupported "ask" as a failed hook and runs
+// the tool anyway.
+func (a Agent) NativePrompt() bool {
+	return a == AgentClaudeCode
+}
+
 // Kind is the agent-independent category of a tool call. Policies match on
 // Kind so one rule covers every agent's shell, file and web tools.
 type Kind string

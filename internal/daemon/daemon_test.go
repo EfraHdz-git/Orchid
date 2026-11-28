@@ -92,7 +92,7 @@ func TestHandlePingAndBadRequests(t *testing.T) {
 }
 
 func shell(cwd, cmd string) *event.ToolCall {
-	return &event.ToolCall{ID: "id-" + cmd, Tool: "Bash", Kind: event.KindShell, Cwd: cwd,
+	return &event.ToolCall{Agent: event.AgentClaudeCode, ID: "id-" + cmd, Tool: "Bash", Kind: event.KindShell, Cwd: cwd,
 		Input: []byte(`{"command":"secret-input"}`), Normalized: event.Normalized{Command: cmd}}
 }
 

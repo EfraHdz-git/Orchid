@@ -270,7 +270,7 @@ Capabilities as researched in November 2026; each adapter carries contract tests
 | Agent | Pre-action hook | Coverage | Notes |
 |---|---|---|---|
 | Claude Code | `PreToolUse` (+ `PermissionRequest`, `Stop`, `Notification`, `SessionStart`) | All tools | Richest integration. `AskUserQuestion` answered through the deny reason. |
-| Codex CLI | `PreToolUse` / `PostToolUse` | Shell only (currently) | Other tools covered by Codex's own sandbox and approval modes. |
+| Codex CLI | `PreToolUse` in `~/.codex/hooks.json` (trusted once via `/hooks`) | Shell (`Bash`, including unified exec), `apply_patch` (paths parsed from the patch), MCP tools, `spawn_agent` | **No native prompt**: Codex treats an unsupported `ask` as a failed hook and runs the tool, so Owlid never sends it. Allowed calls produce no output; escalations at the desk are parked locally (`owlid approve <id>`, then the agent retries once); everything else is a deny. |
 | Gemini CLI | `BeforeTool` | All tools | |
 | Cursor | `beforeShellExecution` and related hooks | Shell, MCP, file reads | |
 | Anything else | `owlid run` / PATH shims | Process launch only | Advisory at launch time; no visibility inside the child process. |

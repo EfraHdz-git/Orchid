@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/adapter/claudecode"
+	"github.com/EfraHdz-git/owlid/internal/adapter/codex"
 	"github.com/EfraHdz-git/owlid/internal/approval"
 	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/config"
@@ -29,6 +30,18 @@ var stdin io.Reader = os.Stdin
 
 const defaultHookTimeout = 600 // seconds; must match the agent's hook timeout
 
+// hookAdapter translates one agent's hook protocol.
+type hookAdapter struct {
+	parse    func(io.Reader, time.Time) (*event.ToolCall, error)
+	render   func(io.Writer, *event.Decision) error
+	notGated error
+}
+
+var hookAdapters = map[string]hookAdapter{
+	string(event.AgentClaudeCode): {claudecode.Parse, claudecode.Render, claudecode.ErrNotGated},
+	string(event.AgentCodex):      {codex.Parse, codex.Render, codex.ErrNotGated},
+}
+
 // runHook is invoked by the agent for every tool call. It must never break
 // the agent: bad input is reported on stderr and the call is left to the
 // agent's own permission system.
@@ -36,12 +49,17 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	timeout := fs.Int("timeout", defaultHookTimeout, "")
-	if len(args) == 0 || args[0] != string(event.AgentClaudeCode) || fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: owlid hook claude-code [--timeout seconds]")
+	var a hookAdapter
+	ok := len(args) > 0
+	if ok {
+		a, ok = hookAdapters[args[0]]
+	}
+	if !ok || fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "usage: owlid hook <claude-code|codex> [--timeout seconds]")
 		return ExitUsage
 	}
-	tc, err := claudecode.Parse(stdin, time.Now())
-	if errors.Is(err, claudecode.ErrNotGated) {
+	tc, err := a.parse(stdin, time.Now())
+	if errors.Is(err, a.notGated) {
 		return ExitOK
 	}
 	if err != nil {
@@ -53,7 +71,7 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		dec = offlineDecision(tc)
 	}
-	if err := claudecode.Render(stdout, dec); err != nil {
+	if err := a.render(stdout, dec); err != nil {
 		fmt.Fprintf(stderr, "owlid hook: %v\n", err)
 	}
 	return ExitOK

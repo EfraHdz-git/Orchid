@@ -44,7 +44,7 @@ func TestConcurrentDecisionsKeepAuditChainIntact(t *testing.T) {
 			defer wg.Done()
 			for i := range perWorker {
 				c := cases[(w+i)%len(cases)]
-				tc := &event.ToolCall{ID: fmt.Sprintf("w%d-%d", w, i), Tool: "Bash", Kind: c.kind, Cwd: cwd,
+				tc := &event.ToolCall{Agent: event.AgentClaudeCode, ID: fmt.Sprintf("w%d-%d", w, i), Tool: "Bash", Kind: c.kind, Cwd: cwd,
 					Normalized: event.Normalized{Command: c.cmd}}
 				if c.path != "" {
 					tc.Tool, tc.Normalized.Paths = "Read", []string{c.path}

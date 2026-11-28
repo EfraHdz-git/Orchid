@@ -38,7 +38,8 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 ## Phase 2: Any agent, at the desk, with profiles
 - [x] Profiles: built-in packs `admin`, `staff`, `senior`, `junior` (`owlid profile list|show|use|clear`), **locked layers** (user and repo layers can tighten, never loosen), `allow:` and `route:` in the policy schema, `approvers` on escalations.
 - [x] Protocol: `approvers` on rules, verdicts and decisions; `requester` on approval requests; the requester cannot approve a routed request (role checks on the approver arrive with hub identities).
-- Adapters: Codex CLI, Gemini CLI, Cursor; `owlid run` and shims.
+- [x] Codex CLI adapter (`owlid init codex`): no-native-prompt agents park escalations locally instead of receiving `ask`.
+- Adapters: Gemini CLI, Cursor; `owlid run` and shims.
 - Presence detection and per-state policy (replaces the manual away/desk switch).
 - Attention router (waiting sessions, repeated failures, cross-session file conflicts).
 - Local UI (embedded React): sessions, pending, audit, policy tester.

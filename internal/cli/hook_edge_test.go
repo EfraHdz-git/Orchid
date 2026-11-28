@@ -13,7 +13,7 @@ func TestHookUsageErrors(t *testing.T) {
 	shortHome(t)
 	for _, args := range [][]string{
 		{"hook"},
-		{"hook", "codex"},
+		{"hook", "gemini-cli"},
 		{"hook", "claude-code", "extra"},
 		{"hook", "claude-code", "--timeout", "soon"},
 		{"hook", "claude-code", "--bogus"},

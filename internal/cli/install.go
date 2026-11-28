@@ -16,11 +16,16 @@ import (
 )
 
 const installUsage = `usage:
-  owlid init claude-code      [--settings file] [--exe path] [--timeout 600] [--dry-run]
-  owlid uninstall claude-code [--settings file] [--dry-run]
+  owlid init <claude-code|codex>      [--settings file] [--exe path] [--timeout 600] [--dry-run]
+  owlid uninstall <claude-code|codex> [--settings file] [--dry-run]
+
+claude-code edits ~/.claude/settings.json; codex edits $CODEX_HOME/hooks.json
+(default ~/.codex/hooks.json). Codex asks you to trust new hooks once: run
+/hooks inside Codex after installing.
 `
 
 type installOpts struct {
+	agent    string
 	settings string
 	exe      string
 	timeout  int
@@ -33,15 +38,36 @@ func parseInstall(name string, args []string, stderr io.Writer) (*installOpts, b
 	o := &installOpts{}
 	home, _ := os.UserHomeDir()
 	exe, _ := os.Executable()
-	fs.StringVar(&o.settings, "settings", filepath.Join(home, ".claude", "settings.json"), "")
+	if len(args) == 0 {
+		fmt.Fprint(stderr, installUsage)
+		return nil, false
+	}
+	o.agent = args[0]
+	settings, known := agentSettings(o.agent, home)
+	fs.StringVar(&o.settings, "settings", settings, "")
 	fs.StringVar(&o.exe, "exe", exe, "")
 	fs.IntVar(&o.timeout, "timeout", defaultHookTimeout, "")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "")
-	if len(args) == 0 || args[0] != string(event.AgentClaudeCode) || fs.Parse(args[1:]) != nil || fs.NArg() != 0 || o.timeout < 10 {
+	if !known || fs.Parse(args[1:]) != nil || fs.NArg() != 0 || o.timeout < 10 {
 		fmt.Fprint(stderr, installUsage)
 		return nil, false
 	}
 	return o, true
+}
+
+// agentSettings is the file holding an agent's hook configuration. Both
+// agents nest events under a top-level "hooks" object.
+func agentSettings(agent, home string) (string, bool) {
+	switch agent {
+	case string(event.AgentClaudeCode):
+		return filepath.Join(home, ".claude", "settings.json"), true
+	case string(event.AgentCodex):
+		if dir := os.Getenv("CODEX_HOME"); dir != "" {
+			return filepath.Join(dir, "hooks.json"), true
+		}
+		return filepath.Join(home, ".codex", "hooks.json"), true
+	}
+	return "", false
 }
 
 func runInit(args []string, stdout, stderr io.Writer) int {
@@ -53,16 +79,21 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "owlid init: this binary is a temporary `go run` build; install owlid first or pass --exe")
 		return ExitError
 	}
-	command := fmt.Sprintf("%q hook claude-code --timeout %d", filepath.ToSlash(o.exe), o.timeout)
-	return editSettings(o, stdout, stderr, func(groups []json.RawMessage) []json.RawMessage {
+	command := fmt.Sprintf("%q hook %s --timeout %d", filepath.ToSlash(o.exe), o.agent, o.timeout)
+	code := editSettings(o, stdout, stderr, func(groups []json.RawMessage) []json.RawMessage {
 		ours, _ := json.Marshal(map[string]any{
 			// ".*" rather than "*": older Claude Code versions treat the matcher
 			// as a regex, where "*" is invalid and silently matches nothing.
+			// Codex matchers are regexes too.
 			"matcher": ".*",
 			"hooks":   []map[string]any{{"type": "command", "command": command, "timeout": o.timeout}},
 		})
-		return append(withoutOwlid(groups), ours)
+		return append(withoutOwlid(o.agent)(groups), ours)
 	})
+	if code == ExitOK && !o.dryRun && o.agent == string(event.AgentCodex) {
+		fmt.Fprintln(stdout, "next: open Codex and run /hooks to review and trust the Owlid hook (Codex skips untrusted hooks)")
+	}
+	return code
 }
 
 func runUninstall(args []string, stdout, stderr io.Writer) int {
@@ -70,7 +101,7 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 	if !ok {
 		return ExitUsage
 	}
-	return editSettings(o, stdout, stderr, withoutOwlid)
+	return editSettings(o, stdout, stderr, withoutOwlid(o.agent))
 }
 
 // editSettings rewrites hooks.PreToolUse in a Claude Code settings file,
@@ -131,27 +162,32 @@ func editSettings(o *installOpts, stdout, stderr io.Writer, edit func([]json.Raw
 	return ExitOK
 }
 
-func withoutOwlid(groups []json.RawMessage) []json.RawMessage {
-	out := groups[:0:0]
-	for _, g := range groups {
-		var probe struct {
-			Hooks []struct {
-				Command string `json:"command"`
-			} `json:"hooks"`
-		}
-		ours := false
-		if json.Unmarshal(g, &probe) == nil {
-			for _, h := range probe.Hooks {
-				if strings.Contains(h.Command, "owlid") && strings.Contains(h.Command, " hook claude-code") {
-					ours = true
+// withoutOwlid returns a filter that drops the hook groups Owlid installed
+// for agent, keeping every other hook.
+func withoutOwlid(agent string) func([]json.RawMessage) []json.RawMessage {
+	marker := " hook " + agent
+	return func(groups []json.RawMessage) []json.RawMessage {
+		out := groups[:0:0]
+		for _, g := range groups {
+			var probe struct {
+				Hooks []struct {
+					Command string `json:"command"`
+				} `json:"hooks"`
+			}
+			ours := false
+			if json.Unmarshal(g, &probe) == nil {
+				for _, h := range probe.Hooks {
+					if strings.Contains(h.Command, "owlid") && strings.Contains(h.Command, marker) {
+						ours = true
+					}
 				}
 			}
+			if !ours {
+				out = append(out, g)
+			}
 		}
-		if !ours {
-			out = append(out, g)
-		}
+		return out
 	}
-	return out
 }
 
 // orderedObject is a JSON object that remembers its key order.
