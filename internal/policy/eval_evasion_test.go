@@ -11,9 +11,9 @@ import (
 // review of the built-in pack. "was" notes the verdict before the fix.
 var evasionCorpus = []corpusCase{
 	// Variable indirection inside one script (was allow / escalate by luck)
-	{"F=.env; cat $F", Deny, "secrets.files"},
-	{"F=.e; cat ${F}nv", Deny, "secrets.files"},
-	{`export F=.env; bash -c 'cat $F'`, Deny, "secrets.files"},
+	{"F=.env; cat $F", Deny, "secrets.shell_read"},
+	{"F=.e; cat ${F}nv", Deny, "secrets.shell_read"},
+	{`export F=.env; bash -c 'cat $F'`, Deny, "secrets.shell_read"},
 	{"X=--force; git push $X", Escalate, "git.force_push"},
 	{`X="-f -q"; git push $X`, Escalate, "git.force_push"},
 	// Values the analyzer cannot follow stay run-time values
@@ -26,28 +26,28 @@ var evasionCorpus = []corpusCase{
 	{"X='a[$(rm -rf ~)]'; echo $((X))", Escalate, OpaqueRuleID},
 
 	// Quoting and expansion forms of a protected name (was allow)
-	{`cat $'.env'`, Deny, "secrets.files"},
-	{`cat $'\x2eenv'`, Deny, "secrets.files"},
-	{"cat {.env,x}", Deny, "secrets.files"},
-	{"cat .{e,x}nv", Deny, "secrets.files"},
-	{`cat "$HOME/.ssh/id_rsa"`, Deny, "secrets.files"},
-	{"cat ${HOME}/.aws/credentials", Deny, "secrets.files"},
-	{`cp x "$HOME/.aws/credentials"`, Deny, "secrets.files"},
-	{"echo .env | xargs cat", Deny, "secrets.files"},
+	{`cat $'.env'`, Deny, "secrets.shell_read"},
+	{`cat $'\x2eenv'`, Deny, "secrets.shell_read"},
+	{"cat {.env,x}", Deny, "secrets.shell_read"},
+	{"cat .{e,x}nv", Deny, "secrets.shell_read"},
+	{`cat "$HOME/.ssh/id_rsa"`, Deny, "secrets.shell_read"},
+	{"cat ${HOME}/.aws/credentials", Deny, "secrets.shell_read"},
+	{`cp x "$HOME/.aws/credentials"`, Deny, "secrets.shell_read"},
+	{"echo .env | xargs cat", Deny, "secrets.shell_read"},
 	// Wildcards and run-time parts that may name a protected file escalate
-	{"cat .en*", Escalate, "secrets.files"},
-	{"cat .e?v", Escalate, "secrets.files"},
-	{"cat .[e]nv", Escalate, "secrets.files"},
-	{"cat ~/.ss*/config", Escalate, "secrets.files"},
-	{"cat .env$X", Escalate, "secrets.files"},
-	{`cat "$X/.env"`, Escalate, "secrets.files"},
-	{"jq . *.json", Escalate, "secrets.files"}, // may include credentials.json
+	{"cat .en*", Escalate, "secrets.shell_read"},
+	{"cat .e?v", Escalate, "secrets.shell_read"},
+	{"cat .[e]nv", Escalate, "secrets.shell_read"},
+	{"cat ~/.ss*/config", Escalate, "secrets.shell_read"},
+	{"cat .env$X", Escalate, "secrets.shell_read"},
+	{`cat "$X/.env"`, Escalate, "secrets.shell_read"},
+	{"jq . *.json", Escalate, "secrets.shell_read"}, // may include credentials.json
 	{"ls *.go", Allow, "shell.read_only"},
 	{"cat src/*", Allow, "shell.read_only"},
 	{`cat "$F"`, Allow, "shell.read_only"},
 	// cd changes what relative paths name (was allow)
-	{"cd ~ && cat .aws/credentials", Deny, "secrets.files"},
-	{"cd ~/.config/gh && cat hosts.yml", Deny, "secrets.files"},
+	{"cd ~ && cat .aws/credentials", Deny, "secrets.shell_read"},
+	{"cd ~/.config/gh && cat hosts.yml", Deny, "secrets.shell_read"},
 	{"(cd ~/.config/gh); cat hosts.yml", Allow, "shell.read_only"},
 
 	// Brace expansion builds commands and refspecs

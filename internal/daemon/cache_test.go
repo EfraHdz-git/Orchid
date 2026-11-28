@@ -117,7 +117,7 @@ func TestCacheKeepsLastGoodPolicyOnBrokenEdit(t *testing.T) {
 		writeLayer(t, layer, broken)
 		bumpMtime(t, layer, 2+i)
 		expect(t, c, root, "ls", policy.Deny, "no-ls")
-		expect(t, c, root, "cat .env", policy.Deny, "secrets.files")
+		expect(t, c, root, "cat .env", policy.Deny, "secrets.shell_read")
 	}
 
 	writeLayer(t, layer, lsRule("ask-before-ls", "escalate"))
@@ -134,9 +134,9 @@ func TestCacheFirstLoadFailureUsesBestEffort(t *testing.T) {
 	writeLayer(t, paths.RepoPolicy(root), lsRule("no-ls", "deny"))
 	c := newCache()
 
-	expect(t, c, root, "cat .env", policy.Deny, "secrets.files") // built-in critical rule holds
-	expect(t, c, root, "ls", policy.Deny, "no-ls")               // a valid layer still loads
-	expect(t, c, root, "envtool", policy.Escalate, "")           // the rejected layer contributes nothing
+	expect(t, c, root, "cat .env", policy.Deny, "secrets.shell_read") // built-in critical rule holds
+	expect(t, c, root, "ls", policy.Deny, "no-ls")                    // a valid layer still loads
+	expect(t, c, root, "envtool", policy.Escalate, "")                // the rejected layer contributes nothing
 	expect(t, c, root, "git push --force", policy.Escalate, "git.force_push")
 }
 
@@ -146,7 +146,7 @@ func TestCacheFirstLoadUnparsableLayer(t *testing.T) {
 	layer := paths.RepoPolicy(root)
 	writeLayer(t, layer, "version: 1\nrules:\n  - {id: x, tier: huge, decision: allow, match: {command: {program: [cat]}}}\n")
 	c := newCache()
-	expect(t, c, root, "cat .env", policy.Deny, "secrets.files")
+	expect(t, c, root, "cat .env", policy.Deny, "secrets.shell_read")
 	expect(t, c, root, "cat README.md", policy.Allow, "shell.read_only")
 
 	writeLayer(t, layer, lsRule("no-ls", "deny"))
@@ -168,17 +168,19 @@ func TestFileStamp(t *testing.T) {
 	f := filepath.Join(dir, "p.yaml")
 	missing := fileStamp([]string{f})
 	writeLayer(t, f, "a")
-	bumpMtime(t, f, 1)
 	one := fileStamp([]string{f})
-	bumpMtime(t, f, 2)
+	writeLayer(t, f, "b")
 	two := fileStamp([]string{f})
 	if missing == one || one == two {
-		t.Fatalf("stamps do not change: %q %q %q", missing, one, two)
+		t.Fatalf("stamps do not follow content: %q %q %q", missing, one, two)
+	}
+	bumpMtime(t, f, 2) // touching without editing must not force a reload
+	if three := fileStamp([]string{f}); three != two {
+		t.Fatalf("mtime-only change altered the stamp: %q -> %q", two, three)
 	}
 }
 
 func TestCacheSeesSameSizeSameMtimeEdit(t *testing.T) {
-	t.Skip("BUG: policyCache stamps files by size+mtime only, so a same-size edit within the file system's mtime granularity is never reloaded")
 	isolate(t)
 	root := repo(t)
 	layer := paths.RepoPolicy(root)

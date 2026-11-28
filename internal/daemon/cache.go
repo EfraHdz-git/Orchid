@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"os"
@@ -49,14 +50,19 @@ func (c *policyCache) get(cwd string) *policy.Policy {
 	return best
 }
 
+// fileStamp identifies the current content of every layer. It hashes the
+// content (policy files are small) because size and modification time miss
+// same-size edits made within the file system's timestamp resolution.
 func fileStamp(files []string) string {
 	s := ""
 	for _, f := range files {
-		if fi, err := os.Stat(f); err == nil {
-			s += fmt.Sprintf("%s:%d:%d;", f, fi.Size(), fi.ModTime().UnixNano())
-		} else {
+		data, err := os.ReadFile(f)
+		if err != nil {
 			s += f + ":absent;"
+			continue
 		}
+		sum := sha256.Sum256(data)
+		s += fmt.Sprintf("%s:%x;", f, sum[:8])
 	}
 	return s
 }

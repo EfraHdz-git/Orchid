@@ -245,7 +245,9 @@ presence:
 
 - All matching rules are collected; **the most severe outcome wins** (deny > escalate > allow, then higher tier). Rule order does not matter.
 - A later layer can add rules, and can `disable` or replace earlier rules by id. Rules with tier `critical` can never be disabled or replaced.
-- `command` matchers: `program` (globs on the base name, `.exe` stripped), `subcommand` (first non-flag argument), `flags_any` (`-rf` counts as `r` and `f`; `--force-with-lease=x` as `force-with-lease`), `args_any` (globs on single arguments). Arguments computed at run time (`$FLAGS`) count as a possible match for escalate and deny rules, never for allow rules.
+- `command` matchers: `program` (globs on the base name, `.exe` stripped), `subcommand` (first non-flag argument), `flags_any` (`-rf` counts as `r` and `f`; `--force-with-lease=x` as `force-with-lease`), `args_any` (case-sensitive globs on single arguments, where `*` also crosses `/`). Arguments computed at run time (`$FLAGS`) count as a possible match for escalate and deny rules, never for allow rules, unless the word cannot start with `-` (`"$HOME/x"`).
+- Before matching, the shell analyzer resolves what it can statically: brace expansion, `$'...'` quoting, literal variables assigned earlier in the same script (`F=.env; cat $F`), `$HOME`/`$PWD`, and literal `cd` for later relative paths. Anything it cannot follow stays conservative. A wildcard or run-time value that may name a protected path turns a deny into an escalation, so a human looks instead of a silent pass or a false block.
+- `opaque: {decision, tier}` sets the verdict for unanalyzable commands (default escalate, high); profiles may relax it.
 - Every decision carries the winning `rule_id`, `tier` and message.
 - A policy file that fails validation does not take effect. The daemon keeps the last good policy in force and `doctor` reports degraded.
 

@@ -73,7 +73,6 @@ func TestAuditUsage(t *testing.T) {
 }
 
 func TestAuditVerifyBeforeFirstDaemonRun(t *testing.T) {
-	t.Skip("BUG: owlid audit verify fails with a raw SQLite error when the state directory does not exist yet, and creates audit.db when it does")
 	dir := filepath.Join(shortHome(t), "never-created")
 	t.Setenv(paths.EnvHome, dir)
 	code, out, errOut := run("audit", "verify")

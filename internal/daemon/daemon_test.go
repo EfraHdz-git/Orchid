@@ -113,7 +113,7 @@ func TestHandleDecideRecordsAudit(t *testing.T) {
 
 	preset := shell(cwd, "cat .env")
 	preset.MachineID, preset.User = "other", "someone"
-	if dec := d.Decide(ctx, preset); dec.Outcome != event.OutcomeDeny || dec.RuleID != "secrets.files" {
+	if dec := d.Decide(ctx, preset); dec.Outcome != event.OutcomeDeny || dec.RuleID != "secrets.shell_read" {
 		t.Fatalf("cat .env: %+v", dec)
 	}
 	if preset.MachineID != "other" || preset.User != "someone" {
@@ -125,7 +125,7 @@ func TestHandleDecideRecordsAudit(t *testing.T) {
 		t.Fatalf("verify: n=%d err=%v", n, err)
 	}
 	rows, _ := store.Rows(ctx, 0)
-	if !strings.Contains(rows[0].Body, `"machine_id":"box1"`) || !strings.Contains(rows[1].Body, "secrets.files") {
+	if !strings.Contains(rows[0].Body, `"machine_id":"box1"`) || !strings.Contains(rows[1].Body, "secrets.shell_read") {
 		t.Fatalf("rows: %+v", rows)
 	}
 	for _, row := range rows {

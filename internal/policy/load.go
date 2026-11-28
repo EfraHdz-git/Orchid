@@ -31,7 +31,10 @@ func LayerPaths(cwd string) []string {
 	if dir, err := paths.Dir(); err == nil {
 		out = append(out, paths.UserPolicy(dir))
 	}
-	return append(out, paths.RepoPolicy(cwd))
+	if repo := paths.RepoPolicy(cwd); repo != "" {
+		out = append(out, repo)
+	}
+	return out
 }
 
 // CriticalOnly keeps only critical rules and makes "no match" an allow. The

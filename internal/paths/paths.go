@@ -44,8 +44,12 @@ func UserPolicy(dir string) string { return filepath.Join(dir, "policy.yaml") }
 
 // RepoPolicy returns the repo-level policy file for a working directory: the
 // .owlid/policy.yaml at the root of the enclosing git repository, or in cwd
-// itself when cwd is not inside a repository.
+// itself when cwd is not inside a repository. It returns "" when cwd is
+// empty: there is no repo layer for a call without a working directory.
 func RepoPolicy(cwd string) string {
+	if cwd == "" {
+		return ""
+	}
 	return filepath.Join(RepoRoot(cwd), ".owlid", "policy.yaml")
 }
 

@@ -129,7 +129,7 @@ func TestHookOfflineWithStaleSocket(t *testing.T) {
 	checkHooks(t, t.TempDir(), []hookCase{
 		{"Read", `{"file_path":".env"}`, "deny", "daemon offline"},
 		{"Bash", `{"command":"dd if=a.img of=b.img"}`, "ask", "disk.tools"},
-		{"Bash", `{"command":"ls && cat .env"}`, "deny", "secrets.files"},
+		{"Bash", `{"command":"ls && cat .env"}`, "deny", "secrets.shell_read"},
 		{"Bash", `{"command":"git status"}`, "", ""}, // never a silent allow: silence defers to the agent
 		{"Bash", `{"command":"git push --force"}`, "", ""},
 		{"Edit", `{"file_path":"main.go"}`, "", ""},
@@ -141,7 +141,7 @@ func TestHookOfflineSkipsBrokenUserLayer(t *testing.T) {
 	writeFile(t, paths.UserPolicy(dir), "version: 1\ndisable: [secrets.files]\nrules: []\n")
 	checkHooks(t, t.TempDir(), []hookCase{
 		{"Read", `{"file_path":".env"}`, "deny", "secrets.files"},
-		{"Bash", `{"command":"cat ~/.ssh/id_rsa"}`, "deny", "secrets.files"},
+		{"Bash", `{"command":"cat ~/.ssh/id_rsa"}`, "deny", "secrets.shell_read"},
 	})
 
 	writeFile(t, paths.UserPolicy(dir), "{{{ not yaml")

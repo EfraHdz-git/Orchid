@@ -135,7 +135,6 @@ func TestTamperReorderDetected(t *testing.T) {
 }
 
 func TestVerifyDetectsDeletedPublicKey(t *testing.T) {
-	t.Skip("BUG: Verify treats a missing meta public_key as an empty log, so deleting that one row makes a populated, tampered log verify as ok with 0 entries")
 	s, _ := newStore(t)
 	appendN(t, s, 3)
 	if _, err := s.db.Exec(`DELETE FROM meta WHERE key = 'public_key'`); err != nil {

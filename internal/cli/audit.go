@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"text/tabwriter"
 
@@ -27,6 +28,17 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintf(stderr, "owlid audit: %v\n", err)
 		return ExitError
+	}
+	if _, err := os.Stat(paths.AuditDB(dir)); err != nil {
+		// Read-only commands must not create state: report an empty log.
+		if args[0] == "verify" {
+			fmt.Fprintln(stdout, "ok: 0 entries (no audit log yet; the daemon creates it)")
+			return ExitOK
+		}
+		if args[0] == "tail" {
+			printRows(stdout, nil) // header only: consistent output for scripts
+			return ExitOK
+		}
 	}
 	store, err := audit.Open(paths.AuditDB(dir), nil)
 	if err != nil {

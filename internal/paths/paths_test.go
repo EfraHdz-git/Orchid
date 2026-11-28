@@ -134,9 +134,10 @@ func TestRepoRootNonexistentCwd(t *testing.T) {
 	}
 }
 
+// Without a working directory there is no repo layer at all, rather than a
+// path resolved against the daemon process's own directory.
 func TestRepoPolicyEmptyCwdIsNotRelative(t *testing.T) {
-	t.Skip("BUG: RepoPolicy(\"\") returns the relative path .owlid/policy.yaml, so a call without cwd loads the daemon process's own repo layer")
-	if got := RepoPolicy(""); !filepath.IsAbs(got) {
-		t.Fatalf("RepoPolicy(\"\") = %q, resolved against the process working directory", got)
+	if got := RepoPolicy(""); got != "" {
+		t.Fatalf("RepoPolicy(\"\") = %q, want no repo layer", got)
 	}
 }

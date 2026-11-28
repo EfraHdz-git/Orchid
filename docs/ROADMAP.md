@@ -26,7 +26,14 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 ### Phase 1 wrap-up
 - [x] WhatsApp notifier (Cloud API, template messages, redacted one-line summary); fan-out to every configured channel.
 - [ ] Daemon autostart (Windows logon, launchd, systemd user unit).
-- [ ] Merge the test-hardening branch.
+- [x] Merge the test-hardening branch: about 90 new tests and a fuzz target, 105 new evasion corpus cases (52 former allows now escalate or deny), variable propagation, glob-aware path checks; 4 of 5 bugs it found fixed.
+
+Known policy gaps (from adversarial review), scheduled for phase 2:
+- Shell writes outside the working directory (`echo x >> /etc/foo`) are not escalated; `outside_cwd` covers file tools only.
+- Recursive reads (`grep -r foo .`) and Grep tool `glob` filters can reach protected files without a path check.
+- `PATH` changes are allowed, so an agent-written binary could shadow an allowed program.
+- Running repo-controlled scripts (`npm run`, `make`, `python x.py`) is allowed by design and is the largest indirect-execution surface.
+- Periodic fuzzing in CI.
 
 ## Phase 2: Any agent, at the desk, with profiles
 - Profiles: named policy packs (`owlid profile use junior|senior|staff`), **locked layers** (user and repo layers can tighten, never loosen), `approvers` routing targets on escalations.
