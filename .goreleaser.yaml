@@ -1,0 +1,41 @@
+version: 2
+project_name: owlid
+
+builds:
+  - id: owlid
+    main: ./cmd/owlid
+    binary: owlid
+    env: [CGO_ENABLED=0]
+    goos: [linux, darwin, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    ldflags:
+      - -s -w
+      - -X github.com/EfraHdz-git/owlid/internal/version.Version={{ .Version }}
+      - -X github.com/EfraHdz-git/owlid/internal/version.Commit={{ .FullCommit }}
+      - -X github.com/EfraHdz-git/owlid/internal/version.Date={{ .CommitDate }}
+
+archives:
+  - formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files: [LICENSE, README.md]
+
+checksum:
+  name_template: checksums.txt
+
+sboms:
+  - artifacts: archive
+
+signs:
+  - cmd: cosign
+    artifacts: checksum
+    signature: "${artifact}.sigstore.json"
+    args: ["sign-blob", "--bundle=${signature}", "${artifact}", "--yes"]
+
+changelog:
+  use: github
+  filters:
+    exclude: ["^docs:", "^test:", "^ci:"]

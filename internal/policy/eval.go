@@ -1,0 +1,120 @@
+package policy
+
+import (
+	"os"
+	"runtime"
+
+	"github.com/EfraHdz-git/owlid/internal/event"
+)
+
+// Opaque shell constructs escalate under this built-in rule id.
+const OpaqueRuleID = "builtin.shell.opaque"
+
+// Hit is the winning verdict for a call or for one shell command.
+type Hit struct {
+	Decision Decision   `json:"decision"`
+	Tier     event.Tier `json:"tier"`
+	RuleID   string     `json:"rule_id,omitempty"` // empty when the policy default applied
+	Message  string     `json:"message,omitempty"`
+}
+
+// CommandVerdict explains the decision for one simple shell command.
+type CommandVerdict struct {
+	Command string `json:"command"`
+	Hit
+}
+
+// Verdict is the policy result for a tool call.
+type Verdict struct {
+	Hit
+	Commands []CommandVerdict `json:"commands,omitempty"`
+}
+
+// Evaluator applies a merged Policy to tool calls. It is safe for
+// concurrent use.
+type Evaluator struct {
+	policy          *Policy
+	home            string
+	caseInsensitive bool
+}
+
+// NewEvaluator returns an evaluator using the current user's home directory
+// and the host's path case sensitivity.
+func NewEvaluator(p *Policy) *Evaluator {
+	home, _ := os.UserHomeDir()
+	return &Evaluator{policy: p, home: slashClean(home), caseInsensitive: runtime.GOOS == "windows"}
+}
+
+// Evaluate decides a tool call. Shell calls are decided per simple command
+// and the most severe command decides the call.
+func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
+	e := &env{cwd: slashClean(tc.Cwd), home: ev.home, caseInsensitive: ev.caseInsensitive}
+	if tc.Kind != event.KindShell {
+		return Verdict{Hit: ev.decide(func(r *Rule) bool { return r.matchesCall(tc, e) }, false)}
+	}
+
+	commands := AnalyzeShell(tc.Normalized.Command)
+	if len(commands) == 0 {
+		return Verdict{Hit: ev.fallback()}
+	}
+	var v Verdict
+	decided := false
+	for i := range commands {
+		c := &commands[i]
+		var h Hit
+		if c.Opaque != "" {
+			h = Hit{Decision: Escalate, Tier: event.TierHigh, RuleID: OpaqueRuleID, Message: c.Opaque}
+		} else {
+			h = ev.decide(func(r *Rule) bool { return r.matchesCommand(tc, c, e) }, c.RedirectOnly)
+		}
+		v.Commands = append(v.Commands, CommandVerdict{Command: c.Text, Hit: h})
+		if c.RedirectOnly && h.RuleID == "" {
+			continue // neutral redirect entries never decide the call
+		}
+		if !decided || moreSevere(h, v.Hit) {
+			v.Hit, decided = h, true
+		}
+	}
+	if !decided {
+		v.Hit = Hit{Decision: Allow, Tier: event.TierLow} // only neutral redirects, e.g. "> out.txt"
+	}
+	return v
+}
+
+// decide returns the most severe matching rule, or the policy default.
+// neutral makes "no match" an allow (used for redirect-only pseudo-commands,
+// which exist only so path rules can see redirect targets).
+func (ev *Evaluator) decide(match func(*Rule) bool, neutral bool) Hit {
+	var best *Rule
+	for i := range ev.policy.Rules {
+		r := &ev.policy.Rules[i]
+		if match(r) && (best == nil || moreSevere(ruleHit(r), ruleHit(best))) {
+			best = r
+		}
+	}
+	switch {
+	case best != nil:
+		return ruleHit(best)
+	case neutral:
+		return Hit{Decision: Allow, Tier: event.TierLow}
+	default:
+		return ev.fallback()
+	}
+}
+
+func (ev *Evaluator) fallback() Hit {
+	d := ev.policy.Default
+	return Hit{Decision: d.Decision, Tier: d.Tier, Message: d.Message}
+}
+
+func ruleHit(r *Rule) Hit {
+	return Hit{Decision: r.Decision, Tier: r.Tier, RuleID: r.ID, Message: r.Message}
+}
+
+// moreSevere orders hits by decision, then tier. Ties keep the earlier hit.
+func moreSevere(a, b Hit) bool {
+	if a.Decision.severity() != b.Decision.severity() {
+		return a.Decision.severity() > b.Decision.severity()
+	}
+	return a.Tier.Rank() > b.Tier.Rank()
+}

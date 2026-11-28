@@ -1,0 +1,140 @@
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/EfraHdz-git/owlid/internal/adapter/claudecode"
+	"github.com/EfraHdz-git/owlid/internal/audit"
+	"github.com/EfraHdz-git/owlid/internal/daemon"
+	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/ipc"
+	"github.com/EfraHdz-git/owlid/internal/paths"
+	"github.com/EfraHdz-git/owlid/internal/policy"
+)
+
+// stdin is replaceable in tests.
+var stdin io.Reader = os.Stdin
+
+const defaultHookTimeout = 600 // seconds; must match the agent's hook timeout
+
+// runHook is invoked by the agent for every tool call. It must never break
+// the agent: bad input is reported on stderr and the call is left to the
+// agent's own permission system.
+func runHook(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("hook", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	timeout := fs.Int("timeout", defaultHookTimeout, "")
+	if len(args) == 0 || args[0] != string(event.AgentClaudeCode) || fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "usage: owlid hook claude-code [--timeout seconds]")
+		return ExitUsage
+	}
+	tc, err := claudecode.Parse(stdin, time.Now())
+	if errors.Is(err, claudecode.ErrNotGated) {
+		return ExitOK
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "owlid hook: %v\n", err)
+		return ExitOK
+	}
+
+	dec, err := askDaemon(tc, *timeout)
+	if err != nil {
+		dec = offlineDecision(tc)
+	}
+	if err := claudecode.Render(stdout, dec); err != nil {
+		fmt.Fprintf(stderr, "owlid hook: %v\n", err)
+	}
+	return ExitOK
+}
+
+// askDaemon gives the daemon the agent's whole hook budget minus a margin,
+// so the hook can never give up before the daemon answers.
+func askDaemon(tc *event.ToolCall, timeoutSec int) (*event.Decision, error) {
+	dir, err := paths.Dir()
+	if err != nil {
+		return nil, err
+	}
+	budget := time.Duration(timeoutSec)*time.Second - 5*time.Second
+	budget = max(budget, time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), budget)
+	defer cancel()
+	resp, err := ipc.Call(ctx, paths.Socket(dir), ipc.Request{Type: ipc.TypeDecide, ToolCall: tc})
+	if err != nil {
+		return nil, err
+	}
+	if resp.Decision == nil {
+		return nil, errors.New("daemon returned no decision")
+	}
+	return resp.Decision, nil
+}
+
+// offlineDecision applies only critical rules when the daemon is unreachable.
+// Anything they do not deny is left to the agent's own permission system
+// (nil), never silently allowed.
+func offlineDecision(tc *event.ToolCall) *event.Decision {
+	p, _ := policy.LoadBestEffort(policy.LayerPaths(tc.Cwd)...)
+	v := policy.NewEvaluator(policy.CriticalOnly(p)).Evaluate(tc)
+	base := event.Decision{ToolCallID: tc.ID, RuleID: v.RuleID, Tier: v.Tier, DecidedBy: event.DecidedBySnapshot}
+	switch v.Decision {
+	case policy.Deny:
+		base.Outcome = event.OutcomeDeny
+		base.Reason = fmt.Sprintf("Owlid blocked this (daemon offline): %s (rule %s)", v.Message, v.RuleID)
+	case policy.Escalate:
+		base.Outcome = event.OutcomeAsk
+		base.Reason = fmt.Sprintf("Owlid (daemon offline): %s (rule %s)", v.Message, v.RuleID)
+	default:
+		return nil
+	}
+	return &base
+}
+
+func runDaemon(args []string, stdout, stderr io.Writer) int {
+	if len(args) != 0 {
+		fmt.Fprintln(stderr, "usage: owlid daemon")
+		return ExitUsage
+	}
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	dir, err := paths.Ensure()
+	if err != nil {
+		log.Error("state directory", "err", err)
+		return ExitError
+	}
+	key, err := audit.LoadOrCreateKey(paths.DeviceKey(dir))
+	if err != nil {
+		log.Error("device key", "err", err)
+		return ExitError
+	}
+	store, err := audit.Open(paths.AuditDB(dir), key)
+	if err != nil {
+		log.Error("audit log", "err", err)
+		return ExitError
+	}
+	defer func() { _ = store.Close() }()
+
+	sock := paths.Socket(dir)
+	l, err := ipc.Listen(sock)
+	if err != nil {
+		log.Error("cannot listen", "socket", sock, "err", err)
+		return ExitError
+	}
+	defer func() { _ = os.Remove(sock) }() // best effort; Listen clears stale sockets anyway
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	log.Info("owlid daemon listening", "socket", sock, "state", dir)
+	if err := ipc.Serve(ctx, l, daemon.New(store, log).Handle); err != nil {
+		log.Error("serve", "err", err)
+		return ExitError
+	}
+	log.Info("owlid daemon stopped")
+	return ExitOK
+}
