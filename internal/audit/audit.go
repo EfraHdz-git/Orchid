@@ -137,10 +137,17 @@ func (s *Store) Append(ctx context.Context, e Entry) (int64, error) {
 func (s *Store) Verify(ctx context.Context) (int, error) {
 	var pubHex string
 	if err := s.db.QueryRowContext(ctx, `SELECT value FROM meta WHERE key='public_key'`).Scan(&pubHex); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return 0, nil // empty log
+		if !errors.Is(err, sql.ErrNoRows) {
+			return 0, err
 		}
-		return 0, err
+		var n int
+		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM audit`).Scan(&n); err != nil {
+			return 0, err
+		}
+		if n > 0 {
+			return 0, fmt.Errorf("the log has %d entries but its public key was removed", n)
+		}
+		return 0, nil // genuinely empty log
 	}
 	pub, err := hex.DecodeString(pubHex)
 	if err != nil || len(pub) != ed25519.PublicKeySize {

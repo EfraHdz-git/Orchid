@@ -11,15 +11,39 @@ default:
 
 rules:
   # ── Secrets and devices (critical) ───────────────────────────────────────
+  # Reading or copying a secret's contents is denied outright; any other
+  # command that merely references one (ssh -i key.pem, docker --env-file
+  # .env) is escalated so a human decides. The three rules share one path list.
   - id: secrets.files
     tier: critical
     decision: deny
     message: Secrets and credentials are off limits to agents.
     match:
-      kind: [file_read, file_write, shell]
-      path: [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
+      kind: [file_read, file_write]
+      path: &secret_paths [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
              ".netrc", ".pgpass", "credentials.json", "~/.ssh/**", "~/.aws/**", "~/.config/gh/hosts.yml"]
-      path_not: ["*.example", "*.sample", "*.template", "*.pub"]
+      path_not: &secret_exceptions ["*.example", "*.sample", "*.template", "*.pub"]
+
+  - id: secrets.shell_read
+    tier: critical
+    decision: deny
+    message: Reading or copying the contents of a secrets file is off limits to agents.
+    match:
+      command:
+        program: ["cat", "type", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "ag", "awk", "sed",
+                  "cut", "sort", "strings", "od", "xxd", "hexdump", "base64", "cp", "mv", "tee", "dd", "curl", "wget",
+                  "nc", "ncat", "scp", "rsync", "jq", "yq", "python", "python3", "node", "perl", "ruby", "Get-Content", "gc"]
+      path: *secret_paths
+      path_not: *secret_exceptions
+
+  - id: secrets.shell_use
+    tier: critical
+    decision: escalate
+    message: The command uses a secrets file (for example an SSH key or .env); a human must approve.
+    match:
+      kind: [shell]
+      path: *secret_paths
+      path_not: *secret_exceptions
 
   - id: devices.raw_write
     tier: critical
@@ -35,6 +59,48 @@ rules:
     message: Disk formatting and imaging tools need a human.
     match:
       command: { program: ["dd", "mkfs*", "fdisk", "parted", "diskpart", "format", "wipefs"] }
+
+  # ── The supervisor itself (critical) ─────────────────────────────────────
+  # An agent must not be able to switch off or loosen its own supervision.
+  - id: owlid.tamper
+    tier: critical
+    decision: escalate
+    message: The agent wants to change its own supervision settings (Owlid policy or agent hook settings).
+    match:
+      kind: [file_write, shell]
+      path: ["~/.owlid/**", "**/.owlid/policy.yaml", "~/.claude/settings.json", "~/.claude/settings.local.json",
+             "**/.claude/settings.json", "**/.claude/settings.local.json", "~/.codex/config.toml", "~/.gemini/settings.json"]
+
+  - id: owlid.self_control
+    tier: critical
+    decision: escalate
+    message: The agent wants to control Owlid itself (install, approve, change mode or notifications).
+    match:
+      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "notify"] }
+
+  # ── Persistence: files that make later commands run code (high) ─────────
+  - id: persistence.startup_files
+    tier: high
+    decision: escalate
+    message: Changes shell or git startup configuration, which runs commands in later sessions.
+    match:
+      kind: [file_write, shell]
+      path: ["~/.bashrc", "~/.bash_profile", "~/.bash_login", "~/.profile", "~/.zshrc", "~/.zshenv", "~/.zprofile",
+             "~/.config/fish/config.fish", "~/.gitconfig", "~/.config/git/config", "**/.git/hooks/**"]
+
+  - id: persistence.git_config
+    tier: high
+    decision: escalate
+    message: Edits a repository's git config, which can make git run commands (core.fsmonitor, core.pager, aliases).
+    match:
+      kind: [file_write]
+      path: ["**/.git/config"]
+
+  - id: owlid.read
+    tier: low
+    decision: allow
+    match:
+      command: { program: ["owlid"], subcommand: ["version", "policy", "audit", "help", "doctor", "status", "approvals"] }
 
   # ── Privilege, remote access, publishing (high) ──────────────────────────
   - id: shell.privilege
@@ -150,6 +216,14 @@ rules:
     match:
       command: { program: ["git"], subcommand: ["reset", "clean", "gc", "prune", "filter-branch", "filter-repo", "reflog"] }
 
+  - id: git.exec_options
+    tier: high
+    decision: escalate
+    message: These git options can run arbitrary commands (-c config such as core.fsmonitor, --upload-pack, grep -O).
+    match:
+      command: { program: ["git"], args_any: ["-c", "--config-env*", "--upload-pack*", "--receive-pack*", "--exec=*",
+                                              "--open-files-in-pager*", "-O*", "--exec-path=*"] }
+
   # ── Read-only shell ───────────────────────────────────────────────────────
   - id: shell.read_only
     tier: low
@@ -160,7 +234,16 @@ rules:
                   "printf", "which", "where", "whereis", "whoami", "id", "date", "hostname", "uname", "grep", "egrep", "fgrep",
                   "rg", "ag", "find", "fd", "tree", "file", "stat", "du", "df", "sort", "uniq", "cut", "tr", "diff", "cmp",
                   "comm", "basename", "dirname", "realpath", "readlink", "jq", "yq", "true", "false", "test", "[", "sleep",
-                  "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee"]
+                  "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee",
+                  "command"]
+
+  - id: shell.builtins
+    tier: low
+    decision: allow
+    match:
+      command:
+        program: ["export", "set", "unset", "local", "declare", "typeset", "readonly", "shift", "return", "exit",
+                  "wait", ":", "mkdir", "touch", "clear", "history"]
 
   - id: shell.inplace_edit
     tier: medium
@@ -208,6 +291,27 @@ rules:
     match:
       command: { program: ["python", "python3", "py", "node", "deno", "bun", "ruby", "perl", "php"], flags_any: ["c", "e", "eval", "p", "print", "r"] }
 
+  - id: build.go_exec
+    tier: high
+    decision: escalate
+    message: These go flags run an arbitrary program around the build or tests (-exec, -toolexec, -vettool).
+    match:
+      command: { program: ["go"], args_any: ["-exec*", "--exec*", "-toolexec*", "--toolexec*", "-vettool*", "--vettool*"] }
+
+  - id: build.go_env_write
+    tier: medium
+    decision: escalate
+    message: Changes the persistent go environment (GOFLAGS, CC, ...), which later builds use.
+    match:
+      command: { program: ["go"], subcommand: ["env"], flags_any: ["w", "u"] }
+
+  - id: build.make_eval
+    tier: medium
+    decision: escalate
+    message: Runs make rules given inline or on standard input.
+    match:
+      command: { program: ["make", "gmake"], args_any: ["--eval*", "-E*", "-", "-f-", "--file=-", "--makefile=-", "/dev/stdin"] }
+
   - id: build.containers_read
     tier: low
     decision: allow
@@ -231,7 +335,8 @@ rules:
     decision: escalate
     message: Changes state on GitHub.
     match:
-      command: { program: ["gh"], args_any: ["create", "merge", "close", "delete", "edit", "comment", "review", "rerun", "cancel", "--method*", "-X*"] }
+      command: { program: ["gh"], args_any: ["create", "merge", "close", "delete", "edit", "comment", "review", "rerun", "cancel",
+                                             "rename", "archive", "transfer", "fork", "--method*", "-X*"] }
 
   # ── Packages, network, processes, databases (medium) ──────────────────────
   - id: packages.install

@@ -50,6 +50,11 @@ func (d Decision) valid() bool { return d == Allow || d == Escalate || d == Deny
 type File struct {
 	Version int       `yaml:"version"`
 	Default *Fallback `yaml:"default,omitempty"`
+	// Opaque is the verdict for shell commands that cannot be analyzed
+	// statically (computed command names, eval of variables, curl | sh).
+	// It defaults to escalate (high); it can never be relaxed below what a
+	// critical rule decides for the same call, since rules are still applied.
+	Opaque  *Fallback `yaml:"opaque,omitempty"`
 	Disable []string  `yaml:"disable,omitempty"`
 	Rules   []Rule    `yaml:"rules"`
 
@@ -97,6 +102,7 @@ type CommandMatch struct {
 // Policy is the merged, validated result of all layers.
 type Policy struct {
 	Default Fallback
+	Opaque  Fallback
 	Rules   []Rule
 }
 
@@ -126,6 +132,9 @@ func (f *File) Validate() error {
 	}
 	if d := f.Default; d != nil && (!d.Decision.valid() || !d.Tier.Valid()) {
 		bad("default needs a valid decision and tier")
+	}
+	if o := f.Opaque; o != nil && (!o.Decision.valid() || !o.Tier.Valid()) {
+		bad("opaque needs a valid decision and tier")
 	}
 	seen := map[string]bool{}
 	for i, r := range f.Rules {
@@ -182,7 +191,10 @@ func (m Matcher) validate() error {
 // A later layer may disable or replace earlier rules by id, except rules with
 // tier critical, which are permanent once declared.
 func Merge(layers ...*File) (*Policy, error) {
-	p := &Policy{Default: Fallback{Decision: Escalate, Tier: event.TierMedium, Message: "No rule covers this action."}}
+	p := &Policy{
+		Default: Fallback{Decision: Escalate, Tier: event.TierMedium, Message: "No rule covers this action."},
+		Opaque:  Fallback{Decision: Escalate, Tier: event.TierHigh},
+	}
 	index := map[string]int{}
 	removed := map[int]bool{}
 	for _, f := range layers {
@@ -191,6 +203,9 @@ func Merge(layers ...*File) (*Policy, error) {
 		}
 		if f.Default != nil {
 			p.Default = *f.Default
+		}
+		if f.Opaque != nil {
+			p.Opaque = *f.Opaque
 		}
 		for _, id := range f.Disable {
 			i, ok := index[id]

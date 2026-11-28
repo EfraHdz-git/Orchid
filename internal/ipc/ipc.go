@@ -15,26 +15,45 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/EfraHdz-git/owlid/internal/approval"
+	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
 // Request types.
 const (
-	TypeDecide = "decide"
-	TypePing   = "ping"
+	TypeDecide    = "decide"
+	TypePing      = "ping"
+	TypeStatus    = "status"
+	TypeSetMode   = "set_mode"
+	TypeApprovals = "approvals"
+	TypeResolve   = "resolve"
 )
 
 // Request is sent by a client.
 type Request struct {
 	Type     string          `json:"type"`
 	ToolCall *event.ToolCall `json:"tool_call,omitempty"`
+	Mode     config.Mode     `json:"mode,omitempty"`    // set_mode
+	ID       string          `json:"id,omitempty"`      // resolve
+	Approve  bool            `json:"approve,omitempty"` // resolve
+}
+
+// Status describes the running daemon.
+type Status struct {
+	Version  string      `json:"version"`
+	Mode     config.Mode `json:"mode"`
+	Notifier string      `json:"notifier"` // "" when none is configured
+	Open     int         `json:"open"`     // waiting or parked approvals
 }
 
 // Response is the daemon's answer.
 type Response struct {
-	Decision *event.Decision `json:"decision,omitempty"`
-	Version  string          `json:"version,omitempty"`
-	Error    string          `json:"error,omitempty"`
+	Decision  *event.Decision    `json:"decision,omitempty"`
+	Version   string             `json:"version,omitempty"`
+	Status    *Status            `json:"status,omitempty"`
+	Approvals []approval.Request `json:"approvals,omitempty"`
+	Error     string             `json:"error,omitempty"`
 }
 
 // Handler answers one request.

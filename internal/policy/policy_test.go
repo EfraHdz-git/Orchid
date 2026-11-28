@@ -90,6 +90,32 @@ rules:
 	}
 }
 
+func TestOpaqueIsConfigurableAndOfflineDefers(t *testing.T) {
+	relaxed := mustParse(t, "version: 1\nopaque: {decision: allow, tier: medium}\nrules: []\n")
+	p, err := Merge(Builtin(), relaxed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := &Evaluator{policy: p}
+	if got := ev.Evaluate(shellCall(`$EDITOR notes.txt`)); got.Decision != Allow || got.RuleID != OpaqueRuleID {
+		t.Fatalf("relaxed opaque: %s/%s", got.Decision, got.RuleID)
+	}
+	if got := ev.Evaluate(shellCall(`$EDITOR x; cat .env`)); got.Decision != Deny {
+		t.Fatalf("rules must still apply to the analyzable parts: %s", got.Decision)
+	}
+	base, _ := Merge(Builtin())
+	if got := (&Evaluator{policy: base}).Evaluate(shellCall(`eval "$X"`)); got.Decision != Escalate {
+		t.Fatalf("default opaque: %s", got.Decision)
+	}
+	offline := &Evaluator{policy: CriticalOnly(base)}
+	if got := offline.Evaluate(shellCall(`eval "$X"`)); got.Decision != Allow {
+		t.Fatalf("offline opaque must defer to the agent, got %s", got.Decision)
+	}
+	if _, err := Parse([]byte("version: 1\nopaque: {decision: maybe, tier: low}\nrules: []\n"), "bad"); err == nil {
+		t.Fatal("invalid opaque accepted")
+	}
+}
+
 func TestMostSevereWinsRegardlessOfOrder(t *testing.T) {
 	f := mustParse(t, `version: 1
 rules:

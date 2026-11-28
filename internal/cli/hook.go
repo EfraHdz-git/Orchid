@@ -13,10 +13,13 @@ import (
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/adapter/claudecode"
+	"github.com/EfraHdz-git/owlid/internal/approval"
 	"github.com/EfraHdz-git/owlid/internal/audit"
+	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/daemon"
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
+	"github.com/EfraHdz-git/owlid/internal/notify"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 	"github.com/EfraHdz-git/owlid/internal/policy"
 )
@@ -130,11 +133,54 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	d := daemon.New(store, log)
+	enableNotifier(ctx, d, dir, log)
 	log.Info("owlid daemon listening", "socket", sock, "state", dir)
-	if err := ipc.Serve(ctx, l, daemon.New(store, log).Handle); err != nil {
+	if err := ipc.Serve(ctx, l, d.Handle); err != nil {
 		log.Error("serve", "err", err)
 		return ExitError
 	}
 	log.Info("owlid daemon stopped")
 	return ExitOK
+}
+
+// enableNotifier turns on away mode support when config.yaml configures a
+// notifier. A broken config leaves the daemon in desk-only mode.
+func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, log *slog.Logger) {
+	cfg, err := config.Load(dir)
+	if err != nil {
+		log.Error("config invalid; remote approvals disabled", "err", err)
+		return
+	}
+	channels := buildChannels(cfg, d.Machine())
+	if len(channels) == 0 {
+		log.Info("no notifier configured; escalations use the agent's prompt (see `owlid notify setup`)")
+		return
+	}
+	d.EnableApprovals(approval.NewManager(channels), channels.Names(), cfg.Hold(), dir)
+	if cfg.Ntfy != nil { // ntfy is the channel that carries replies back today
+		n := notify.NewNtfy(*cfg.Ntfy, d.Machine())
+		go n.Listen(ctx, log, func(id string, approved bool) {
+			if err := d.Resolve(id, approved, "ntfy", event.SurfaceNtfy); err != nil {
+				log.Warn("ignored ntfy reply", "id", id, "err", err)
+			}
+		})
+	}
+	log.Info("remote approvals enabled", "notifiers", channels.Names(), "hold", cfg.Hold())
+}
+
+func buildChannels(cfg *config.Config, machine string) notify.Multi {
+	var m notify.Multi
+	if cfg.Ntfy != nil {
+		m = append(m, notify.Named{Name: "ntfy", Channel: notify.NewNtfy(*cfg.Ntfy, machine)})
+	}
+	if cfg.WhatsApp != nil {
+		m = append(m, notify.Named{Name: "whatsapp", Channel: notify.NewWhatsApp(*cfg.WhatsApp, machine)})
+	}
+	return m
+}
+
+func hostname() string {
+	h, _ := os.Hostname()
+	return h
 }

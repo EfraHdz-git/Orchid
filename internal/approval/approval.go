@@ -1,0 +1,199 @@
+// Package approval holds escalations that wait for a remote human, parks
+// them when nobody answers in time, and turns late approvals into one-time
+// grants. See docs/ARCHITECTURE.md section 5.2.3.
+package approval
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/policy"
+)
+
+// GrantTTL bounds how long a late approval stays usable.
+const GrantTTL = 24 * time.Hour
+
+// Request is an escalation waiting for (or parked awaiting) a human.
+type Request struct {
+	ID       string         `json:"id"`
+	Created  time.Time      `json:"created"`
+	ToolCall event.ToolCall `json:"tool_call"` // class A data removed
+	Hit      policy.Hit     `json:"hit"`
+	Parked   bool           `json:"parked"`
+}
+
+// Resolution is a human's answer.
+type Resolution struct {
+	Approved bool
+	By       string
+	Surface  event.Surface
+}
+
+// Outcome of Escalate.
+type Outcome struct {
+	Resolution
+	Parked bool // nobody answered within the hold; the request stays open
+}
+
+// Notifier tells a human about a request.
+type Notifier interface {
+	Notify(ctx context.Context, r Request) error
+}
+
+// ErrUnknown means the request does not exist (never existed, already
+// decided, or expired).
+var ErrUnknown = errors.New("no open request with that id")
+
+type entry struct {
+	req     Request
+	key     string
+	done    chan Resolution // buffered(1); receives the answer while waiting
+	waiting bool
+}
+
+type grant struct {
+	expires time.Time
+	by      string
+}
+
+// Manager tracks open requests and grants. It is safe for concurrent use.
+type Manager struct {
+	notifier Notifier
+	now      func() time.Time
+	mu       sync.Mutex
+	open     map[string]*entry
+	grants   map[string]grant
+}
+
+// NewManager returns a manager that notifies through n.
+func NewManager(n Notifier) *Manager {
+	return &Manager{notifier: n, now: time.Now, open: map[string]*entry{}, grants: map[string]grant{}}
+}
+
+// GrantKey identifies "the same action" across a retry: same session, kind
+// and normalized target. Agent-written descriptions are deliberately ignored.
+func GrantKey(tc *event.ToolCall) string {
+	n := tc.Normalized
+	h := sha256.New()
+	for _, part := range []string{tc.SessionID, string(tc.Kind), tc.Tool, n.Command,
+		strings.Join(n.Paths, "\x00"), strings.Join(n.URLs, "\x00")} {
+		h.Write([]byte(part))
+		h.Write([]byte{0x1f})
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// TakeGrant consumes a one-time grant for tc, reporting who approved it.
+func (m *Manager) TakeGrant(tc *event.ToolCall) (by string, ok bool) {
+	key := GrantKey(tc)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	g, ok := m.grants[key]
+	if !ok {
+		return "", false
+	}
+	delete(m.grants, key)
+	if m.now().After(g.expires) {
+		return "", false
+	}
+	return g.by, true
+}
+
+// Escalate notifies a human and waits up to hold for the answer. If nobody
+// answers, the request is parked and Outcome.Parked is set. A notifier error
+// is returned so the caller can fall back to the agent's native prompt.
+func (m *Manager) Escalate(ctx context.Context, tc *event.ToolCall, hit policy.Hit, hold time.Duration) (Request, Outcome, error) {
+	e := &entry{
+		req:     Request{ID: tc.ID, Created: m.now(), ToolCall: tc.Shareable(), Hit: hit},
+		key:     GrantKey(tc),
+		done:    make(chan Resolution, 1),
+		waiting: true,
+	}
+	m.mu.Lock()
+	m.purgeLocked()
+	m.open[e.req.ID] = e
+	m.mu.Unlock()
+
+	if err := m.notifier.Notify(ctx, e.req); err != nil {
+		m.mu.Lock()
+		delete(m.open, e.req.ID)
+		m.mu.Unlock()
+		return e.req, Outcome{}, err
+	}
+
+	timer := time.NewTimer(hold)
+	defer timer.Stop()
+	select {
+	case res := <-e.done:
+		return e.req, Outcome{Resolution: res}, nil
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	select {
+	case res := <-e.done: // answered at the last moment
+		return e.req, Outcome{Resolution: res}, nil
+	default:
+	}
+	e.waiting = false
+	e.req.Parked = true
+	return e.req, Outcome{Parked: true}, nil
+}
+
+// Resolve records a human's answer. A waiting request is answered directly;
+// a parked one becomes a one-time grant (approve) or is closed (deny).
+func (m *Manager) Resolve(id string, res Resolution) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.purgeLocked()
+	e, ok := m.open[id]
+	if !ok {
+		return ErrUnknown
+	}
+	delete(m.open, id)
+	if e.waiting {
+		e.done <- res
+		return nil
+	}
+	if res.Approved {
+		m.grants[e.key] = grant{expires: m.now().Add(GrantTTL), by: res.By}
+	}
+	return nil
+}
+
+// Open lists requests that are waiting or parked, oldest first.
+func (m *Manager) Open() []Request {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.purgeLocked()
+	out := make([]Request, 0, len(m.open))
+	for _, e := range m.open {
+		out = append(out, e.req)
+	}
+	slices.SortFunc(out, func(a, b Request) int { return a.Created.Compare(b.Created) })
+	return out
+}
+
+// purgeLocked drops parked requests and grants older than GrantTTL.
+func (m *Manager) purgeLocked() {
+	cutoff := m.now().Add(-GrantTTL)
+	for id, e := range m.open {
+		if !e.waiting && e.req.Created.Before(cutoff) {
+			delete(m.open, id)
+		}
+	}
+	now := m.now()
+	for k, g := range m.grants {
+		if now.After(g.expires) {
+			delete(m.grants, k)
+		}
+	}
+}

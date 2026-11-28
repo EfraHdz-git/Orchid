@@ -3,6 +3,7 @@ package policy
 import (
 	"os"
 	"runtime"
+	"strings"
 
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
@@ -50,7 +51,7 @@ func NewEvaluator(p *Policy) *Evaluator {
 func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 	e := &env{cwd: slashClean(tc.Cwd), home: ev.home, caseInsensitive: ev.caseInsensitive}
 	if tc.Kind != event.KindShell {
-		return Verdict{Hit: ev.decide(func(r *Rule) bool { return r.matchesCall(tc, e) }, false)}
+		return Verdict{Hit: ev.decide(func(r *Rule) (bool, bool) { return r.matchesCall(tc, e), false }, false)}
 	}
 
 	commands := AnalyzeShell(tc.Normalized.Command)
@@ -63,9 +64,10 @@ func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 		c := &commands[i]
 		var h Hit
 		if c.Opaque != "" {
-			h = Hit{Decision: Escalate, Tier: event.TierHigh, RuleID: OpaqueRuleID, Message: c.Opaque}
+			o := ev.policy.Opaque
+			h = Hit{Decision: o.Decision, Tier: o.Tier, RuleID: OpaqueRuleID, Message: c.Opaque}
 		} else {
-			h = ev.decide(func(r *Rule) bool { return r.matchesCommand(tc, c, e) }, c.RedirectOnly)
+			h = ev.decide(func(r *Rule) (bool, bool) { return r.matchesCommand(tc, c, e) }, c.RedirectOnly)
 		}
 		v.Commands = append(v.Commands, CommandVerdict{Command: c.Text, Hit: h})
 		if c.RedirectOnly && h.RuleID == "" {
@@ -84,17 +86,29 @@ func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 // decide returns the most severe matching rule, or the policy default.
 // neutral makes "no match" an allow (used for redirect-only pseudo-commands,
 // which exist only so path rules can see redirect targets).
-func (ev *Evaluator) decide(match func(*Rule) bool, neutral bool) Hit {
-	var best *Rule
+// An uncertain match (a wildcard or run-time path that may name a protected
+// file) turns a deny into an escalation: a human looks instead of a block.
+func (ev *Evaluator) decide(match func(*Rule) (ok, uncertain bool), neutral bool) Hit {
+	var best Hit
+	found := false
 	for i := range ev.policy.Rules {
 		r := &ev.policy.Rules[i]
-		if match(r) && (best == nil || moreSevere(ruleHit(r), ruleHit(best))) {
-			best = r
+		ok, uncertain := match(r)
+		if !ok {
+			continue
+		}
+		h := ruleHit(r)
+		if uncertain && h.Decision == Deny {
+			h.Decision = Escalate
+			h.Message = strings.TrimSpace(h.Message + " (a wildcard or run-time value may name a protected path)")
+		}
+		if !found || moreSevere(h, best) {
+			best, found = h, true
 		}
 	}
 	switch {
-	case best != nil:
-		return ruleHit(best)
+	case found:
+		return best
 	case neutral:
 		return Hit{Decision: Allow, Tier: event.TierLow}
 	default:

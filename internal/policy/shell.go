@@ -14,6 +14,9 @@ type Command struct {
 	Program string // base name of argv[0], without .exe
 	Args    []Arg  // argv[1:]
 	Paths   []string
+	// Globs are paths known only in part before the command runs: shell
+	// wildcards, or values computed at run time (written as "*").
+	Globs []PathGlob
 	// RedirectOnly marks a pseudo-command that carries only a statement's
 	// redirection targets (for example the "/dev/sda" in "ls > /dev/sda").
 	RedirectOnly bool
@@ -22,11 +25,33 @@ type Command struct {
 	Opaque string
 }
 
-// Arg is one argument. Value is meaningful only when Literal is true.
-type Arg struct {
-	Value   string
-	Literal bool
+// PathGlob is a path pattern an argument may expand to at run time.
+type PathGlob struct {
+	Pattern string
+	// MatchesDot is true when a wildcard at the start of a name may match a
+	// leading dot (a run-time value, or bash's dotglob option).
+	MatchesDot bool
 }
+
+// Arg is one argument after brace expansion, known-variable substitution and
+// word splitting.
+type Arg struct {
+	Value   string // the text when Literal
+	Literal bool   // every part is known before run time
+	// Glob marks unquoted wildcards: the shell may replace the word with
+	// matching file names, so Value is a pattern, not the final argument.
+	Glob bool
+	// Pattern is Value with every run-time part written as "*".
+	Pattern string
+	// NotFlag is true when the argument cannot start with "-": its first
+	// character is known, or it starts with a path-like expansion ($HOME/).
+	NotFlag bool
+	// Unknown is true when some part is computed at run time.
+	Unknown bool
+}
+
+// exact reports whether the argument's final value is known.
+func (a Arg) exact() bool { return a.Literal && !a.Glob }
 
 const maxShellDepth = 4
 
@@ -34,10 +59,27 @@ const maxShellDepth = 4
 // including commands inside pipelines, lists, subshells, functions, command
 // substitutions, eval and nested "sh -c" strings.
 func AnalyzeShell(src string) []Command {
-	return analyze(src, 0)
+	return analyze(src, 0, nil)
 }
 
-func analyze(src string, depth int) []Command {
+type analyzer struct {
+	depth int
+	sc    *scope
+	feeds map[*syntax.Stmt]*syntax.Stmt // xargs statement -> the statement piped into it
+	cur   *syntax.Stmt
+	stack []cwdFrame
+	out   []Command
+}
+
+// cwdFrame restores the directory tracked by cd when a subshell, command
+// substitution or function body ends.
+type cwdFrame struct {
+	node   syntax.Node
+	scoped bool
+	cwd    string
+}
+
+func analyze(src string, depth int, parent *scope) []Command {
 	if depth > maxShellDepth {
 		return []Command{opaque(src, "shell nesting is too deep to analyze")}
 	}
@@ -45,25 +87,88 @@ func analyze(src string, depth int) []Command {
 	if err != nil {
 		return []Command{opaque(src, "cannot parse shell: "+err.Error())}
 	}
-	var out []Command
-	syntax.Walk(file, func(n syntax.Node) bool {
-		st, ok := n.(*syntax.Stmt)
-		if !ok {
-			return true
-		}
-		if targets := redirectTargets(st); len(targets) > 0 {
-			out = append(out, Command{Text: printNode(st), RedirectOnly: true, Paths: targets})
-		}
-		if call, ok := st.Cmd.(*syntax.CallExpr); ok && len(call.Args) > 0 {
-			args := make([]Arg, len(call.Args))
-			for i, w := range call.Args {
-				args[i] = wordArg(w)
-			}
-			out = append(out, expand(printNode(call), args, depth)...)
+	a := &analyzer{depth: depth, sc: newScope(file, parent), feeds: pipeFeeds(file)}
+	syntax.Walk(file, a.visit)
+	return a.out
+}
+
+func (a *analyzer) visit(n syntax.Node) bool {
+	if n == nil {
+		top := a.stack[len(a.stack)-1]
+		a.stack = a.stack[:len(a.stack)-1]
+		if top.scoped {
+			a.sc.cwd = top.cwd
 		}
 		return true
-	})
-	return out
+	}
+	switch n.(type) {
+	case *syntax.Subshell, *syntax.CmdSubst, *syntax.ProcSubst: // a cd inside never leaks out
+		a.stack = append(a.stack, cwdFrame{node: n, scoped: true, cwd: a.sc.cwd})
+	default:
+		a.stack = append(a.stack, cwdFrame{node: n})
+	}
+	st, ok := n.(*syntax.Stmt)
+	if !ok {
+		return true
+	}
+	a.cur = st
+	a.redirects(st)
+	switch cmd := st.Cmd.(type) {
+	case *syntax.CallExpr:
+		a.assigns(cmd.Assigns, printNode(cmd))
+		if len(cmd.Args) > 0 {
+			a.call(cmd)
+		}
+	case *syntax.DeclClause:
+		a.assigns(cmd.Args, printNode(cmd))
+	}
+	a.sc.after(st)
+	return true
+}
+
+func (a *analyzer) call(call *syntax.CallExpr) {
+	text := printNode(call)
+	args, err := a.sc.words(call.Args)
+	if err != nil {
+		a.out = append(a.out, opaque(text, err.Error()))
+		return
+	}
+	if len(args) == 0 {
+		return // every word expanded to nothing
+	}
+	a.out = append(a.out, a.expand(text, args)...)
+	if args[0].exact() {
+		switch args[0].Value {
+		case "cd", "pushd":
+			a.sc.chdir(args[1:])
+		case "unset":
+			a.sc.unset(args[1:])
+		}
+	}
+}
+
+func (a *analyzer) redirects(st *syntax.Stmt) {
+	c := Command{Text: printNode(st), RedirectOnly: true}
+	for _, r := range st.Redirs {
+		switch r.Op {
+		case syntax.RdrOut, syntax.AppOut, syntax.RdrIn, syntax.RdrInOut, syntax.RdrClob,
+			syntax.AppClob, syntax.RdrAll, syntax.RdrAllClob, syntax.AppAll, syntax.AppAllClob:
+			if r.Word == nil {
+				continue
+			}
+			args, err := a.sc.words([]*syntax.Word{r.Word})
+			if err != nil {
+				a.out = append(a.out, opaque(c.Text, err.Error()))
+				continue
+			}
+			for _, arg := range args {
+				a.addPath(&c, arg)
+			}
+		}
+	}
+	if len(c.Paths) > 0 || len(c.Globs) > 0 {
+		a.out = append(a.out, c)
+	}
 }
 
 // Wrappers whose real work is the command they run.
@@ -87,31 +192,34 @@ var privilegeWrappers = map[string]map[string]bool{
 
 var posixShells = map[string]bool{"sh": true, "bash": true, "zsh": true, "dash": true, "ksh": true, "fish": true}
 
-func expand(text string, args []Arg, depth int) []Command {
-	if !args[0].Literal {
+func (a *analyzer) expand(text string, args []Arg) []Command {
+	if !args[0].exact() {
 		return []Command{opaque(text, "the command name is computed at run time")}
 	}
 	prog := programName(args[0].Value)
-	cmd := newCommand(text, prog, args[1:])
+	cmd := a.newCommand(text, prog, args[1:])
 
+	if out, ok := a.special(cmd, prog, args[1:]); ok {
+		return out
+	}
 	if flags, ok := transparentWrappers[prog]; ok {
-		return unwrap(cmd, args[1:], flags, prog, depth, false)
+		return a.unwrap(cmd, args[1:], flags, prog, false)
 	}
 	if flags, ok := privilegeWrappers[prog]; ok {
-		return unwrap(cmd, args[1:], flags, prog, depth, true)
+		return a.unwrap(cmd, args[1:], flags, prog, true)
 	}
 	switch {
 	case posixShells[prog]:
-		return expandShell(cmd, args[1:], depth)
+		return a.expandShell(cmd, args[1:])
 	case prog == "eval":
 		src, ok := joinLiteral(args[1:])
 		if !ok {
 			return []Command{opaque(text, "eval of a value computed at run time")}
 		}
-		return analyze(src, depth+1)
+		return analyze(src, a.depth+1, a.sc)
 	case prog == "pwsh" || prog == "powershell":
-		for _, a := range args[1:] {
-			if v := strings.ToLower(a.Value); v == "-c" || v == "-command" || v == "-encodedcommand" || v == "-e" {
+		for _, x := range args[1:] {
+			if v := strings.ToLower(x.Value); v == "-c" || v == "-command" || v == "-encodedcommand" || v == "-e" {
 				return []Command{opaque(text, "PowerShell command strings are not analyzed yet")}
 			}
 		}
@@ -119,18 +227,26 @@ func expand(text string, args []Arg, depth int) []Command {
 	return []Command{cmd}
 }
 
-func unwrap(cmd Command, rest []Arg, valueFlags map[string]bool, prog string, depth int, keepWrapper bool) []Command {
+func (a *analyzer) unwrap(cmd Command, rest []Arg, valueFlags map[string]bool, prog string, keepWrapper bool) []Command {
+	if prog == "env" {
+		if reason := envArgsRisk(rest); reason != "" {
+			return []Command{opaque(cmd.Text, reason)}
+		}
+	}
 	inner, ok := skipWrapperArgs(prog, rest, valueFlags)
 	if !ok {
 		return []Command{opaque(cmd.Text, prog+" options cannot be analyzed statically")}
 	}
+	if prog == "xargs" {
+		inner = append(inner, a.xargsInput()...)
+	}
 	if len(inner) == 0 {
 		return []Command{cmd} // bare wrapper, e.g. "env" printing the environment
 	}
-	out := expand(joinText(inner), inner, depth)
+	out := a.expand(joinText(inner), inner)
 	if keepWrapper {
 		wrapper := cmd
-		wrapper.Args, wrapper.Paths = nil, nil
+		wrapper.Args, wrapper.Paths, wrapper.Globs = nil, nil, nil
 		out = append([]Command{wrapper}, out...)
 	}
 	return out
@@ -153,7 +269,7 @@ func skipWrapperArgs(prog string, args []Arg, valueFlags map[string]bool) ([]Arg
 		switch {
 		case a.Value == "--":
 			return args[i+1:], true
-		case prog == "env" && (a.Value == "-S" || strings.HasPrefix(a.Value, "--split-string")):
+		case prog == "env" && (strings.HasPrefix(a.Value, "-S") || strings.HasPrefix(a.Value, "--split-string")):
 			return nil, false
 		case strings.HasPrefix(a.Value, "-") && a.Value != "-":
 			if valueFlags[a.Value] {
@@ -170,9 +286,9 @@ func skipWrapperArgs(prog string, args []Arg, valueFlags map[string]bool) ([]Arg
 	return nil, true
 }
 
-func expandShell(cmd Command, args []Arg, depth int) []Command {
-	for i, a := range args {
-		if !a.Literal || !isShortFlagCluster(a.Value) || !strings.Contains(a.Value, "c") {
+func (a *analyzer) expandShell(cmd Command, args []Arg) []Command {
+	for i, x := range args {
+		if !x.exact() || !isShortFlagCluster(x.Value) || !strings.Contains(x.Value, "c") {
 			continue
 		}
 		if i+1 >= len(args) {
@@ -182,33 +298,46 @@ func expandShell(cmd Command, args []Arg, depth int) []Command {
 		if !script.Literal {
 			return []Command{opaque(cmd.Text, "shell -c with a command computed at run time")}
 		}
-		return analyze(script.Value, depth+1)
+		return analyze(script.Value, a.depth+1, a.sc)
 	}
-	for _, a := range args {
-		if !a.Literal || !strings.HasPrefix(a.Value, "-") {
+	for _, x := range args {
+		if !x.Literal || !strings.HasPrefix(x.Value, "-") {
 			return []Command{cmd} // runs a script file; rules decide on the shell program
 		}
 	}
 	return []Command{opaque(cmd.Text, "shell reads its script from standard input")}
 }
 
-func newCommand(text, prog string, args []Arg) Command {
+func (a *analyzer) newCommand(text, prog string, args []Arg) Command {
 	c := Command{Text: text, Program: prog, Args: args}
-	for _, a := range args {
-		if !a.Literal || a.Value == "" {
-			continue
-		}
-		v := a.Value
-		if strings.HasPrefix(v, "-") {
-			_, val, ok := strings.Cut(v, "=")
-			if !ok || val == "" {
-				continue
-			}
-			v = val
-		}
-		c.Paths = append(c.Paths, v)
+	for _, x := range args {
+		a.addPath(&c, x)
 	}
 	return c
+}
+
+// addPath records an argument as a path the command may touch. Flags count
+// only for their "=value" part. A pattern with no literal character ("*",
+// "$X") names nothing in particular and is skipped, unless dotglob is on.
+func (a *analyzer) addPath(c *Command, x Arg) {
+	if x.exact() {
+		v := x.Value
+		if strings.HasPrefix(v, "-") {
+			_, v, _ = strings.Cut(v, "=")
+		}
+		if v != "" {
+			c.Paths = append(c.Paths, a.sc.rebase(v))
+		}
+		return
+	}
+	p := x.Pattern
+	if strings.HasPrefix(p, "-") {
+		_, p, _ = strings.Cut(p, "=")
+	}
+	if p == "" || (!hasLiteral(p) && !a.sc.dotglob) {
+		return
+	}
+	c.Globs = append(c.Globs, PathGlob{Pattern: a.sc.rebase(p), MatchesDot: x.Unknown || a.sc.dotglob})
 }
 
 func opaque(text, reason string) Command {
@@ -225,65 +354,6 @@ func programName(v string) string {
 
 func isShortFlagCluster(v string) bool {
 	return len(v) > 1 && v[0] == '-' && v[1] != '-'
-}
-
-// wordArg resolves a word to its literal value when it contains no
-// expansions. Backslash escapes are removed so "--for\ce" is seen as "--force".
-func wordArg(w *syntax.Word) Arg {
-	var b strings.Builder
-	for _, part := range w.Parts {
-		switch p := part.(type) {
-		case *syntax.Lit:
-			b.WriteString(unescape(p.Value))
-		case *syntax.SglQuoted:
-			if p.Dollar {
-				return Arg{}
-			}
-			b.WriteString(p.Value)
-		case *syntax.DblQuoted:
-			for _, q := range p.Parts {
-				lit, ok := q.(*syntax.Lit)
-				if !ok {
-					return Arg{}
-				}
-				b.WriteString(unescape(lit.Value))
-			}
-		default:
-			return Arg{}
-		}
-	}
-	return Arg{Value: b.String(), Literal: true}
-}
-
-func unescape(s string) string {
-	if !strings.Contains(s, `\`) {
-		return s
-	}
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\\' && i+1 < len(s) {
-			i++
-		}
-		b.WriteByte(s[i])
-	}
-	return b.String()
-}
-
-func redirectTargets(st *syntax.Stmt) []string {
-	var out []string
-	for _, r := range st.Redirs {
-		switch r.Op {
-		case syntax.RdrOut, syntax.AppOut, syntax.RdrIn, syntax.RdrInOut, syntax.RdrClob,
-			syntax.AppClob, syntax.RdrAll, syntax.RdrAllClob, syntax.AppAll, syntax.AppAllClob:
-			if r.Word == nil {
-				continue
-			}
-			if a := wordArg(r.Word); a.Literal && a.Value != "" {
-				out = append(out, a.Value)
-			}
-		}
-	}
-	return out
 }
 
 func joinLiteral(args []Arg) (string, bool) {

@@ -170,7 +170,8 @@ func TestInitAndUninstallPreserveOtherSettings(t *testing.T) {
 	}
 	got, _ := os.ReadFile(settings)
 	s := string(got)
-	if strings.Count(s, "hook claude-code") != 1 || !strings.Contains(s, "other-tool check") || !strings.Contains(s, `"notify"`) {
+	if strings.Count(s, "hook claude-code") != 1 || !strings.Contains(s, `"matcher": ".*"`) ||
+		!strings.Contains(s, "other-tool check") || !strings.Contains(s, `"notify"`) {
 		t.Fatalf("after init:\n%s", s)
 	}
 	if strings.Index(s, `"model"`) > strings.Index(s, `"hooks"`) || strings.Index(s, `"hooks"`) > strings.Index(s, `"theme"`) {
