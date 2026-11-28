@@ -11,15 +11,39 @@ default:
 
 rules:
   # ── Secrets and devices (critical) ───────────────────────────────────────
+  # Reading or copying a secret's contents is denied outright; any other
+  # command that merely references one (ssh -i key.pem, docker --env-file
+  # .env) is escalated so a human decides. The three rules share one path list.
   - id: secrets.files
     tier: critical
     decision: deny
     message: Secrets and credentials are off limits to agents.
     match:
-      kind: [file_read, file_write, shell]
-      path: [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
+      kind: [file_read, file_write]
+      path: &secret_paths [".env", ".env.*", "*.pem", "*.key", "*.p12", "*.pfx", "id_rsa*", "id_ed25519*", "id_ecdsa*",
              ".netrc", ".pgpass", "credentials.json", "~/.ssh/**", "~/.aws/**", "~/.config/gh/hosts.yml"]
-      path_not: ["*.example", "*.sample", "*.template", "*.pub"]
+      path_not: &secret_exceptions ["*.example", "*.sample", "*.template", "*.pub"]
+
+  - id: secrets.shell_read
+    tier: critical
+    decision: deny
+    message: Reading or copying the contents of a secrets file is off limits to agents.
+    match:
+      command:
+        program: ["cat", "type", "head", "tail", "less", "more", "grep", "egrep", "fgrep", "rg", "ag", "awk", "sed",
+                  "cut", "sort", "strings", "od", "xxd", "hexdump", "base64", "cp", "mv", "tee", "dd", "curl", "wget",
+                  "nc", "ncat", "scp", "rsync", "jq", "yq", "python", "python3", "node", "perl", "ruby", "Get-Content", "gc"]
+      path: *secret_paths
+      path_not: *secret_exceptions
+
+  - id: secrets.shell_use
+    tier: critical
+    decision: escalate
+    message: The command uses a secrets file (for example an SSH key or .env); a human must approve.
+    match:
+      kind: [shell]
+      path: *secret_paths
+      path_not: *secret_exceptions
 
   - id: devices.raw_write
     tier: critical

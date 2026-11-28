@@ -23,8 +23,35 @@ const DefaultHold = 5 * time.Minute
 // Config is config.yaml.
 type Config struct {
 	// HoldTimeout is a Go duration ("5m"). Empty means DefaultHold.
-	HoldTimeout string `yaml:"hold_timeout,omitempty"`
-	Ntfy        *Ntfy  `yaml:"ntfy,omitempty"`
+	HoldTimeout string    `yaml:"hold_timeout,omitempty"`
+	Ntfy        *Ntfy     `yaml:"ntfy,omitempty"`
+	WhatsApp    *WhatsApp `yaml:"whatsapp,omitempty"`
+}
+
+// WhatsApp configures notifications through the WhatsApp Business Cloud API.
+type WhatsApp struct {
+	PhoneNumberID string   `yaml:"phone_number_id"`
+	Token         string   `yaml:"token"`
+	To            []string `yaml:"to"`       // recipients, digits with country code (e.g. 5215512345678)
+	Template      string   `yaml:"template"` // an approved template (business-initiated messages require one)
+	Language      string   `yaml:"language,omitempty"`
+	// Params fills the template's body variables in order. Placeholders:
+	// {title} ("Owlid approval needed") and {summary} (one-line, redacted).
+	Params     []string `yaml:"params,omitempty"`
+	APIVersion string   `yaml:"api_version,omitempty"`
+	BaseURL    string   `yaml:"base_url,omitempty"` // default https://graph.facebook.com
+}
+
+// Notifiers names the configured channels.
+func (c *Config) Notifiers() []string {
+	var out []string
+	if c.Ntfy != nil {
+		out = append(out, "ntfy")
+	}
+	if c.WhatsApp != nil {
+		out = append(out, "whatsapp")
+	}
+	return out
 }
 
 // Ntfy configures phone notifications through an ntfy server.
@@ -66,6 +93,9 @@ func Load(dir string) (*Config, error) {
 	}
 	if n := c.Ntfy; n != nil && (n.Server == "" || n.Topic == "" || n.ReplyTopic == "" || len(n.Secret) < 32) {
 		return nil, fmt.Errorf("%s: ntfy needs server, topic, reply_topic and a secret of at least 32 hex characters", configPath(dir))
+	}
+	if w := c.WhatsApp; w != nil && (w.PhoneNumberID == "" || w.Token == "" || len(w.To) == 0 || w.Template == "") {
+		return nil, fmt.Errorf("%s: whatsapp needs phone_number_id, token, to and template", configPath(dir))
 	}
 	return &c, nil
 }

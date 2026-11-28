@@ -152,18 +152,32 @@ func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, log *slog
 		log.Error("config invalid; remote approvals disabled", "err", err)
 		return
 	}
-	if cfg.Ntfy == nil {
+	channels := buildChannels(cfg, d.Machine())
+	if len(channels) == 0 {
 		log.Info("no notifier configured; escalations use the agent's prompt (see `owlid notify setup`)")
 		return
 	}
-	n := notify.NewNtfy(*cfg.Ntfy, d.Machine())
-	d.EnableApprovals(approval.NewManager(n), "ntfy "+cfg.Ntfy.Server, cfg.Hold(), dir)
-	go n.Listen(ctx, log, func(id string, approved bool) {
-		if err := d.Resolve(id, approved, "ntfy", event.SurfaceNtfy); err != nil {
-			log.Warn("ignored ntfy reply", "id", id, "err", err)
-		}
-	})
-	log.Info("remote approvals enabled", "notifier", "ntfy", "hold", cfg.Hold())
+	d.EnableApprovals(approval.NewManager(channels), channels.Names(), cfg.Hold(), dir)
+	if cfg.Ntfy != nil { // ntfy is the channel that carries replies back today
+		n := notify.NewNtfy(*cfg.Ntfy, d.Machine())
+		go n.Listen(ctx, log, func(id string, approved bool) {
+			if err := d.Resolve(id, approved, "ntfy", event.SurfaceNtfy); err != nil {
+				log.Warn("ignored ntfy reply", "id", id, "err", err)
+			}
+		})
+	}
+	log.Info("remote approvals enabled", "notifiers", channels.Names(), "hold", cfg.Hold())
+}
+
+func buildChannels(cfg *config.Config, machine string) notify.Multi {
+	var m notify.Multi
+	if cfg.Ntfy != nil {
+		m = append(m, notify.Named{Name: "ntfy", Channel: notify.NewNtfy(*cfg.Ntfy, machine)})
+	}
+	if cfg.WhatsApp != nil {
+		m = append(m, notify.Named{Name: "whatsapp", Channel: notify.NewWhatsApp(*cfg.WhatsApp, machine)})
+	}
+	return m
 }
 
 func hostname() string {

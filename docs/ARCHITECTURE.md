@@ -288,10 +288,43 @@ Routing inputs: tier, policy `escalate` rules, mode, presence, approver availabi
 | MCP tool call + one-time code | no | yes | yes | no |
 | Slack button (SSO-bound user) | yes | short | yes | configurable |
 | ntfy action (HMAC-signed) | yes | short | yes | no |
+| WhatsApp (template message; quick-reply buttons via the hub webhook) | yes | short | yes, once the hub receives replies | no |
+| Walk-up override: QR on the developer's screen, approver's passkey on their phone | no | yes | yes | yes |
 | ChatGPT Events automation / Claude scheduled task / Gemini digest | yes | yes | **no** | **no** |
 | Lead agent | yes | yes | low tier only | no |
 
-The one-time code for the MCP tool path is delivered only through a channel the model cannot read (push text, Slack DM) and never appears in any MCP tool output.
+The one-time code for the MCP tool path is delivered only through a channel the model cannot read (push text, Slack DM, WhatsApp) and never appears in any MCP tool output.
+
+### 9.1 Profiles and supervisor override
+
+Teams assign each developer a **profile**: a named policy pack such as `junior`, `senior` or `staff`. The model follows the supervisor override at a supermarket register: a cashier cannot void an item alone, a supervisor authorizes it with their own credentials after seeing the problem, the authorization covers that one void, and the receipt records who authorized it.
+
+| Register | Owlid |
+|---|---|
+| The cashier cannot void without a supervisor | Profile layers are **locked**: user and repo layers may add restrictions but cannot disable or replace profile rules |
+| The supervisor uses their own credentials | Approvals carry the approver's identity (passkey or SSO). **The requester can never approve their own request** |
+| The supervisor sees the problem first | Approval surfaces show the command, matched rule, tier, risk explanation and (later) the lead agent's opinion |
+| The override covers one void | One-time grant: exact action, same session, single use, expiring |
+| The receipt shows who authorized it | Audit records `decided_by: human:<approver>`, hash-chained and signed |
+
+Approvers do not walk to the developer's machine: they approve from their phone (ntfy, WhatsApp, Slack, an AI assistant card) or their workstation (hub inbox). When they are nearby, the **walk-up override** reproduces the register exactly: the developer's terminal or local UI shows a QR code, the approver scans it and approves with their own passkey.
+
+Illustrative profile defaults (teams define their own):
+
+| Action | junior | senior | staff |
+|---|---|---|---|
+| Reads, tests, edits inside the repo | allow | allow | allow |
+| Package installs, network requests | escalate to `@senior` | allow | allow |
+| Push to feature branches | escalate to `@senior` | allow | allow |
+| Push to protected branches, force push | escalate to `@staff` | escalate to `@staff` | escalate, self-approval logged |
+| Infrastructure and production data | deny | escalate to `@staff` | escalate, two-person rule |
+| Secrets, raw disks | deny | deny | deny |
+
+Profile rules use the same schema as any policy, plus an `approvers` routing target on escalations. Repo layers still apply on top (a payments repository can be stricter for everyone).
+
+**Enforcement, stated honestly.** A register is locked-down hardware; a developer laptop usually is not, and an administrator of their own machine can remove any hook. Team deployments therefore combine: agents' managed settings where available (for Claude Code, admin-managed settings that users cannot override), device management, the hub flagging devices that stop reporting, and the fact that every bypass is visible. Profiles are guardrails with accountability, not a sandbox.
+
+In solo mode none of this applies: the developer is their own supervisor.
 
 ## 10. AI assistants as the user interface
 
@@ -315,7 +348,9 @@ Owlid has no mobile app. AI assistants the user already has are the interface.
 | ChatGPT | Scheduled Tasks with connectors (about hourly) | hourly | Digest |
 | Claude | Scheduled task API trigger (`/v1/claude_code/routines/{id}/fire`) | seconds to minutes | Cloud session investigates via MCP and pushes a notification |
 | Gemini | Scheduled actions (custom MCP in Spark tasks) | timer | Digest |
-| Any | ntfy, Slack, email, webhook | instant | Baseline, no AI vendor dependency |
+| Any | ntfy, WhatsApp, Slack, email, webhook | instant | Baseline, no AI vendor dependency |
+
+**WhatsApp** uses the WhatsApp Business Cloud API. Business-initiated messages must use a pre-approved template, and template parameters cannot contain line breaks, so Owlid sends a one-line, redacted summary through a configurable template. Quick-reply button taps are delivered only to the number's webhook, so two-way WhatsApp approvals arrive with the hub (phase 3), which owns that webhook; until then WhatsApp notifies and the decision is made on another surface.
 
 Events carry only a request id, machine, one-line summary and tier; assistants pull details through `explain`. The hub coalesces bursts and enforces per-surface rate limits and daily caps (an AI-triggered run consumes the user's plan quota).
 
@@ -383,7 +418,9 @@ internal/
   lead/                lead agent, providers (anthropic, bedrock, openai, ollama)
   audit/               SQLite store, hash chain, signing, outbox
   ipc/                 local socket / pipe transport
-  notify/              ntfy, slack, email, webhook, chatgpt, claude, gemini
+  notify/              ntfy, whatsapp, slack, email, webhook, chatgpt, claude, gemini
+  approval/            waiting, parking, one-time grants
+  config/              config.yaml and persisted state
   hub/                 gateway, inbox, routing, identity, exports
   mcp/                 MCP server, tools, MCP Apps resources
 web/                   React app (local UI + hub dashboard), embedded at build

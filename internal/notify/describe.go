@@ -33,6 +33,22 @@ func Describe(r approval.Request, machine string) string {
 		tc.Agent, machine, project, tc.Tool, truncate(what, 400), reason, rule, r.Hit.Tier, r.ID))
 }
 
+// DescribeLine is Describe as a single line, for channels such as WhatsApp
+// templates that reject line breaks.
+func DescribeLine(r approval.Request, machine string) string {
+	tc := r.ToolCall
+	what := tc.Normalized.Command
+	if what == "" {
+		what = strings.Join(append(append([]string{}, tc.Normalized.Paths...), tc.Normalized.URLs...), " ")
+	}
+	rule := r.Hit.RuleID
+	if rule == "" {
+		rule = "policy default"
+	}
+	return Redact(fmt.Sprintf("%s on %s (%s) wants to run %s: %s. Rule %s, tier %s. Request %s",
+		tc.Agent, machine, filepath.Base(tc.Cwd), tc.Tool, truncate(strings.Join(strings.Fields(what), " "), 300), rule, r.Hit.Tier, r.ID))
+}
+
 var secretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?))(\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)`),
 	regexp.MustCompile(`(?i)(authorization:\s*(?:bearer|basic)\s+)\S+`),

@@ -23,24 +23,32 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 
 **Exit:** an agent's `ls; git push --force` is escalated, approved from a phone through ntfy, and the audit chain verifies. With the daemon stopped, `.env` reads are still blocked.
 
-## Phase 2: Any agent, at the desk
+### Phase 1 wrap-up
+- [x] WhatsApp notifier (Cloud API, template messages, redacted one-line summary); fan-out to every configured channel.
+- [ ] Daemon autostart (Windows logon, launchd, systemd user unit).
+- [ ] Merge the test-hardening branch.
+
+## Phase 2: Any agent, at the desk, with profiles
+- Profiles: named policy packs (`owlid profile use junior|senior|staff`), **locked layers** (user and repo layers can tighten, never loosen), `approvers` routing targets on escalations.
+- Protocol: `requester` and `approver` on every request and grant; a grant is valid only when approver != requester and the approver holds the required role.
 - Adapters: Codex CLI, Gemini CLI, Cursor; `owlid run` and shims.
-- Presence detection and per-state policy.
+- Presence detection and per-state policy (replaces the manual away/desk switch).
 - Attention router (waiting sessions, repeated failures, cross-session file conflicts).
 - Local UI (embedded React): sessions, pending, audit, policy tester.
 - PowerShell analyzer.
 
-**Exit:** the same policy governs Claude Code and Codex sessions; at the desk Owlid stays quiet except for meaningful signals.
+**Exit:** the same policy governs Claude Code and Codex sessions; a `junior` profile cannot loosen its rules locally; at the desk Owlid stays quiet except for meaningful signals.
 
-## Phase 3: Hub and AI assistants (single user)
-- `owlid hub` (single-user mode), device enrollment, outbound gateway, outbox delivery.
-- Remote MCP server with OAuth 2.1; read-only tools plus gated `decide` with one-time codes.
-- MCP Apps approval card.
-- Passkey approval page.
-- Chat-native notifiers: ChatGPT MCP Events, Claude scheduled-task trigger, Gemini digest; Slack.
+## Phase 3: Hub, identity and supervisor approval
+- `owlid hub`, device enrollment, outbound gateway, outbox delivery.
+- Identity: people, roles and groups (OIDC), passkeys for approvals. **Role-based routing pulled forward from phase 5**: escalations go to the profile's approvers on their phone or workstation.
+- **Walk-up override**: QR on the developer's screen, approver's passkey on their phone.
+- Two-way WhatsApp approvals (quick-reply buttons through the hub's own webhook) and Slack.
+- Remote MCP server with OAuth 2.1; read-only tools plus gated `decide`; MCP Apps approval card.
+- Chat-native notifiers: ChatGPT MCP Events, Claude scheduled-task trigger, Gemini digest.
 - Public demo hub at owlid.codetrend.com (AWS; DNS added at this phase).
 
-**Exit:** a Codex agent on one machine wants to force-push; a ChatGPT notification on the phone explains the risk; approval via the card or passkey; the push proceeds after "continue".
+**Exit:** a junior developer's agent wants to touch production; the staff engineer gets a WhatsApp or ChatGPT notification, sees the risk explained, and approves with a passkey from their phone; the action runs once and the audit shows who approved it.
 
 ## Phase 4: Lead agent and evaluation (paper)
 - Lead agent with provider plugins (Anthropic, Bedrock, OpenAI, Ollama) and bounded authority.
@@ -50,8 +58,8 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 
 **Exit:** published results table and reproducible evaluation scripts.
 
-## Phase 5: Team mode
-- Identities (OIDC), groups, repo-defined escalation routing, two-person rule, fallback chains.
+## Phase 5: Team mode at scale
+- Two-person rule, fallback chains, approver availability, org-wide profile distribution from the hub.
 - Hub dashboard: Inbox, Audit, Reports, Policy, Team.
 - Exports: OpenTelemetry, webhooks, signed audit export.
 - Managed-settings guidance for enforced deployment.

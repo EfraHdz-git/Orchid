@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"io"
 	"text/tabwriter"
@@ -10,7 +9,6 @@ import (
 
 	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
-	"github.com/EfraHdz-git/owlid/internal/notify"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 )
 
@@ -108,68 +106,5 @@ func runResolve(approve bool) func([]string, io.Writer, io.Writer) int {
 		}
 		fmt.Fprintf(stdout, "%sd %s\n", verb, args[0])
 		return ExitOK
-	}
-}
-
-const notifyUsage = `usage:
-  owlid notify setup [--server https://ntfy.sh] [--token T]   create private topics and a signing secret
-  owlid notify test                                           send a test notification
-`
-
-func runNotify(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 {
-		fmt.Fprint(stderr, notifyUsage)
-		return ExitUsage
-	}
-	dir, err := paths.Ensure()
-	if err != nil {
-		fmt.Fprintf(stderr, "owlid notify: %v\n", err)
-		return ExitError
-	}
-	cfg, err := config.Load(dir)
-	if err != nil {
-		fmt.Fprintf(stderr, "owlid notify: %v\n", err)
-		return ExitError
-	}
-	switch args[0] {
-	case "setup":
-		fs := flag.NewFlagSet("notify setup", flag.ContinueOnError)
-		fs.SetOutput(io.Discard)
-		server := fs.String("server", "https://ntfy.sh", "")
-		token := fs.String("token", "", "")
-		if err := fs.Parse(args[1:]); err != nil || fs.NArg() != 0 {
-			fmt.Fprint(stderr, notifyUsage)
-			return ExitUsage
-		}
-		cfg.Ntfy = config.NewNtfy(*server, *token)
-		if err := config.Save(dir, cfg); err != nil {
-			fmt.Fprintf(stderr, "owlid notify: %v\n", err)
-			return ExitError
-		}
-		fmt.Fprintf(stdout, `ntfy configured.
-
-1. Install the ntfy app (Android, iOS) or open %[1]s in a browser.
-2. Subscribe to this topic (keep it private; anyone with the name can read it):
-     %[2]s   on server %[1]s
-3. Restart the daemon, then run: owlid notify test
-4. When you step away: owlid away    (back at the desk: owlid desk)
-`, cfg.Ntfy.Server, cfg.Ntfy.Topic)
-		return ExitOK
-	case "test":
-		if cfg.Ntfy == nil {
-			fmt.Fprintln(stderr, "owlid notify: not configured; run `owlid notify setup` first")
-			return ExitError
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		defer cancel()
-		if err := notify.NewNtfy(*cfg.Ntfy, hostname()).Test(ctx); err != nil {
-			fmt.Fprintf(stderr, "owlid notify test: %v\n", err)
-			return ExitError
-		}
-		fmt.Fprintf(stdout, "sent a test notification to topic %s\n", cfg.Ntfy.Topic)
-		return ExitOK
-	default:
-		fmt.Fprint(stderr, notifyUsage)
-		return ExitUsage
 	}
 }
