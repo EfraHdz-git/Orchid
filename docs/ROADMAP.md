@@ -25,7 +25,7 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 
 ### Phase 1 wrap-up
 - [x] WhatsApp notifier (Cloud API, template messages, redacted one-line summary); fan-out to every configured channel.
-- [ ] Daemon autostart (Windows logon, launchd, systemd user unit).
+- [x] Daemon autostart: `owlid service install|uninstall|status` (Windows per-user logon entry, launchd agent, systemd user unit); `owlid daemon --log`.
 - [x] Merge the test-hardening branch: about 90 new tests and a fuzz target, 105 new evasion corpus cases (52 former allows now escalate or deny), variable propagation, glob-aware path checks; 4 of 5 bugs it found fixed.
 
 Known policy gaps (from adversarial review), scheduled for phase 2:

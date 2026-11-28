@@ -101,11 +101,24 @@ func offlineDecision(tc *event.ToolCall) *event.Decision {
 }
 
 func runDaemon(args []string, stdout, stderr io.Writer) int {
-	if len(args) != 0 {
-		fmt.Fprintln(stderr, "usage: owlid daemon")
+	fs := flag.NewFlagSet("daemon", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	logFile := fs.String("log", "", "")
+	if err := fs.Parse(args); err != nil || fs.NArg() != 0 {
+		fmt.Fprintln(stderr, "usage: owlid daemon [--log file]")
 		return ExitUsage
 	}
-	log := slog.New(slog.NewTextHandler(stderr, nil))
+	logOut := stderr
+	if *logFile != "" { // background instances (autostart) have no console
+		f, err := os.OpenFile(*logFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+		if err != nil {
+			fmt.Fprintf(stderr, "owlid daemon: %v\n", err)
+			return ExitError
+		}
+		defer func() { _ = f.Close() }()
+		logOut = f
+	}
+	log := slog.New(slog.NewTextHandler(logOut, nil))
 	dir, err := paths.Ensure()
 	if err != nil {
 		log.Error("state directory", "err", err)
