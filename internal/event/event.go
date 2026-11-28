@@ -5,7 +5,10 @@
 package event
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"time"
 )
@@ -200,3 +203,11 @@ type Decision struct {
 }
 
 func oneOf[T comparable](v T, set ...T) bool { return slices.Contains(set, v) }
+
+// NewID returns a unique, roughly time-ordered identifier: 12 hex digits of
+// milliseconds followed by 16 random hex digits.
+func NewID(now time.Time) string {
+	var b [8]byte
+	_, _ = rand.Read(b[:]) // crypto/rand.Read never fails on supported platforms
+	return fmt.Sprintf("%012x%s", now.UnixMilli(), hex.EncodeToString(b[:]))
+}

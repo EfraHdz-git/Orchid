@@ -52,7 +52,7 @@ flowchart LR
     A4["Cursor"] --> H
     A5["other CLIs via owlid run / shims"] --> D
     H -- "local IPC" --> D["owlid daemon<br/>policy · lead agent · approvals<br/>audit (SQLite) · outbox · local UI"]
-    H -. "daemon down" .-> S["offline policy snapshot"]
+    H -. "daemon down" .-> S["critical rules<br/>(evaluated in the hook)"]
     D --> N1["local notifiers<br/>(desktop, ntfy)"]
   end
   D -- "outbound only (wss/https)<br/>classes B, C, D" --> HUB
@@ -77,7 +77,7 @@ Invoked by the agent for each hooked event. Must start and answer fast (target: 
 - Reads the agent-specific hook JSON from stdin and translates it to a canonical `ToolCall` (section 6).
 - Sends it to the daemon over local IPC (Unix domain socket; Go supports AF_UNIX on Windows 10+, named pipe as fallback).
 - Translates the `Decision` back into the agent's expected output (JSON fields, exit codes).
-- **If the daemon is unreachable**: evaluates the offline snapshot (critical rules only). Match means deny. No match means `ask`, which hands the decision to the agent's native permission prompt. It never returns a silent allow.
+- **If the daemon is unreachable**: evaluates the critical rules itself (built into the binary, plus critical rules from user and repo policy files that load). A deny is enforced; a critical escalation returns `ask`; anything else produces no output, which leaves the call to the agent's own permission system exactly as if Owlid were not installed. It never returns a silent allow.
 - Its client timeout is always derived from the agent's configured hook timeout minus a safety margin, so the adapter can never give up before the daemon has answered. (The v0 design flaw: the hook gave up at 120 s while the server held for 600 s, which allowed the action.)
 
 ### 5.2 Daemon: `owlid daemon`
@@ -255,9 +255,9 @@ Shell commands are parsed into a syntax tree (`mvdan.cc/sh`), not matched as str
 
 PowerShell gets a smaller dedicated analyzer for common cmdlets; anything it cannot classify escalates.
 
-### 7.4 Offline snapshot
+### 7.4 Offline enforcement
 
-The daemon writes an atomic, versioned snapshot containing only `critical` rules. The hook adapter evaluates it when the daemon is unavailable, so secrets and destructive-command protections hold during restarts and upgrades.
+The built-in policy pack is compiled into the binary, so the hook adapter can evaluate critical rules on its own when the daemon is unavailable: it loads every policy layer that parses, keeps only `critical` rules, and enforces them. Secrets and destructive-command protections hold during restarts and upgrades with no separate snapshot file to go stale. (`decided_by: snapshot` marks these decisions.)
 
 ## 8. Agent adapters
 
@@ -339,7 +339,7 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 | Prompt injection makes an LLM approve a risky action (lead agent or chat assistant reading attacker-controlled commands, diffs, files) | P1: models cannot decide high/critical; chat approvals need a user gesture (MCP Apps click, passkey) or an out-of-band one-time code. |
 | Spoofed or replayed approval | Approvals are bound to request id, signed (HMAC for ntfy, WebAuthn for passkeys, SSO identity for Slack), single use, and expire. Grants are tied to the exact tool-call hash. |
 | Shell obfuscation to slip past rules (chaining, `sh -c`, substitution, aliases) | Syntax-tree analysis of every sub-command; unanalyzable constructs escalate. |
-| Daemon down, crashed or upgrading | Offline snapshot enforces critical rules; otherwise fall back to native `ask`. Never silent allow. |
+| Daemon down, crashed or upgrading | The hook enforces critical rules itself; everything else goes to the agent's own permission system. Never silent allow. |
 | Hook timeout shorter than hold time (fail-open by timeout) | Adapter timeout derived from the agent's hook timeout; parking instead of indefinite holds. |
 | Audit tampering | Hash chain + per-device signatures, verified by the hub. |
 | Data exfiltration through Owlid itself (hub, AI vendors) | Class A never leaves; redaction before queueing; minimal event payloads to AI platforms; self-hosted hub option. |
@@ -377,7 +377,8 @@ cmd/owlid/            single binary entry point (subcommands)
 internal/
   adapter/             claudecode, codex, gemini, cursor, shim
   event/               canonical ToolCall / Decision / AuditRecord
-  policy/              loader, evaluator, shell/, powershell/, paths/, snapshot/
+  policy/              loader, evaluator, shell analysis, built-in pack (default.yaml)
+  paths/               state directory, socket, policy file locations
   daemon/              pipeline, approvals, parking, grants, presence
   lead/                lead agent, providers (anthropic, bedrock, openai, ollama)
   audit/               SQLite store, hash chain, signing, outbox

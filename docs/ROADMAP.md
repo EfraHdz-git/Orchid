@@ -10,14 +10,15 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 **Exit:** `owlid version` builds and releases for Windows, macOS and Linux.
 
 ## Phase 1: Local core (solo, Claude Code)
-- `owlid hook claude-code` adapter with timeout derived from hook config.
-- Policy engine: YAML policies, most-severe-wins, shell syntax-tree analysis, path rules, last-good policy.
-- Daemon over local IPC; SQLite audit with hash chain and signatures.
-- Offline critical-rule snapshot.
-- Parking and one-time grants.
-- ntfy notifier with signed action buttons.
-- CLI: `init`, `uninstall`, `doctor`, `policy test`, `replay`.
-- Built-in policy pack and a test corpus of tricky shell commands (chaining, `sh -c`, substitution).
+- [x] `owlid hook claude-code` adapter with timeout derived from hook config.
+- [x] Policy engine: YAML policies, most-severe-wins, shell syntax-tree analysis, path rules, last-good policy.
+- [x] Daemon over local IPC; SQLite audit with hash chain and signatures.
+- [x] Offline enforcement of critical rules in the hook.
+- [ ] Parking and one-time grants.
+- [ ] ntfy notifier with signed action buttons.
+- [x] CLI: `init`, `uninstall`, `policy test`, `audit verify` / `audit tail`.
+- [ ] CLI: `doctor`, `replay`.
+- [x] Built-in policy pack and a test corpus of tricky shell commands (chaining, `sh -c`, substitution).
 
 **Exit:** an agent's `ls; git push --force` is escalated, approved from a phone through ntfy, and the audit chain verifies. With the daemon stopped, `.env` reads are still blocked.
 

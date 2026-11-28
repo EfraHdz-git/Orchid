@@ -1,0 +1,143 @@
+// Package ipc is the local transport between hook adapters and the daemon:
+// one JSON request and one JSON response per connection over a Unix domain
+// socket (supported on Linux, macOS and Windows 10+). The socket lives in the
+// owner-only state directory; it is never exposed over TCP.
+package ipc
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"runtime"
+	"time"
+
+	"github.com/EfraHdz-git/owlid/internal/event"
+)
+
+// Request types.
+const (
+	TypeDecide = "decide"
+	TypePing   = "ping"
+)
+
+// Request is sent by a client.
+type Request struct {
+	Type     string          `json:"type"`
+	ToolCall *event.ToolCall `json:"tool_call,omitempty"`
+}
+
+// Response is the daemon's answer.
+type Response struct {
+	Decision *event.Decision `json:"decision,omitempty"`
+	Version  string          `json:"version,omitempty"`
+	Error    string          `json:"error,omitempty"`
+}
+
+// Handler answers one request.
+type Handler func(context.Context, Request) Response
+
+// ErrRunning means another daemon already owns the socket.
+var ErrRunning = errors.New("an Owlid daemon is already running")
+
+const maxMessage = 4 << 20
+
+// Listen creates the socket, replacing a stale socket file left by a crash.
+func Listen(sock string) (net.Listener, error) {
+	if _, err := os.Stat(sock); err == nil {
+		if c, err := net.DialTimeout("unix", sock, 300*time.Millisecond); err == nil {
+			_ = c.Close()
+			return nil, ErrRunning
+		}
+		if err := os.Remove(sock); err != nil {
+			return nil, fmt.Errorf("remove stale socket: %w", err)
+		}
+	}
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		return nil, err
+	}
+	if runtime.GOOS != "windows" {
+		if err := os.Chmod(sock, 0o600); err != nil {
+			_ = l.Close()
+			return nil, err
+		}
+	}
+	return l, nil
+}
+
+// Serve handles connections until ctx is cancelled or the listener closes.
+func Serve(ctx context.Context, l net.Listener, h Handler) error {
+	go func() {
+		<-ctx.Done()
+		_ = l.Close()
+	}()
+	for {
+		conn, err := l.Accept()
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		go handle(ctx, conn, h)
+	}
+}
+
+func handle(ctx context.Context, conn net.Conn, h Handler) {
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var req Request
+	resp := Response{}
+	if err := json.NewDecoder(bufio.NewReader(&limitedReader{r: conn, n: maxMessage})).Decode(&req); err != nil {
+		resp.Error = "bad request: " + err.Error()
+	} else {
+		_ = conn.SetReadDeadline(time.Time{})
+		resp = h(ctx, req)
+	}
+	_ = json.NewEncoder(conn).Encode(resp)
+}
+
+// Call sends one request and waits for the response or the context deadline.
+func Call(ctx context.Context, sock string, req Request) (Response, error) {
+	var d net.Dialer
+	conn, err := d.DialContext(ctx, "unix", sock)
+	if err != nil {
+		return Response{}, err
+	}
+	defer conn.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(deadline)
+	}
+	if err := json.NewEncoder(conn).Encode(req); err != nil {
+		return Response{}, err
+	}
+	var resp Response
+	if err := json.NewDecoder(&limitedReader{r: conn, n: maxMessage}).Decode(&resp); err != nil {
+		return Response{}, err
+	}
+	if resp.Error != "" {
+		return resp, errors.New(resp.Error)
+	}
+	return resp, nil
+}
+
+type limitedReader struct {
+	r interface{ Read([]byte) (int, error) }
+	n int64
+}
+
+func (l *limitedReader) Read(p []byte) (int, error) {
+	if l.n <= 0 {
+		return 0, errors.New("message too large")
+	}
+	if int64(len(p)) > l.n {
+		p = p[:l.n]
+	}
+	n, err := l.r.Read(p)
+	l.n -= int64(n)
+	return n, err
+}

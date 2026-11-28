@@ -6,7 +6,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
+	"slices"
+
+	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/paths"
 )
 
 //go:embed default.yaml
@@ -21,18 +24,50 @@ func Builtin() *File {
 	return f
 }
 
-// UserPath is the user-level policy file (~/.owlid/policy.yaml).
-func UserPath() (string, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
+// LayerPaths returns the user and repo policy files that apply to cwd, in
+// order of increasing precedence. The files may not exist.
+func LayerPaths(cwd string) []string {
+	var out []string
+	if dir, err := paths.Dir(); err == nil {
+		out = append(out, paths.UserPolicy(dir))
 	}
-	return filepath.Join(home, ".owlid", "policy.yaml"), nil
+	return append(out, paths.RepoPolicy(cwd))
 }
 
-// RepoPath is the repo-level policy file for a working directory.
-func RepoPath(dir string) string {
-	return filepath.Join(dir, ".owlid", "policy.yaml")
+// CriticalOnly keeps only critical rules and makes "no match" an allow. The
+// hook adapter uses it when the daemon is unreachable, so the protections
+// that matter most still hold while everything else defers to the agent.
+func CriticalOnly(p *Policy) *Policy {
+	out := &Policy{Default: Fallback{Decision: Allow, Tier: event.TierLow}}
+	for _, r := range p.Rules {
+		if r.Tier == event.TierCritical {
+			out.Rules = append(out.Rules, r)
+		}
+	}
+	return out
+}
+
+// LoadBestEffort merges every layer that loads and validates, skipping
+// broken ones, and returns the problems it skipped. It never fails: the
+// built-in layer always loads.
+func LoadBestEffort(paths ...string) (*Policy, []error) {
+	layers := []*File{Builtin()}
+	var problems []error
+	for _, p := range paths {
+		f, err := LoadFile(p)
+		if err != nil {
+			problems = append(problems, err)
+			continue
+		}
+		candidate := append(slices.Clone(layers), f)
+		if _, err := Merge(candidate...); err != nil {
+			problems = append(problems, err)
+			continue
+		}
+		layers = candidate
+	}
+	merged, _ := Merge(layers...) // every prefix merged successfully above
+	return merged, problems
 }
 
 // LoadFile reads one layer. A missing file returns (nil, nil).

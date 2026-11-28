@@ -29,10 +29,11 @@ type command struct {
 func commands() []command {
 	return []command{
 		{name: "version", summary: "Print build information (--json for machine output)", run: runVersion},
-		{name: "hook", summary: "Hook adapter invoked by an agent: owlid hook <agent>", phase: 1},
-		{name: "daemon", summary: "Run the per-user supervision daemon", phase: 1},
-		{name: "init", summary: "Install Owlid hooks for an agent", phase: 1},
-		{name: "uninstall", summary: "Remove Owlid hooks for an agent", phase: 1},
+		{name: "hook", summary: "Hook adapter invoked by an agent: owlid hook claude-code", run: runHook},
+		{name: "daemon", summary: "Run the per-user supervision daemon (foreground)", run: runDaemon},
+		{name: "init", summary: "Install Owlid hooks for an agent: owlid init claude-code", run: runInit},
+		{name: "uninstall", summary: "Remove Owlid hooks for an agent", run: runUninstall},
+		{name: "audit", summary: "Verify or tail the local audit log", run: runAudit},
 		{name: "doctor", summary: "Check health (exit 0 healthy, 1 degraded, 2 unhealthy)", phase: 1},
 		{name: "policy", summary: "Test and validate policies: owlid policy test \"<cmd>\"", run: runPolicy},
 		{name: "replay", summary: "Re-run recorded tool calls through the current policy", phase: 1},

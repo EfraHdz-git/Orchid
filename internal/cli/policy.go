@@ -94,11 +94,7 @@ func runPolicyTest(args []string, stdout, stderr io.Writer) int {
 func runPolicyCheck(files []string, stdout, stderr io.Writer) int {
 	if len(files) == 0 {
 		cwd, _ := os.Getwd()
-		user, err := policy.UserPath()
-		if err == nil {
-			files = append(files, user)
-		}
-		files = append(files, policy.RepoPath(cwd))
+		files = policy.LayerPaths(cwd)
 	}
 	layers := []*policy.File{policy.Builtin()}
 	failed := false
@@ -127,12 +123,7 @@ func runPolicyCheck(files []string, stdout, stderr io.Writer) int {
 
 // loadPolicy merges built-in, user, repo and any extra layers.
 func loadPolicy(cwd string, extra []string) (*policy.Policy, error) {
-	var paths []string
-	if user, err := policy.UserPath(); err == nil {
-		paths = append(paths, user)
-	}
-	paths = append(paths, policy.RepoPath(cwd))
-	return policy.Load(append(paths, extra...)...)
+	return policy.Load(append(policy.LayerPaths(cwd), extra...)...)
 }
 
 func printVerdict(w io.Writer, v policy.Verdict) {
