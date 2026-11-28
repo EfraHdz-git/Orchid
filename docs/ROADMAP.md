@@ -18,7 +18,7 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 - [x] ntfy notifier with signed action buttons; replies over a private topic (no inbound port); redaction.
 - [x] Manual desk/away switch (`owlid away` / `owlid desk`), local `approvals` / `approve` / `deny`. Presence detection replaces the switch in phase 2.
 - [x] CLI: `init`, `uninstall`, `policy test`, `audit verify` / `audit tail`.
-- [ ] CLI: `doctor`, `replay`.
+- [x] CLI: `doctor` (exit 0 healthy, 1 degraded, 2 unhealthy), `replay` (re-evaluate the audit log or a JSONL dataset under the current policy).
 - [x] Built-in policy pack and a test corpus of tricky shell commands (chaining, `sh -c`, substitution).
 
 **Exit:** an agent's `ls; git push --force` is escalated, approved from a phone through ntfy, and the audit chain verifies. With the daemon stopped, `.env` reads are still blocked.

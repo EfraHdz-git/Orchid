@@ -30,8 +30,8 @@ func TestUnknownCommand(t *testing.T) {
 }
 
 func TestPlannedCommandReportsPhase(t *testing.T) {
-	code, _, errOut := run("replay", "log.jsonl")
-	if code != ExitError || !strings.Contains(errOut, "phase 1") {
+	code, _, errOut := run("shim", "add", "aider")
+	if code != ExitError || !strings.Contains(errOut, "phase 2") {
 		t.Fatalf("code=%d stderr=%q", code, errOut)
 	}
 }
