@@ -63,7 +63,8 @@ func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 		c := &commands[i]
 		var h Hit
 		if c.Opaque != "" {
-			h = Hit{Decision: Escalate, Tier: event.TierHigh, RuleID: OpaqueRuleID, Message: c.Opaque}
+			o := ev.policy.Opaque
+			h = Hit{Decision: o.Decision, Tier: o.Tier, RuleID: OpaqueRuleID, Message: c.Opaque}
 		} else {
 			h = ev.decide(func(r *Rule) bool { return r.matchesCommand(tc, c, e) }, c.RedirectOnly)
 		}
