@@ -23,6 +23,9 @@ const DefaultHold = 5 * time.Minute
 // Config is config.yaml.
 type Config struct {
 	// HoldTimeout is a Go duration ("5m"). Empty means DefaultHold.
+	// Profile names a built-in profile layered as a locked policy (admin,
+	// staff, senior, junior). Empty means no profile.
+	Profile     string    `yaml:"profile,omitempty"`
 	HoldTimeout string    `yaml:"hold_timeout,omitempty"`
 	Ntfy        *Ntfy     `yaml:"ntfy,omitempty"`
 	WhatsApp    *WhatsApp `yaml:"whatsapp,omitempty"`

@@ -29,6 +29,14 @@ func (a Agent) Valid() bool {
 	return oneOf(a, AgentClaudeCode, AgentCodex, AgentGeminiCLI, AgentCursor, AgentShim)
 }
 
+// NativePrompt reports whether the agent can ask its user to confirm a tool
+// call when a hook requests it. Agents without one must never be sent "ask":
+// Codex, for example, treats an unsupported "ask" as a failed hook and runs
+// the tool anyway.
+func (a Agent) NativePrompt() bool {
+	return a == AgentClaudeCode
+}
+
 // Kind is the agent-independent category of a tool call. Policies match on
 // Kind so one rule covers every agent's shell, file and web tools.
 type Kind string
@@ -200,6 +208,9 @@ type Decision struct {
 	DecidedBy  DecidedBy `json:"decided_by"`
 	Surface    Surface   `json:"surface,omitempty"`
 	LatencyMS  int64     `json:"latency_ms"`
+	// Approvers names the groups that must decide (profiles, team mode).
+	// When set, the requester can never approve the request themselves.
+	Approvers []string `json:"approvers,omitempty"`
 }
 
 func oneOf[T comparable](v T, set ...T) bool { return slices.Contains(set, v) }

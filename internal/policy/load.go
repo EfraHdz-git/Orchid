@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"slices"
+	"strings"
 
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/paths"
@@ -24,10 +25,14 @@ func Builtin() *File {
 	return f
 }
 
-// LayerPaths returns the user and repo policy files that apply to cwd, in
-// order of increasing precedence. The files may not exist.
+// LayerPaths returns the layers that apply to cwd after the built-in pack, in
+// order of increasing precedence: the active profile (as "profile:<name>"),
+// then the user and repo policy files, which may not exist.
 func LayerPaths(cwd string) []string {
 	var out []string
+	if name := activeProfile(); name != "" {
+		out = append(out, profilePrefix+name)
+	}
 	if dir, err := paths.Dir(); err == nil {
 		out = append(out, paths.UserPolicy(dir))
 	}
@@ -74,8 +79,12 @@ func LoadBestEffort(paths ...string) (*Policy, []error) {
 	return merged, problems
 }
 
-// LoadFile reads one layer. A missing file returns (nil, nil).
+// LoadFile reads one layer. A missing file returns (nil, nil); a
+// "profile:<name>" path returns that built-in profile as a locked layer.
 func LoadFile(path string) (*File, error) {
+	if name, ok := strings.CutPrefix(path, profilePrefix); ok {
+		return Profile(name)
+	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil

@@ -27,6 +27,24 @@ type Request struct {
 	ToolCall event.ToolCall `json:"tool_call"` // class A data removed
 	Hit      policy.Hit     `json:"hit"`
 	Parked   bool           `json:"parked"`
+	// Requester is the person whose agent asked (the OS user today, the
+	// hub identity in team mode).
+	Requester string `json:"requester,omitempty"`
+}
+
+// ErrSelfApproval means the requester tried to approve a request that is
+// routed to approvers.
+var ErrSelfApproval = errors.New("a requester cannot approve their own request")
+
+// samePerson compares identities, ignoring the surface prefix ("local:").
+func samePerson(a, b string) bool {
+	trim := func(s string) string {
+		if i := strings.LastIndexByte(s, ':'); i >= 0 {
+			s = s[i+1:]
+		}
+		return strings.ToLower(s)
+	}
+	return a != "" && b != "" && trim(a) == trim(b)
 }
 
 // Resolution is a human's answer.
@@ -72,9 +90,24 @@ type Manager struct {
 	grants   map[string]grant
 }
 
-// NewManager returns a manager that notifies through n.
+// NewManager returns a manager that notifies through n. A nil notifier is
+// allowed: requests can still be parked and approved locally.
 func NewManager(n Notifier) *Manager {
 	return &Manager{notifier: n, now: time.Now, open: map[string]*entry{}, grants: map[string]grant{}}
+}
+
+// Park records a request without notifying or waiting, for agents that
+// cannot ask their user. A later approval becomes a one-time grant.
+func (m *Manager) Park(tc *event.ToolCall, hit policy.Hit) Request {
+	e := &entry{
+		req: Request{ID: tc.ID, Created: m.now(), ToolCall: tc.Shareable(), Hit: hit, Parked: true, Requester: tc.User},
+		key: GrantKey(tc),
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.purgeLocked()
+	m.open[e.req.ID] = e
+	return e.req
 }
 
 // GrantKey identifies "the same action" across a retry: same session, kind
@@ -111,7 +144,7 @@ func (m *Manager) TakeGrant(tc *event.ToolCall) (by string, ok bool) {
 // is returned so the caller can fall back to the agent's native prompt.
 func (m *Manager) Escalate(ctx context.Context, tc *event.ToolCall, hit policy.Hit, hold time.Duration) (Request, Outcome, error) {
 	e := &entry{
-		req:     Request{ID: tc.ID, Created: m.now(), ToolCall: tc.Shareable(), Hit: hit},
+		req:     Request{ID: tc.ID, Created: m.now(), ToolCall: tc.Shareable(), Hit: hit, Requester: tc.User},
 		key:     GrantKey(tc),
 		done:    make(chan Resolution, 1),
 		waiting: true,
@@ -121,6 +154,12 @@ func (m *Manager) Escalate(ctx context.Context, tc *event.ToolCall, hit policy.H
 	m.open[e.req.ID] = e
 	m.mu.Unlock()
 
+	if m.notifier == nil {
+		m.mu.Lock()
+		delete(m.open, e.req.ID)
+		m.mu.Unlock()
+		return e.req, Outcome{}, errors.New("no notifier configured")
+	}
 	if err := m.notifier.Notify(ctx, e.req); err != nil {
 		m.mu.Lock()
 		delete(m.open, e.req.ID)
@@ -157,6 +196,9 @@ func (m *Manager) Resolve(id string, res Resolution) error {
 	e, ok := m.open[id]
 	if !ok {
 		return ErrUnknown
+	}
+	if res.Approved && len(e.req.Hit.Approvers) > 0 && samePerson(res.By, e.req.Requester) {
+		return ErrSelfApproval // the request stays open for a real approver
 	}
 	delete(m.open, id)
 	if e.waiting {

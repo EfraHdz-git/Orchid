@@ -17,6 +17,9 @@ type Hit struct {
 	Tier     event.Tier `json:"tier"`
 	RuleID   string     `json:"rule_id,omitempty"` // empty when the policy default applied
 	Message  string     `json:"message,omitempty"`
+	// Approvers is set when the escalation must be decided by a group other
+	// than the requester (profiles, team mode).
+	Approvers []string `json:"approvers,omitempty"`
 }
 
 // CommandVerdict explains the decision for one simple shell command.
@@ -122,7 +125,7 @@ func (ev *Evaluator) fallback() Hit {
 }
 
 func ruleHit(r *Rule) Hit {
-	return Hit{Decision: r.Decision, Tier: r.Tier, RuleID: r.ID, Message: r.Message}
+	return Hit{Decision: r.Decision, Tier: r.Tier, RuleID: r.ID, Message: r.Message, Approvers: r.Approvers}
 }
 
 // moreSevere orders hits by decision, then tier. Ties keep the earlier hit.

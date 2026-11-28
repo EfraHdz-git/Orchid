@@ -7,11 +7,11 @@ package daemon
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/user"
+	"strings"
 	"sync"
 	"time"
 
@@ -33,8 +33,10 @@ type Daemon struct {
 	machine  string
 	user     string
 
-	// Away mode. approvals is nil when no notifier is configured.
+	// approvals always exists: agents without a native prompt park requests
+	// locally. remote is set when a notifier can reach a human elsewhere.
 	approvals    *approval.Manager
+	remote       bool
 	notifierName string
 	hold         time.Duration
 	stateDir     string
@@ -50,14 +52,15 @@ func New(store *audit.Store, log *slog.Logger) *Daemon {
 		name = u.Username
 	}
 	return &Daemon{
-		audit:    store,
-		policies: &policyCache{entries: map[string]*cached{}, log: log},
-		log:      log,
-		now:      time.Now,
-		machine:  host,
-		user:     name,
-		hold:     config.DefaultHold,
-		mode:     config.ModeDesk,
+		audit:     store,
+		policies:  &policyCache{entries: map[string]*cached{}, log: log},
+		log:       log,
+		now:       time.Now,
+		machine:   host,
+		user:      name,
+		hold:      config.DefaultHold,
+		mode:      config.ModeDesk,
+		approvals: approval.NewManager(nil),
 	}
 }
 
@@ -67,7 +70,7 @@ func (d *Daemon) Machine() string { return d.machine }
 // EnableApprovals turns on remote approvals through m. stateDir (may be
 // empty) is where the desk/away mode is persisted.
 func (d *Daemon) EnableApprovals(m *approval.Manager, notifierName string, hold time.Duration, stateDir string) {
-	d.approvals, d.notifierName, d.hold, d.stateDir = m, notifierName, hold, stateDir
+	d.approvals, d.notifierName, d.hold, d.stateDir, d.remote = m, notifierName, hold, stateDir, true
 	if stateDir != "" {
 		d.mode = config.LoadState(stateDir).Mode
 	}
@@ -95,9 +98,6 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 	case ipc.TypeSetMode:
 		return d.setMode(req.Mode)
 	case ipc.TypeApprovals:
-		if d.approvals == nil {
-			return ipc.Response{}
-		}
 		return ipc.Response{Approvals: d.approvals.Open()}
 	case ipc.TypeResolve:
 		by := "local:" + d.user
@@ -112,9 +112,7 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 
 func (d *Daemon) status() *ipc.Status {
 	s := &ipc.Status{Version: version.Get().Version, Mode: d.currentMode(), Notifier: d.notifierName}
-	if d.approvals != nil {
-		s.Open = len(d.approvals.Open())
-	}
+	s.Open = len(d.approvals.Open())
 	return s
 }
 
@@ -122,7 +120,7 @@ func (d *Daemon) setMode(m config.Mode) ipc.Response {
 	if m != config.ModeDesk && m != config.ModeAway {
 		return ipc.Response{Error: "mode must be desk or away"}
 	}
-	if m == config.ModeAway && d.approvals == nil {
+	if m == config.ModeAway && !d.remote {
 		return ipc.Response{Error: "away mode needs a notifier: run `owlid notify setup`, then restart the daemon"}
 	}
 	d.mu.Lock()
@@ -139,9 +137,6 @@ func (d *Daemon) setMode(m config.Mode) ipc.Response {
 
 // Resolve applies a human decision to a waiting or parked request.
 func (d *Daemon) Resolve(id string, approved bool, by string, surface event.Surface) error {
-	if d.approvals == nil {
-		return errors.New("approvals are not enabled")
-	}
 	err := d.approvals.Resolve(id, approval.Resolution{Approved: approved, By: by, Surface: surface})
 	if err == nil {
 		d.log.Info("approval resolved", "id", id, "approved", approved, "by", by)
@@ -170,7 +165,10 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision {
 	v := policy.NewEvaluator(d.policies.get(tc.Cwd)).Evaluate(tc)
 	dec := toDecision(tc.ID, v)
-	if v.Decision != policy.Escalate || d.approvals == nil {
+	if v.Decision == policy.Escalate && len(v.Approvers) > 0 {
+		return needsApprover(dec, v.Hit)
+	}
+	if v.Decision != policy.Escalate {
 		return dec // grants only answer escalations: a deny always wins
 	}
 	if by, ok := d.approvals.TakeGrant(tc); ok {
@@ -178,8 +176,11 @@ func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 		dec.Reason = "Owlid: approved earlier by " + by + " (one-time grant)"
 		return dec
 	}
-	if d.currentMode() != config.ModeAway {
-		return dec
+	if !d.remote || d.currentMode() != config.ModeAway {
+		if tc.Agent.NativePrompt() {
+			return dec // the agent asks its user (desk mode)
+		}
+		return parkLocally(dec, d.approvals.Park(tc, v.Hit), v.Hit)
 	}
 
 	req, out, err := d.approvals.Escalate(ctx, tc, v.Hit, d.hold)
@@ -221,6 +222,31 @@ func toDecision(id string, v policy.Verdict) event.Decision {
 		dec.Outcome = event.OutcomeDeny
 		dec.Reason = fmt.Sprintf("Owlid blocked this: %s (%s)", message(v.Hit), ruleName(v.Hit))
 	}
+	return dec
+}
+
+// parkLocally answers an escalation for an agent that cannot ask its user
+// (sending it "ask" would let the call through): the request waits for the
+// user to run `owlid approve`, then the agent retries once.
+func parkLocally(dec event.Decision, req approval.Request, h policy.Hit) event.Decision {
+	dec.Outcome = event.OutcomePark
+	dec.Surface = ""
+	dec.Reason = fmt.Sprintf("Owlid: %s (%s, tier %s). This needs the user's approval. Stop and tell the user to run "+
+		"`owlid approve %s` (or `owlid deny %s`); after they approve, retry exactly the same action once.",
+		message(h), ruleName(h), h.Tier, req.ID, req.ID)
+	return dec
+}
+
+// needsApprover handles escalations routed to a group. The agent's native
+// prompt would let the requester approve their own request, so it is never
+// used; until the hub delivers requests to approvers, the call is denied
+// with an explanation.
+func needsApprover(dec event.Decision, h policy.Hit) event.Decision {
+	dec.Outcome = event.OutcomeDeny
+	dec.Surface = ""
+	dec.Approvers = h.Approvers
+	dec.Reason = fmt.Sprintf("Owlid: %s This needs approval from %s, and a requester cannot approve their own request "+
+		"(%s, tier %s). Ask an approver, or use a different profile.", message(h), strings.Join(h.Approvers, " or "), ruleName(h), h.Tier)
 	return dec
 }
 

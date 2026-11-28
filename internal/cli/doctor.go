@@ -7,11 +7,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/config"
+	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 	"github.com/EfraHdz-git/owlid/internal/policy"
@@ -39,7 +41,11 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 	}
 	cwd, _ := os.Getwd()
 	home, _ := os.UserHomeDir()
-	checks := doctorChecks(cwd, filepath.Join(home, ".claude", "settings.json"))
+	codexHooks, _ := agentSettings(string(event.AgentCodex), home)
+	if _, err := os.Stat(filepath.Dir(codexHooks)); err != nil {
+		codexHooks = "" // Codex is not installed: nothing to check
+	}
+	checks := doctorChecks(cwd, filepath.Join(home, ".claude", "settings.json"), codexHooks)
 	worst := levelOK
 	for _, c := range checks {
 		label := [...]string{"ok  ", "warn", "FAIL"}[c.level]
@@ -50,7 +56,7 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 	return int(worst)
 }
 
-func doctorChecks(cwd, claudeSettings string) []check {
+func doctorChecks(cwd, claudeSettings, codexHooks string) []check {
 	dir, err := paths.Dir()
 	if err != nil {
 		return []check{{levelFail, "state dir", err.Error()}}
@@ -84,13 +90,16 @@ func doctorChecks(cwd, claudeSettings string) []check {
 	}
 
 	add(checkHook(claudeSettings))
+	if codexHooks != "" {
+		add(checkCodexHook(codexHooks, runtime.GOOS))
+	}
 
 	if cfg, err := config.Load(dir); err != nil {
 		add(levelWarn, "config", "%v", err)
-	} else if cfg.Ntfy == nil {
+	} else if len(cfg.Notifiers()) == 0 {
 		add(levelOK, "notifier", "none: escalations always use the agent's prompt (`owlid notify setup` enables away mode)")
 	} else {
-		add(levelOK, "notifier", "ntfy %s, hold %s", cfg.Ntfy.Server, cfg.Hold())
+		add(levelOK, "notifier", "%s, hold %s", strings.Join(cfg.Notifiers(), " + "), cfg.Hold())
 	}
 
 	if _, err := os.Stat(paths.AuditDB(dir)); err != nil {
@@ -141,4 +150,56 @@ func checkHook(settings string) (checkLevel, string, string) {
 		}
 	}
 	return levelFail, "claude hook", "not installed: run `owlid init claude-code`"
+}
+
+// checkCodexHook verifies the Codex hook. Codex fails open: a hook that is
+// missing, untrusted or fails to start leaves Codex unsupervised, silently.
+func checkCodexHook(hooksFile, goos string) (checkLevel, string, string) {
+	const name = "codex hook"
+	data, err := os.ReadFile(hooksFile)
+	if err != nil {
+		return levelFail, name, "Codex is installed but Owlid is not hooked in (Codex runs unsupervised): run `owlid init codex`"
+	}
+	var s struct {
+		Hooks map[string][]struct {
+			Hooks []struct {
+				Command string `json:"command"`
+			} `json:"hooks"`
+		} `json:"hooks"`
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		return levelFail, name, fmt.Sprintf("%s is not valid JSON: %v", hooksFile, err)
+	}
+	for _, g := range s.Hooks["PreToolUse"] {
+		for _, h := range g.Hooks {
+			if !strings.Contains(h.Command, "owlid") || !strings.Contains(h.Command, " hook codex") {
+				continue
+			}
+			if goos == "windows" && strings.HasPrefix(h.Command, `"`) {
+				return levelFail, name, "the command starts with a quoted path, which PowerShell cannot run; Codex treats the hook as failed and runs every tool unsupervised: rerun `owlid init codex`"
+			}
+			exe := codexHookExe(h.Command)
+			if _, err := os.Stat(exe); err != nil {
+				return levelFail, name, "installed, but " + exe + " does not exist (Codex runs unsupervised): rerun `owlid init codex`"
+			}
+			return levelOK, name, "installed (" + exe + "); make sure it is trusted in Codex with /hooks"
+		}
+	}
+	return levelFail, name, "Codex is installed but Owlid is not hooked in (Codex runs unsupervised): run `owlid init codex`"
+}
+
+// codexHookExe extracts the executable from a hook command in any of the
+// forms hookCommand writes.
+func codexHookExe(cmd string) string {
+	cmd = strings.TrimPrefix(cmd, "& ")
+	for _, q := range []string{`"`, "'"} {
+		if strings.HasPrefix(cmd, q) {
+			rest := cmd[1:]
+			if i := strings.Index(rest, q+" "); i >= 0 {
+				return strings.ReplaceAll(rest[:i], "''", "'")
+			}
+		}
+	}
+	exe, _, _ := strings.Cut(cmd, " ")
+	return exe
 }

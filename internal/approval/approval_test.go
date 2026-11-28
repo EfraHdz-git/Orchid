@@ -137,6 +137,34 @@ func TestContextCancelParks(t *testing.T) {
 	}
 }
 
+func TestRequesterCannotApproveRoutedRequest(t *testing.T) {
+	m := NewManager(&fakeNotifier{})
+	tc := call("a", "npm install x")
+	tc.User = "dev"
+	routed := policy.Hit{Decision: policy.Escalate, Tier: event.TierMedium, Approvers: []string{"@senior"}}
+	req, _, _ := m.Escalate(context.Background(), tc, routed, time.Millisecond)
+	if req.Requester != "dev" {
+		t.Fatalf("requester %q", req.Requester)
+	}
+	for _, self := range []string{"dev", "local:dev", "DEV"} {
+		if err := m.Resolve(req.ID, Resolution{Approved: true, By: self}); !errors.Is(err, ErrSelfApproval) {
+			t.Fatalf("%s: err=%v", self, err)
+		}
+	}
+	if err := m.Resolve(req.ID, Resolution{Approved: false, By: "dev"}); err != nil {
+		t.Fatalf("withdrawing (deny) by the requester must be allowed: %v", err)
+	}
+	req2, _, _ := m.Escalate(context.Background(), call("b", "npm install y"), routed, time.Millisecond)
+	if err := m.Resolve(req2.ID, Resolution{Approved: true, By: "hub:senior-ana"}); err != nil {
+		t.Fatalf("a different approver must succeed: %v", err)
+	}
+	// Without approvers (solo mode) the developer approves their own agent.
+	req3, _, _ := m.Escalate(context.Background(), tc, hit, time.Millisecond)
+	if err := m.Resolve(req3.ID, Resolution{Approved: true, By: "local:dev"}); err != nil {
+		t.Fatalf("solo approval: %v", err)
+	}
+}
+
 func TestGrantKeyIgnoresAgentDescriptions(t *testing.T) {
 	a, b := call("1", "go test ./..."), call("2", "go test ./...")
 	a.Input = []byte(`{"command":"go test ./...","description":"run tests"}`)

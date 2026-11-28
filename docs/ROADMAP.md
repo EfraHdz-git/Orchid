@@ -25,20 +25,22 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 
 ### Phase 1 wrap-up
 - [x] WhatsApp notifier (Cloud API, template messages, redacted one-line summary); fan-out to every configured channel.
-- [ ] Daemon autostart (Windows logon, launchd, systemd user unit).
+- [x] Daemon autostart: `owlid service install|uninstall|status` (Windows per-user logon entry, launchd agent, systemd user unit); `owlid daemon --log`.
 - [x] Merge the test-hardening branch: about 90 new tests and a fuzz target, 105 new evasion corpus cases (52 former allows now escalate or deny), variable propagation, glob-aware path checks; 4 of 5 bugs it found fixed.
 
 Known policy gaps (from adversarial review), scheduled for phase 2:
 - Shell writes outside the working directory (`echo x >> /etc/foo`) are not escalated; `outside_cwd` covers file tools only.
 - Recursive reads (`grep -r foo .`) and Grep tool `glob` filters can reach protected files without a path check.
 - `PATH` changes are allowed, so an agent-written binary could shadow an allowed program.
+- Interpreters writing protected files (`python - <<EOF ... open('~/.codex/hooks.json','w')`): Owlid sees the interpreter, not the script. Inline code escalates by default, but profiles that allow it (admin) let this through. Seen live while testing.
 - Running repo-controlled scripts (`npm run`, `make`, `python x.py`) is allowed by design and is the largest indirect-execution surface.
 - Periodic fuzzing in CI.
 
 ## Phase 2: Any agent, at the desk, with profiles
-- Profiles: named policy packs (`owlid profile use junior|senior|staff`), **locked layers** (user and repo layers can tighten, never loosen), `approvers` routing targets on escalations.
-- Protocol: `requester` and `approver` on every request and grant; a grant is valid only when approver != requester and the approver holds the required role.
-- Adapters: Codex CLI, Gemini CLI, Cursor; `owlid run` and shims.
+- [x] Profiles: built-in packs `admin`, `staff`, `senior`, `junior` (`owlid profile list|show|use|clear`), **locked layers** (user and repo layers can tighten, never loosen), `allow:` and `route:` in the policy schema, `approvers` on escalations.
+- [x] Protocol: `approvers` on rules, verdicts and decisions; `requester` on approval requests; the requester cannot approve a routed request (role checks on the approver arrive with hub identities).
+- [x] Codex CLI adapter (`owlid init codex`): no-native-prompt agents park escalations locally instead of receiving `ask`.
+- Adapters: Gemini CLI, Cursor; `owlid run` and shims.
 - Presence detection and per-state policy (replaces the manual away/desk switch).
 - Attention router (waiting sessions, repeated failures, cross-session file conflicts).
 - Local UI (embedded React): sessions, pending, audit, policy tester.
@@ -57,21 +59,31 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 
 **Exit:** a junior developer's agent wants to touch production; the staff engineer gets a WhatsApp or ChatGPT notification, sees the risk explained, and approves with a passkey from their phone; the action runs once and the audit shows who approved it.
 
-## Phase 4: Lead agent and evaluation (paper)
+## Phase 4: Tools and context layer
+- MCP gateway in the daemon: one `owlid` entry per agent, company MCP servers from the hub catalog filtered by profile, brokered credentials, policy and audit on every tool call.
+- Tool integrity: approved schemas and descriptions pinned by hash; changes escalate.
+- Skills and context bundles (org, team, repo), signed and versioned, delivered through each agent's native mechanism; `company_context.search` over the team knowledge base.
+- Classification labels and per-provider limits for shared context.
+- Early slice possible in phase 2: a local gateway applying policy to MCP calls, and bundles loaded from a git repository, with no hub.
+
+**Exit:** a new developer installs Owlid and logs in; their agents immediately have the company's tools, skills and guardrails for their profile; offboarding removes all of it in one action.
+
+## Phase 5: Lead agent and evaluation (paper)
 - Lead agent with provider plugins (Anthropic, Bedrock, OpenAI, Ollama) and bounded authority.
 - Cross-session triage digest; `AskUserQuestion` auto-answers above a confidence threshold.
 - `eval/` harness: labeled dataset from real, redacted tool calls; rules vs LLM vs hybrid; notification-surface latency, cost and injection resistance.
-- Paper draft and write-up.
+- Paper draft and write-up (can progress in parallel with phases 3 and 4: the audit data keeps accumulating).
 
 **Exit:** published results table and reproducible evaluation scripts.
 
-## Phase 5: Team mode at scale
+## Phase 6: Team mode at scale and security monitoring
 - Two-person rule, fallback chains, approver availability, org-wide profile distribution from the hub.
-- Hub dashboard: Inbox, Audit, Reports, Policy, Team.
+- Security monitoring (ARCHITECTURE 12.1): detectors on the daemon, cross-machine correlation on the hub, findings with evidence to `@security`, SIEM export.
+- Hub dashboard: Inbox, Audit, Reports, Security, Policy, Team.
 - Exports: OpenTelemetry, webhooks, signed audit export.
 - Managed-settings guidance for enforced deployment.
 
-**Exit:** a staff engineer approves a teammate's agent migration from Slack; the weekly report shows autonomy rate and near misses per repo.
+**Exit:** a staff engineer approves a teammate's agent migration from Slack; the weekly report shows autonomy rate and near misses per repo; a prompt-injection attempt seen on two machines produces one correlated security finding.
 
 ## Later (direction)
 - **PR provenance check**: GitHub check summarizing which agent sessions produced a PR, which risky actions were approved and by whom, and policy compliance.
