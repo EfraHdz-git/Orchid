@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"os"
 	"os/user"
+	"strings"
 	"sync"
 	"time"
 
@@ -170,6 +171,9 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision {
 	v := policy.NewEvaluator(d.policies.get(tc.Cwd)).Evaluate(tc)
 	dec := toDecision(tc.ID, v)
+	if v.Decision == policy.Escalate && len(v.Approvers) > 0 {
+		return needsApprover(dec, v.Hit)
+	}
 	if v.Decision != policy.Escalate || d.approvals == nil {
 		return dec // grants only answer escalations: a deny always wins
 	}
@@ -221,6 +225,19 @@ func toDecision(id string, v policy.Verdict) event.Decision {
 		dec.Outcome = event.OutcomeDeny
 		dec.Reason = fmt.Sprintf("Owlid blocked this: %s (%s)", message(v.Hit), ruleName(v.Hit))
 	}
+	return dec
+}
+
+// needsApprover handles escalations routed to a group. The agent's native
+// prompt would let the requester approve their own request, so it is never
+// used; until the hub delivers requests to approvers, the call is denied
+// with an explanation.
+func needsApprover(dec event.Decision, h policy.Hit) event.Decision {
+	dec.Outcome = event.OutcomeDeny
+	dec.Surface = ""
+	dec.Approvers = h.Approvers
+	dec.Reason = fmt.Sprintf("Owlid: %s This needs approval from %s, and a requester cannot approve their own request "+
+		"(%s, tier %s). Ask an approver, or use a different profile.", message(h), strings.Join(h.Approvers, " or "), ruleName(h), h.Tier)
 	return dec
 }
 

@@ -36,8 +36,8 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 - Periodic fuzzing in CI.
 
 ## Phase 2: Any agent, at the desk, with profiles
-- Profiles: named policy packs (`owlid profile use junior|senior|staff`), **locked layers** (user and repo layers can tighten, never loosen), `approvers` routing targets on escalations.
-- Protocol: `requester` and `approver` on every request and grant; a grant is valid only when approver != requester and the approver holds the required role.
+- [x] Profiles: built-in packs `admin`, `staff`, `senior`, `junior` (`owlid profile list|show|use|clear`), **locked layers** (user and repo layers can tighten, never loosen), `allow:` and `route:` in the policy schema, `approvers` on escalations.
+- [x] Protocol: `approvers` on rules, verdicts and decisions; `requester` on approval requests; the requester cannot approve a routed request (role checks on the approver arrive with hub identities).
 - Adapters: Codex CLI, Gemini CLI, Cursor; `owlid run` and shims.
 - Presence detection and per-state policy (replaces the manual away/desk switch).
 - Attention router (waiting sessions, repeated failures, cross-session file conflicts).

@@ -1,0 +1,45 @@
+# junior: reads, tests and edits inside the repo run freely. Installs,
+# network, pushes and deletes need a senior; history rewrites and releases
+# need staff; infrastructure and database clients are denied outright.
+version: 1
+
+default:
+  decision: escalate
+  tier: medium
+  message: No rule covers this action, so a human decides.
+
+opaque:
+  decision: escalate
+  tier: high
+
+route:
+  packages.install: ["@senior"]
+  network.fetch: ["@senior"]
+  git.push: ["@senior"]
+  git.history: ["@senior"]
+  fs.delete: ["@senior"]
+  fs.rm_recursive: ["@senior"]
+  remote.access: ["@senior"]
+  build.gh_write: ["@senior"]
+  git.force_push: ["@staff"]
+  git.force_refspec: ["@staff"]
+  git.discard: ["@staff"]
+  release.publish: ["@staff"]
+  release.publish_tools: ["@staff"]
+  shell.privilege: ["@staff"]
+
+rules:
+  - id: infra.mutate
+    tier: high
+    decision: deny
+    message: Juniors' agents cannot change live infrastructure.
+    match:
+      command: { program: ["terraform", "tofu", "pulumi", "kubectl", "helm"],
+                 subcommand: ["apply", "destroy", "delete", "up", "install", "uninstall", "upgrade", "rollout", "scale", "patch", "replace", "drain"] }
+
+  - id: database.client
+    tier: high
+    decision: deny
+    message: Juniors' agents cannot open database client sessions.
+    match:
+      command: { program: ["psql", "mysql", "sqlcmd", "sqlite3", "mongosh", "mongo", "redis-cli"] }

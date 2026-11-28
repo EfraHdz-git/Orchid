@@ -1,0 +1,40 @@
+# admin: a developer supervising their own agents on their own machine.
+# Routine work runs freely. Still escalated: actions that are irreversible
+# or affect other people. Critical rules (secrets, Owlid itself, disk tools,
+# using a key file) stay in force for every profile.
+version: 1
+
+default:
+  decision: allow
+  tier: low
+  message: Allowed by the admin profile.
+
+opaque:
+  decision: allow
+  tier: medium
+
+disable:
+  - persistence.git_config
+  - shell.privilege
+  - remote.access
+  - fs.rm_recursive
+  - fs.delete
+  - fs.find_exec
+  - fs.permissions
+  - git.history
+  - git.push
+  - git.exec_options
+  - shell.inplace_edit
+  - build.inline_code
+  - build.go_exec
+  - build.go_env_write
+  - build.make_eval
+  - build.gh_write
+  - packages.install
+  - network.fetch
+  - process.kill
+  - database.client
+  - files.write_outside_cwd
+  - agent.question
+
+rules: []

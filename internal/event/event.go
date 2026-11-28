@@ -200,6 +200,9 @@ type Decision struct {
 	DecidedBy  DecidedBy `json:"decided_by"`
 	Surface    Surface   `json:"surface,omitempty"`
 	LatencyMS  int64     `json:"latency_ms"`
+	// Approvers names the groups that must decide (profiles, team mode).
+	// When set, the requester can never approve the request themselves.
+	Approvers []string `json:"approvers,omitempty"`
 }
 
 func oneOf[T comparable](v T, set ...T) bool { return slices.Contains(set, v) }

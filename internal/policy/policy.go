@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/bmatcuk/doublestar/v4"
 	"go.yaml.in/yaml/v3"
@@ -56,10 +57,19 @@ type File struct {
 	// critical rule decides for the same call, since rules are still applied.
 	Opaque  *Fallback `yaml:"opaque,omitempty"`
 	Disable []string  `yaml:"disable,omitempty"`
-	Rules   []Rule    `yaml:"rules"`
+	// Allow turns existing rules into allows by id, keeping their match.
+	// (Disabling a rule instead would fall through to the default verdict.)
+	Allow []string `yaml:"allow,omitempty"`
+	// Route assigns approvers to existing escalation rules by id.
+	Route map[string][]string `yaml:"route,omitempty"`
+	Rules []Rule              `yaml:"rules"`
 
 	// Source names the layer in error messages (for example a file path).
 	Source string `yaml:"-"`
+	// Locked layers (profiles) can be tightened by later layers but never
+	// relaxed: their rules cannot be disabled, replaced or re-routed, and
+	// their default and opaque verdicts cannot be made less severe.
+	Locked bool `yaml:"-"`
 }
 
 // Fallback is the verdict for actions no rule matches.
@@ -77,6 +87,9 @@ type Rule struct {
 	Decision Decision   `yaml:"decision"`
 	Message  string     `yaml:"message,omitempty"`
 	Match    Matcher    `yaml:"match"`
+	// Approvers routes an escalation to a group (e.g. "@senior"). The
+	// requester can never approve such a request themselves.
+	Approvers []string `yaml:"approvers,omitempty"`
 }
 
 // Matcher selects the tool calls (or shell commands) a rule applies to.
@@ -155,8 +168,28 @@ func (f *File) Validate() error {
 		if err := r.Match.validate(); err != nil {
 			bad("%s: %v", where, err)
 		}
+		if len(r.Approvers) > 0 && r.Decision != Escalate {
+			bad("%s: approvers only apply to escalate rules", where)
+		}
+		if err := validApprovers(r.Approvers); err != nil {
+			bad("%s: %v", where, err)
+		}
+	}
+	for id, groups := range f.Route {
+		if err := validApprovers(groups); err != nil || len(groups) == 0 {
+			bad("route %s: approvers must be a non-empty list of @groups", id)
+		}
 	}
 	return errors.Join(errs...)
+}
+
+func validApprovers(groups []string) error {
+	for _, g := range groups {
+		if len(g) < 2 || g[0] != '@' || strings.ContainsAny(g, " \t") {
+			return fmt.Errorf("approver %q must look like @group", g)
+		}
+	}
+	return nil
 }
 
 func (m Matcher) validate() error {
@@ -188,8 +221,10 @@ func (m Matcher) validate() error {
 }
 
 // Merge combines layers in order of increasing precedence into one Policy.
-// A later layer may disable or replace earlier rules by id, except rules with
-// tier critical, which are permanent once declared.
+// A later layer may disable, replace or re-route earlier rules by id, except
+// rules with tier critical and rules from a locked layer, which are permanent
+// once declared. A locked layer's default and opaque verdicts can only be
+// made more severe by later layers.
 func Merge(layers ...*File) (*Policy, error) {
 	p := &Policy{
 		Default: Fallback{Decision: Escalate, Tier: event.TierMedium, Message: "No rule covers this action."},
@@ -197,36 +232,80 @@ func Merge(layers ...*File) (*Policy, error) {
 	}
 	index := map[string]int{}
 	removed := map[int]bool{}
+	lockedBy := map[int]string{} // rule index -> locked layer that declared or last set it
+	var floorDefault, floorOpaque *Fallback
+	permanent := func(i int, verb, id string, f *File) error {
+		if p.Rules[i].Tier == event.TierCritical {
+			return fmt.Errorf("%s: cannot %s critical rule %q", f.Source, verb, id)
+		}
+		if src, ok := lockedBy[i]; ok && !f.Locked {
+			return fmt.Errorf("%s: cannot %s rule %q from locked profile %s", f.Source, verb, id, src)
+		}
+		return nil
+	}
 	for _, f := range layers {
 		if f == nil {
 			continue
 		}
-		if f.Default != nil {
-			p.Default = *f.Default
+		if err := setFallback(&p.Default, f.Default, &floorDefault, f, "default"); err != nil {
+			return nil, err
 		}
-		if f.Opaque != nil {
-			p.Opaque = *f.Opaque
+		if err := setFallback(&p.Opaque, f.Opaque, &floorOpaque, f, "opaque"); err != nil {
+			return nil, err
 		}
 		for _, id := range f.Disable {
 			i, ok := index[id]
 			if !ok || removed[i] {
 				continue
 			}
-			if p.Rules[i].Tier == event.TierCritical {
-				return nil, fmt.Errorf("%s: cannot disable critical rule %q", f.Source, id)
+			if err := permanent(i, "disable", id, f); err != nil {
+				return nil, err
 			}
 			removed[i] = true
 		}
+		for _, id := range f.Allow {
+			i, ok := index[id]
+			if !ok || removed[i] {
+				return nil, fmt.Errorf("%s: allow %q: no such rule", f.Source, id)
+			}
+			if err := permanent(i, "allow", id, f); err != nil {
+				return nil, err
+			}
+			r := &p.Rules[i]
+			r.Decision, r.Tier, r.Message, r.Approvers = Allow, event.TierLow, "", nil
+			if f.Locked {
+				lockedBy[i] = f.Source
+			}
+		}
 		for _, r := range f.Rules {
 			if i, ok := index[r.ID]; ok && !removed[i] {
-				if p.Rules[i].Tier == event.TierCritical {
-					return nil, fmt.Errorf("%s: cannot replace critical rule %q", f.Source, r.ID)
+				if err := permanent(i, "replace", r.ID, f); err != nil {
+					return nil, err
 				}
 				p.Rules[i] = r
-				continue
+			} else {
+				index[r.ID] = len(p.Rules)
+				p.Rules = append(p.Rules, r)
 			}
-			index[r.ID] = len(p.Rules)
-			p.Rules = append(p.Rules, r)
+			if f.Locked {
+				lockedBy[index[r.ID]] = f.Source
+			}
+		}
+		for id, groups := range f.Route {
+			i, ok := index[id]
+			if !ok || removed[i] {
+				return nil, fmt.Errorf("%s: route %q: no such rule", f.Source, id)
+			}
+			if p.Rules[i].Decision != Escalate {
+				return nil, fmt.Errorf("%s: route %q: only escalate rules can have approvers", f.Source, id)
+			}
+			if src, ok := lockedBy[i]; ok && !f.Locked {
+				return nil, fmt.Errorf("%s: cannot re-route rule %q from locked profile %s", f.Source, id, src)
+			}
+			p.Rules[i].Approvers = slices.Clone(groups)
+			if f.Locked {
+				lockedBy[i] = f.Source
+			}
 		}
 	}
 	out := p.Rules[:0]
@@ -237,4 +316,28 @@ func Merge(layers ...*File) (*Policy, error) {
 	}
 	p.Rules = out
 	return p, nil
+}
+
+// setFallback applies a layer's default or opaque verdict. Once a locked
+// layer sets one, later unlocked layers may only make it more severe.
+func setFallback(dst *Fallback, set *Fallback, floor **Fallback, f *File, name string) error {
+	if set == nil {
+		return nil
+	}
+	if *floor != nil && !f.Locked && lessSevere(*set, **floor) {
+		return fmt.Errorf("%s: cannot relax %s below the locked profile's %s/%s", f.Source, name, (*floor).Decision, (*floor).Tier)
+	}
+	*dst = *set
+	if f.Locked {
+		v := *set
+		*floor = &v
+	}
+	return nil
+}
+
+func lessSevere(a, b Fallback) bool {
+	if a.Decision.severity() != b.Decision.severity() {
+		return a.Decision.severity() < b.Decision.severity()
+	}
+	return a.Tier.Rank() < b.Tier.Rank()
 }

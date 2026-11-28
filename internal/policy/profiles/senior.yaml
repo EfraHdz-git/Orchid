@@ -1,0 +1,26 @@
+# senior: installs, pushes and network work run freely; history rewrites,
+# force pushes, infrastructure and releases go to a staff engineer.
+version: 1
+
+default:
+  decision: escalate
+  tier: medium
+  message: No rule covers this action, so a human decides.
+
+allow:
+  - packages.install
+  - network.fetch
+  - git.push
+  - fs.delete
+  - agent.question
+
+route:
+  git.force_push: ["@staff"]
+  git.force_refspec: ["@staff"]
+  git.discard: ["@staff"]
+  infra.mutate: ["@staff"]
+  release.publish: ["@staff"]
+  release.publish_tools: ["@staff"]
+  database.client: ["@staff"]
+
+rules: []
