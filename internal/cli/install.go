@@ -169,7 +169,9 @@ func editSettings(o *installOpts, stdout, stderr io.Writer, edit func([]json.Raw
 // Codex runs the tool anyway). So for Codex on Windows the path is left bare
 // when it is safe, or invoked with PowerShell's call operator otherwise.
 func hookCommand(agent, exe string, timeout int, goos string) string {
-	exe = filepath.ToSlash(exe)
+	if goos == "windows" { // by target OS, not host: filepath.ToSlash is a no-op off Windows
+		exe = strings.ReplaceAll(exe, `\`, "/")
+	}
 	args := fmt.Sprintf("hook %s --timeout %d", agent, timeout)
 	if agent == string(event.AgentCodex) && goos == "windows" {
 		if !strings.ContainsAny(exe, " '\"&;`$()") {
