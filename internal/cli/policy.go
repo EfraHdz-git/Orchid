@@ -148,7 +148,7 @@ func printVerdict(w io.Writer, v policy.Verdict) {
 	for _, c := range v.Commands {
 		fmt.Fprintf(tw, "  %s\t%s\t%s\n", c.Decision, c.Command, ruleLabel(c.Hit))
 	}
-	tw.Flush()
+	_ = tw.Flush() // write errors on our own stdout are not actionable
 }
 
 func ruleLabel(h policy.Hit) string {
