@@ -384,6 +384,34 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 | Developer disables hooks (team mode) | Use the agents' managed-settings mechanisms where available; the hub flags devices that stop reporting. Owlid does not use stealth. |
 | Malicious local process talks to the daemon | IPC restricted to the owning user (socket permissions / pipe ACL); no TCP listener for decisions. The local UI binds to loopback, checks the `Origin` header, and requires a session token. |
 | Supply chain (a tool that sees everything must be trustworthy) | Reproducible builds, signed releases (cosign), SBOM, minimal dependencies. |
+| Tool poisoning and rug pulls (malicious or changed MCP tool descriptions) | The gateway pins approved tool schemas and descriptions by hash; a change escalates before the tool is exposed again (section 12.2). |
+| Shared context leaking to a model provider | Context bundles carry a classification; per-provider limits decide which agents may receive them (section 12.2). |
+
+### 12.1 Security monitoring
+
+Owlid already sees the signals that matter, so it reports misuse instead of only blocking it. Detectors run on the daemon over the audit stream (deterministic, cheap); the hub correlates across machines.
+
+| Signal | Example |
+|---|---|
+| Repeated protected-path attempts | several denied reads of secrets in one session, or variations of the same path |
+| Supervisor tampering | edits to Owlid policy or hook settings, `owlid uninstall` attempts, killing the daemon |
+| Evasion patterns | bursts of unanalyzable commands, encoded payloads, wildcard probing of protected names |
+| Exfiltration shape | read or encode followed by a network send in the same session |
+| Prompt-injection indicators | the same suspicious command appearing across sessions or developers after reading the same repo or web page |
+| Tool integrity | an MCP tool description or schema changed after approval |
+| Coverage gaps | a device that stops reporting, hooks removed, autostart disabled |
+
+Findings have a severity, a timeline and the audit entries as evidence. They go to a `@security` approver group through the normal notifiers and to existing tools through OpenTelemetry, webhooks or a SIEM. Consistent with P2, findings describe what an **agent** attempted and whether guardrails were bypassed, never developer productivity.
+
+### 12.2 Tools and context layer
+
+Owlid controls what agents do; this layer adds what they **can use** and what they **know**, distributed by identity and profile.
+
+- **MCP gateway in the daemon.** Every agent gets a single `owlid` MCP entry. Behind it, the daemon fronts the company's MCP servers (on premises or cloud) from the hub's catalog, filtered by profile (a junior's agent sees `db.query_readonly`, a staff engineer's also sees `db.migrate`). User credentials are brokered by the daemon and hub and never written into agent configs. Every tool call passes through policy, approvals and audit like any other action. Revoking a user removes every tool from every agent at once. One integration covers Claude Code, Codex, Gemini CLI and Cursor.
+- **Tool integrity.** Approved tool schemas and descriptions are pinned by hash; a changed description (a "rug pull") or a description carrying injected instructions is escalated before the tool is exposed again.
+- **Skills and context bundles.** Signed, versioned bundles at org, team and repo level (security conventions, runbooks, architecture notes, agent skills), delivered through each agent's native mechanism: skills and plugin directories, `AGENTS.md` / `CLAUDE.md` rules, or a session-start hook that injects context. Large knowledge bases are served as an MCP tool (`company_context.search`, retrieval over ADRs, runbooks and review history).
+- **Classification.** Bundles are labeled (public, internal, confidential) and per-provider limits decide where they may flow (for example: confidential context only to models hosted in the company's cloud account).
+- **Native first.** Where an agent has managed configuration of its own, Owlid writes to it rather than replacing it; Owlid's contribution is cross-agent delivery, identity, policy and audit.
 
 ## 13. Data and model strategy
 

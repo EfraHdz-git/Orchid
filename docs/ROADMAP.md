@@ -57,21 +57,31 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 
 **Exit:** a junior developer's agent wants to touch production; the staff engineer gets a WhatsApp or ChatGPT notification, sees the risk explained, and approves with a passkey from their phone; the action runs once and the audit shows who approved it.
 
-## Phase 4: Lead agent and evaluation (paper)
+## Phase 4: Tools and context layer
+- MCP gateway in the daemon: one `owlid` entry per agent, company MCP servers from the hub catalog filtered by profile, brokered credentials, policy and audit on every tool call.
+- Tool integrity: approved schemas and descriptions pinned by hash; changes escalate.
+- Skills and context bundles (org, team, repo), signed and versioned, delivered through each agent's native mechanism; `company_context.search` over the team knowledge base.
+- Classification labels and per-provider limits for shared context.
+- Early slice possible in phase 2: a local gateway applying policy to MCP calls, and bundles loaded from a git repository, with no hub.
+
+**Exit:** a new developer installs Owlid and logs in; their agents immediately have the company's tools, skills and guardrails for their profile; offboarding removes all of it in one action.
+
+## Phase 5: Lead agent and evaluation (paper)
 - Lead agent with provider plugins (Anthropic, Bedrock, OpenAI, Ollama) and bounded authority.
 - Cross-session triage digest; `AskUserQuestion` auto-answers above a confidence threshold.
 - `eval/` harness: labeled dataset from real, redacted tool calls; rules vs LLM vs hybrid; notification-surface latency, cost and injection resistance.
-- Paper draft and write-up.
+- Paper draft and write-up (can progress in parallel with phases 3 and 4: the audit data keeps accumulating).
 
 **Exit:** published results table and reproducible evaluation scripts.
 
-## Phase 5: Team mode at scale
+## Phase 6: Team mode at scale and security monitoring
 - Two-person rule, fallback chains, approver availability, org-wide profile distribution from the hub.
-- Hub dashboard: Inbox, Audit, Reports, Policy, Team.
+- Security monitoring (ARCHITECTURE 12.1): detectors on the daemon, cross-machine correlation on the hub, findings with evidence to `@security`, SIEM export.
+- Hub dashboard: Inbox, Audit, Reports, Security, Policy, Team.
 - Exports: OpenTelemetry, webhooks, signed audit export.
 - Managed-settings guidance for enforced deployment.
 
-**Exit:** a staff engineer approves a teammate's agent migration from Slack; the weekly report shows autonomy rate and near misses per repo.
+**Exit:** a staff engineer approves a teammate's agent migration from Slack; the weekly report shows autonomy rate and near misses per repo; a prompt-injection attempt seen on two machines produces one correlated security finding.
 
 ## Later (direction)
 - **PR provenance check**: GitHub check summarizing which agent sessions produced a PR, which risky actions were approved and by whom, and policy compliance.
