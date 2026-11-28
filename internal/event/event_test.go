@@ -29,8 +29,11 @@ func sampleCall() ToolCall {
 }
 
 func TestTierRankAndMax(t *testing.T) {
-	if !(TierLow.Rank() < TierMedium.Rank() && TierMedium.Rank() < TierHigh.Rank() && TierHigh.Rank() < TierCritical.Rank()) {
-		t.Fatal("tiers not ordered by severity")
+	ordered := []Tier{TierLow, TierMedium, TierHigh, TierCritical}
+	for i := 1; i < len(ordered); i++ {
+		if ordered[i-1].Rank() >= ordered[i].Rank() {
+			t.Fatalf("%s should rank below %s", ordered[i-1], ordered[i])
+		}
 	}
 	if Tier("bogus").Rank() != TierCritical.Rank() {
 		t.Error("unknown tier must rank as critical (fail safe)")
