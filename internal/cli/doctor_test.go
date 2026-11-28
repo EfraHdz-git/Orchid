@@ -50,12 +50,12 @@ func TestDoctorHealthyAndUnhealthy(t *testing.T) {
 	exe := fakeExe(t)
 	settings := writeSettings(t, ".*", exe)
 
-	checks := doctorChecks(t.TempDir(), settings)
+	checks := doctorChecks(t.TempDir(), settings, "")
 	if l, d := levelOf(checks, "daemon"); l != levelFail {
 		t.Fatalf("daemon down should fail: %v %s", l, d)
 	}
 	startDaemon(t, dir)
-	checks = doctorChecks(t.TempDir(), settings)
+	checks = doctorChecks(t.TempDir(), settings, "")
 	for _, c := range checks {
 		if c.level != levelOK {
 			t.Errorf("expected healthy, got %+v", c)
@@ -90,7 +90,7 @@ func TestDoctorReportsEveryNotifier(t *testing.T) {
 	if err := config.Save(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if l, d := levelOf(doctorChecks(t.TempDir(), ""), "notifier"); l != levelOK || !strings.Contains(d, "whatsapp") {
+	if l, d := levelOf(doctorChecks(t.TempDir(), "", ""), "notifier"); l != levelOK || !strings.Contains(d, "whatsapp") {
 		t.Fatalf("level=%v detail=%q", l, d)
 	}
 }
@@ -100,7 +100,7 @@ func TestDoctorFlagsBrokenPolicy(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte("version: 7\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if l, d := levelOf(doctorChecks(t.TempDir(), ""), "policy"); l != levelWarn {
+	if l, d := levelOf(doctorChecks(t.TempDir(), "", ""), "policy"); l != levelWarn {
 		t.Fatalf("level=%v detail=%s", l, d)
 	}
 }
@@ -133,5 +133,37 @@ func TestReplayFindsPolicyChanges(t *testing.T) {
 	_ = os.WriteFile(file, append(line, '\n'), 0o600)
 	if code, out, _ := run("replay", "--all", file); code != ExitOK || !strings.Contains(out, "secrets.files") {
 		t.Fatalf("replay file: %q", out)
+	}
+}
+
+func TestDoctorCodexHook(t *testing.T) {
+	exe := fakeExe(t)
+	write := func(cmd string) string {
+		p := filepath.Join(t.TempDir(), "hooks.json")
+		body, _ := json.Marshal(map[string]any{"hooks": map[string]any{"PreToolUse": []any{map[string]any{
+			"matcher": ".*", "hooks": []any{map[string]any{"type": "command", "command": cmd}}}}}})
+		_ = os.WriteFile(p, body, 0o600)
+		return p
+	}
+	slash := filepath.ToSlash(exe)
+	cases := []struct {
+		file  string
+		goos  string
+		level checkLevel
+		has   string
+	}{
+		{write(slash + " hook codex --timeout 600"), "windows", levelOK, "trusted"},
+		{write("& '" + slash + "' hook codex --timeout 600"), "windows", levelOK, "trusted"},
+		{write(`"` + slash + `" hook codex --timeout 600`), "windows", levelFail, "PowerShell"},
+		{write(`"` + slash + `" hook codex --timeout 600`), "linux", levelOK, "trusted"},
+		{write("C:/gone/owlid.exe hook codex"), "windows", levelFail, "does not exist"},
+		{write("other-tool check"), "windows", levelFail, "not hooked in"},
+		{filepath.Join(t.TempDir(), "missing.json"), "windows", levelFail, "not hooked in"},
+	}
+	for i, c := range cases {
+		l, _, detail := checkCodexHook(c.file, c.goos)
+		if l != c.level || !strings.Contains(detail, c.has) {
+			t.Errorf("case %d: level=%v detail=%q", i, l, detail)
+		}
 	}
 }

@@ -270,7 +270,7 @@ Capabilities as researched in November 2026; each adapter carries contract tests
 | Agent | Pre-action hook | Coverage | Notes |
 |---|---|---|---|
 | Claude Code | `PreToolUse` (+ `PermissionRequest`, `Stop`, `Notification`, `SessionStart`) | All tools | Richest integration. `AskUserQuestion` answered through the deny reason. |
-| Codex CLI | `PreToolUse` in `~/.codex/hooks.json` (trusted once via `/hooks`) | Shell (`Bash`, including unified exec), `apply_patch` (paths parsed from the patch), MCP tools, `spawn_agent` | **No native prompt**: Codex treats an unsupported `ask` as a failed hook and runs the tool, so Owlid never sends it. Allowed calls produce no output; escalations at the desk are parked locally (`owlid approve <id>`, then the agent retries once); everything else is a deny. |
+| Codex CLI | `PreToolUse` in `~/.codex/hooks.json` (trusted once via `/hooks`) | Shell (`Bash`, including unified exec), `apply_patch` (paths parsed from the patch), MCP tools, `spawn_agent` | **No native prompt**: Codex treats an unsupported `ask` as a failed hook and runs the tool, so Owlid never sends it. Allowed calls produce no output; escalations at the desk are parked locally (`owlid approve <id>`, then the agent retries once); everything else is a deny. Verified live: on Windows Codex runs hook commands through PowerShell, so `init` writes a PowerShell-safe command. **Codex fails open**: a hook that is untrusted, missing or fails to start lets every tool run unsupervised, silently; `owlid doctor` checks the Codex hook for this reason. |
 | Gemini CLI | `BeforeTool` | All tools | |
 | Cursor | `beforeShellExecution` and related hooks | Shell, MCP, file reads | |
 | Anything else | `owlid run` / PATH shims | Process launch only | Advisory at launch time; no visibility inside the child process. |
@@ -378,6 +378,7 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 | Prompt injection makes an LLM approve a risky action (lead agent or chat assistant reading attacker-controlled commands, diffs, files) | P1: models cannot decide high/critical; chat approvals need a user gesture (MCP Apps click, passkey) or an out-of-band one-time code. |
 | Spoofed or replayed approval | Approvals are bound to request id, signed (HMAC for ntfy, WebAuthn for passkeys, SSO identity for Slack), single use, and expire. Grants are tied to the exact tool-call hash. |
 | Shell obfuscation to slip past rules (chaining, `sh -c`, substitution, aliases) | Syntax-tree analysis of every sub-command; unanalyzable constructs escalate. |
+| Agent hook fails or is skipped (Codex fails open on hook errors and on untrusted hooks) | `owlid doctor` verifies each installed agent's hook; managed hooks (trusted by policy) in team deployments; security monitoring flags sessions with tool activity but no audit entries. |
 | Daemon down, crashed or upgrading | The hook enforces critical rules itself; everything else goes to the agent's own permission system. Never silent allow. |
 | Hook timeout shorter than hold time (fail-open by timeout) | Adapter timeout derived from the agent's hook timeout; parking instead of indefinite holds. |
 | Audit tampering | Hash chain + per-device signatures, verified by the hub. |

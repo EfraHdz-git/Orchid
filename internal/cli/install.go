@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/EfraHdz-git/owlid/internal/event"
@@ -79,7 +80,7 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "owlid init: this binary is a temporary `go run` build; install owlid first or pass --exe")
 		return ExitError
 	}
-	command := fmt.Sprintf("%q hook %s --timeout %d", filepath.ToSlash(o.exe), o.agent, o.timeout)
+	command := hookCommand(o.agent, o.exe, o.timeout, runtime.GOOS)
 	code := editSettings(o, stdout, stderr, func(groups []json.RawMessage) []json.RawMessage {
 		ours, _ := json.Marshal(map[string]any{
 			// ".*" rather than "*": older Claude Code versions treat the matcher
@@ -160,6 +161,23 @@ func editSettings(o *installOpts, stdout, stderr io.Writer, edit func([]json.Raw
 	}
 	fmt.Fprintf(stdout, "updated %s (backup: %s.owlid-backup)\n", o.settings, o.settings)
 	return ExitOK
+}
+
+// hookCommand builds the command line an agent runs for each tool call.
+// Codex on Windows runs hook commands through PowerShell, where a quoted
+// path followed by arguments is a syntax error (the hook then "fails" and
+// Codex runs the tool anyway). So for Codex on Windows the path is left bare
+// when it is safe, or invoked with PowerShell's call operator otherwise.
+func hookCommand(agent, exe string, timeout int, goos string) string {
+	exe = filepath.ToSlash(exe)
+	args := fmt.Sprintf("hook %s --timeout %d", agent, timeout)
+	if agent == string(event.AgentCodex) && goos == "windows" {
+		if !strings.ContainsAny(exe, " '\"&;`$()") {
+			return exe + " " + args
+		}
+		return fmt.Sprintf("& '%s' %s", strings.ReplaceAll(exe, "'", "''"), args)
+	}
+	return fmt.Sprintf("%q %s", exe, args)
 }
 
 // withoutOwlid returns a filter that drops the hook groups Owlid installed

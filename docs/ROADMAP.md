@@ -32,6 +32,7 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 - Shell writes outside the working directory (`echo x >> /etc/foo`) are not escalated; `outside_cwd` covers file tools only.
 - Recursive reads (`grep -r foo .`) and Grep tool `glob` filters can reach protected files without a path check.
 - `PATH` changes are allowed, so an agent-written binary could shadow an allowed program.
+- Interpreters writing protected files (`python - <<EOF ... open('~/.codex/hooks.json','w')`): Owlid sees the interpreter, not the script. Inline code escalates by default, but profiles that allow it (admin) let this through. Seen live while testing.
 - Running repo-controlled scripts (`npm run`, `make`, `python x.py`) is allowed by design and is the largest indirect-execution surface.
 - Periodic fuzzing in CI.
 

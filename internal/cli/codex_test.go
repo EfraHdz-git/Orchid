@@ -90,6 +90,25 @@ func TestCodexOfflineNeverAsks(t *testing.T) {
 	}
 }
 
+func TestHookCommandQuoting(t *testing.T) {
+	cases := []struct {
+		agent, exe, goos, want string
+	}{
+		// Verified live: Codex on Windows runs hooks through PowerShell.
+		{"codex", `C:\Users\dev\go\bin\owlid.exe`, "windows", "C:/Users/dev/go/bin/owlid.exe hook codex --timeout 600"},
+		{"codex", `C:\Program Files\Owlid\owlid.exe`, "windows", "& 'C:/Program Files/Owlid/owlid.exe' hook codex --timeout 600"},
+		{"codex", `C:\it's\owlid.exe`, "windows", "& 'C:/it''s/owlid.exe' hook codex --timeout 600"},
+		{"codex", "/usr/local/bin/owlid", "linux", `"/usr/local/bin/owlid" hook codex --timeout 600`},
+		// Claude Code runs hooks through a POSIX shell (Git Bash on Windows).
+		{"claude-code", `C:\Program Files\Owlid\owlid.exe`, "windows", `"C:/Program Files/Owlid/owlid.exe" hook claude-code --timeout 600`},
+	}
+	for _, c := range cases {
+		if got := hookCommand(c.agent, c.exe, 600, c.goos); got != c.want {
+			t.Errorf("%s %s on %s:\n got %s\nwant %s", c.agent, c.exe, c.goos, got, c.want)
+		}
+	}
+}
+
 func TestInitCodex(t *testing.T) {
 	codexHome := t.TempDir()
 	t.Setenv("CODEX_HOME", codexHome)
