@@ -1,13 +1,13 @@
-# Orchid v1 Architecture
+# Owlid v1 Architecture
 
-> Status: design, pre-implementation. Orchid is a working name (see [Open questions](#17-open-questions)).
-> The v0 Python implementation is preserved under the `v0-python` tag.
+> Status: design, pre-implementation. Owlid was previously developed as "Orchid" (v0, Python);
+> that implementation is preserved under the `v0-python` tag. Project home: https://owlid.codetrend.com
 
 ## 1. Purpose
 
 AI coding agents are most useful when they run unattended and most dangerous at the same moment. Developers now run many agents at once (Claude Code, Codex, Gemini CLI, Cursor) across several machines, and every one of them either interrupts constantly or runs with permissions nobody is watching.
 
-**Orchid is an open-source supervision layer for AI coding agents.** It sits on the hooks that agents already expose and decides, for every action:
+**Owlid is an open-source supervision layer for AI coding agents.** It sits on the hooks that agents already expose and decides, for every action:
 
 1. **Rules settle the obvious cases** (deterministic, explainable, instant).
 2. **A lead agent handles the ambiguous ones** (optional LLM, bring your own model).
@@ -15,25 +15,25 @@ AI coding agents are most useful when they run unattended and most dangerous at 
 
 Every decision is recorded in a tamper-evident audit log that doubles as a training dataset.
 
-The same core scales from one developer to a team: in team mode, risky actions route to whoever owns that risk (a staff engineer, the platform team, security), which turns Orchid into change management for AI agents.
+The same core scales from one developer to a team: in team mode, risky actions route to whoever owns that risk (a staff engineer, the platform team, security), which turns Owlid into change management for AI agents.
 
 ## 2. Design principles
 
 | # | Principle | Consequence |
 |---|---|---|
 | P1 | **The model advises, the human decides.** | No LLM (lead agent, ChatGPT, Claude, Gemini) can approve a risky action. Decisions require a human gesture on a surface the model cannot operate. |
-| P2 | **Supervise actions, never people.** | Orchid reports agent actions that cross a policy line. It never collects prompts, conversations, keystrokes or productivity metrics. |
+| P2 | **Supervise actions, never people.** | Owlid reports agent actions that cross a policy line. It never collects prompts, conversations, keystrokes or productivity metrics. |
 | P3 | **Local-first.** | Raw session data never leaves the machine. Only escalations and metadata leave, and only if policy allows. |
 | P4 | **Fail safe, not open.** | If anything is unreachable, critical rules still enforce and everything else falls back to the agent's native prompt. Never a silent allow. |
 | P5 | **Agent-agnostic.** | One canonical event model; thin adapters per agent. |
-| P6 | **Stay out of the inner loop.** | At the desk, Orchid is quiet. Waiting on a human is the last resort, not the default. |
+| P6 | **Stay out of the inner loop.** | At the desk, Owlid is quiet. Waiting on a human is the last resort, not the default. |
 | P7 | **Structured decisions only.** | Approve, deny, answer a structured question, stop. No free-form text injected into a running session. |
 | P8 | **Every decision is data.** | The audit log is designed as a dataset from day one (context, decision, decider, outcome). |
 | P9 | **Policy is code.** | Policies live in files, are reviewed in PRs, and are visible to everyone they apply to. |
 
 ## 3. Operating modes
 
-| Mode | Who | Orchid's behavior |
+| Mode | Who | Owlid's behavior |
 |---|---|---|
 | **Solo, at desk** | One developer, present | Logs everything, enforces critical rules, routes routine prompts to the agent's native UI, runs the attention router ("terminal 4 has waited 8 min"). |
 | **Solo, away** | One developer, away | Escalations go to remote surfaces: push, Slack, AI assistant. Unanswered approvals park instead of failing open. |
@@ -46,17 +46,17 @@ Presence (present, away, unknown) is detected per machine from OS idle time and 
 ```mermaid
 flowchart LR
   subgraph M["Developer machine (one daemon per user)"]
-    A1["Claude Code"] --> H["orchid hook &lt;agent&gt;"]
+    A1["Claude Code"] --> H["owlid hook &lt;agent&gt;"]
     A2["Codex CLI"] --> H
     A3["Gemini CLI"] --> H
     A4["Cursor"] --> H
-    A5["other CLIs via orchid run / shims"] --> D
-    H -- "local IPC" --> D["orchid daemon<br/>policy · lead agent · approvals<br/>audit (SQLite) · outbox · local UI"]
+    A5["other CLIs via owlid run / shims"] --> D
+    H -- "local IPC" --> D["owlid daemon<br/>policy · lead agent · approvals<br/>audit (SQLite) · outbox · local UI"]
     H -. "daemon down" .-> S["offline policy snapshot"]
     D --> N1["local notifiers<br/>(desktop, ntfy)"]
   end
   D -- "outbound only (wss/https)<br/>classes B, C, D" --> HUB
-  subgraph HUB["orchid hub (self-hosted or Orchid Cloud)"]
+  subgraph HUB["owlid hub (self-hosted or Owlid Cloud)"]
     I["inbox · routing · identity"]
     MCP["MCP server + MCP Apps card"]
     NT["notifiers: Slack, ChatGPT Events,<br/>Claude trigger, ntfy, email"]
@@ -66,11 +66,11 @@ flowchart LR
   MCP <--> C1["Claude / ChatGPT / Gemini /<br/>Claude Code / Cursor (as MCP clients)"]
 ```
 
-A single Go binary, `orchid`, provides every role (`hook`, `daemon`, `hub`, CLI). The hub is optional: a solo developer can run without it.
+A single Go binary, `owlid`, provides every role (`hook`, `daemon`, `hub`, CLI). The hub is optional: a solo developer can run without it.
 
 ## 5. Components
 
-### 5.1 Hook adapter: `orchid hook <agent>`
+### 5.1 Hook adapter: `owlid hook <agent>`
 
 Invoked by the agent for each hooked event. Must start and answer fast (target: under 20 ms when rules decide).
 
@@ -80,7 +80,7 @@ Invoked by the agent for each hooked event. Must start and answer fast (target: 
 - **If the daemon is unreachable**: evaluates the offline snapshot (critical rules only). Match means deny. No match means `ask`, which hands the decision to the agent's native permission prompt. It never returns a silent allow.
 - Its client timeout is always derived from the agent's configured hook timeout minus a safety margin, so the adapter can never give up before the daemon has answered. (The v0 design flaw: the hook gave up at 120 s while the server held for 600 s, which allowed the action.)
 
-### 5.2 Daemon: `orchid daemon`
+### 5.2 Daemon: `owlid daemon`
 
 Per-user background process. Owns all decisions on the machine.
 
@@ -113,7 +113,7 @@ An LLM-backed supervisor with bounded authority. Pluggable providers: Anthropic 
 
 #### 5.2.2 Attention router
 
-At the desk, Orchid does not interrupt routine work. It watches waiting time and failure patterns across sessions and raises only meaningful signals (a session blocked on a prompt for N minutes, a test failing N times in a row, two agents editing the same file).
+At the desk, Owlid does not interrupt routine work. It watches waiting time and failure patterns across sessions and raises only meaningful signals (a session blocked on a prompt for N minutes, a test failing N times in a row, two agents editing the same file).
 
 #### 5.2.3 Parking and one-time grants
 
@@ -121,10 +121,10 @@ Remote humans can be slower than any hook timeout. Instead of holding forever or
 
 1. After `hold_timeout`, the hook returns deny: `Parked as request <id>; awaiting approval. End your turn.`
 2. The request stays open in the inbox.
-3. When a human approves later, Orchid creates a **one-time grant**: `sha256(session_id, tool_name, canonical(tool_input))`, single use, with an expiry (default 24 h).
+3. When a human approves later, Owlid creates a **one-time grant**: `sha256(session_id, tool_name, canonical(tool_input))`, single use, with an expiry (default 24 h).
 4. When the user tells the agent to continue, the agent retries the same call, the grant matches, and the action proceeds.
 
-No session is resumed or written to externally (no `--resume` races). For background sessions that Orchid itself launched headless, the daemon may resume them automatically.
+No session is resumed or written to externally (no `--resume` races). For background sessions that Owlid itself launched headless, the daemon may resume them automatically.
 
 #### 5.2.4 Audit store and outbox
 
@@ -136,13 +136,13 @@ No session is resumed or written to externally (no `--resume` races). For backgr
 
 React + Vite single-page app compiled into the binary (`go:embed`) and served on `localhost`. Screens: live sessions, pending items, audit search, and a policy tester ("would this command be allowed?").
 
-### 5.3 Hub: `orchid hub`
+### 5.3 Hub: `owlid hub`
 
-Optional server. One binary plus Postgres (SQLite for single-user). Can be **self-hosted** (in a company network, behind its SSO) or used as **Orchid Cloud** (hosted, multi-tenant).
+Optional server. One binary plus Postgres (SQLite for single-user). Can be **self-hosted** (in a company network, behind its SSO) or used as **Owlid Cloud** (hosted, multi-tenant).
 
 - **Daemon gateway**: authenticated outbound websocket per device. The hub never connects to developer machines.
 - **Inbox and routing**: pending escalations, approver groups, the two-person rule, fallback chains.
-- **Identity**: device enrollment (`orchid login`, device-code flow), OIDC SSO for people, passkeys (WebAuthn) for approvals.
+- **Identity**: device enrollment (`owlid login`, device-code flow), OIDC SSO for people, passkeys (WebAuthn) for approvals.
 - **MCP server**: Streamable HTTP with OAuth 2.1, plus an MCP Apps approval card (section 10).
 - **Notifiers**: Slack, ntfy, email, webhook, ChatGPT MCP Events, Claude scheduled-task API trigger, Gemini scheduled digest.
 - **Exports**: OpenTelemetry logs, signed webhooks, SIEM-friendly JSON, signed audit export for auditors.
@@ -152,12 +152,12 @@ Optional server. One binary plus Postgres (SQLite for single-user). Can be **sel
 
 | Command | Purpose |
 |---|---|
-| `orchid init <agent>` | Install hooks for an agent (idempotent, reversible with `orchid uninstall`) |
-| `orchid doctor` | Health check with scriptable exit codes (0 healthy, 1 degraded, 2 unhealthy) |
-| `orchid policy test "<cmd>"` | Show how a command or tool call would be decided and why |
-| `orchid run <cmd>` / `orchid shim add <name>` | Launch-time policy for tools without hooks |
-| `orchid login` | Enroll the device with a hub |
-| `orchid replay <file>` | Re-run recorded tool calls through the current policy (evaluation) |
+| `owlid init <agent>` | Install hooks for an agent (idempotent, reversible with `owlid uninstall`) |
+| `owlid doctor` | Health check with scriptable exit codes (0 healthy, 1 degraded, 2 unhealthy) |
+| `owlid policy test "<cmd>"` | Show how a command or tool call would be decided and why |
+| `owlid run <cmd>` / `owlid shim add <name>` | Launch-time policy for tools without hooks |
+| `owlid login` | Enroll the device with a hub |
+| `owlid replay <file>` | Re-run recorded tool calls through the current policy (evaluation) |
 
 ## 6. Canonical event model
 
@@ -196,13 +196,13 @@ AuditRecord: ToolCall (minus class A fields) + Decision
   + prev_hash, signature
 ```
 
-`kind` normalization is what makes policies portable across agents (one shell rule covers Claude Code `Bash`, Codex shell, Gemini `run_shell_command`, Cursor shell execution, and `orchid run`).
+`kind` normalization is what makes policies portable across agents (one shell rule covers Claude Code `Bash`, Codex shell, Gemini `run_shell_command`, Cursor shell execution, and `owlid run`).
 
 ## 7. Policy model
 
 ### 7.1 Policy files
 
-Layered, merged in order: built-in defaults, user (`~/.orchid/policy.yaml`), repo (`.orchid/policy.yaml`, reviewed via PRs), org (pushed by the hub in team mode). Lower layers cannot weaken a `critical` rule from a higher layer.
+Layered, merged in order: built-in defaults, user (`~/.owlid/policy.yaml`), repo (`.owlid/policy.yaml`, reviewed via PRs), org (pushed by the hub in team mode). Lower layers cannot weaken a `critical` rule from a higher layer.
 
 ```yaml
 version: 1
@@ -261,9 +261,9 @@ Capabilities as researched in November 2026; each adapter carries contract tests
 | Codex CLI | `PreToolUse` / `PostToolUse` | Shell only (currently) | Other tools covered by Codex's own sandbox and approval modes. |
 | Gemini CLI | `BeforeTool` | All tools | |
 | Cursor | `beforeShellExecution` and related hooks | Shell, MCP, file reads | |
-| Anything else | `orchid run` / PATH shims | Process launch only | Advisory at launch time; no visibility inside the child process. |
+| Anything else | `owlid run` / PATH shims | Process launch only | Advisory at launch time; no visibility inside the child process. |
 
-Orchid complements, not replaces, each agent's own sandbox and permission system. When Orchid returns `ask`, the native prompt (including Claude Code Remote Control on a phone) remains fully functional.
+Owlid complements, not replaces, each agent's own sandbox and permission system. When Owlid returns `ask`, the native prompt (including Claude Code Remote Control on a phone) remains fully functional.
 
 ## 9. Human decision routing and authority
 
@@ -287,7 +287,7 @@ The one-time code for the MCP tool path is delivered only through a channel the 
 
 ## 10. AI assistants as the user interface
 
-Orchid has no mobile app. AI assistants the user already has are the interface.
+Owlid has no mobile app. AI assistants the user already has are the interface.
 
 **MCP tools** exposed by the hub:
 
@@ -297,9 +297,9 @@ Orchid has no mobile app. AI assistants the user already has are the interface.
 | `decide`, `answer`, `stop_session` | gated (section 9) |
 | `propose_rule`, `apply_rule` | `propose` is read-only and returns a policy diff; `apply` is gated |
 
-**MCP Apps**: `decide` and `inbox` declare a `ui://orchid/approval-card` resource, so clients that support MCP Apps (Claude, ChatGPT, VS Code, Cursor and others) render an interactive approval card with buttons.
+**MCP Apps**: `decide` and `inbox` declare a `ui://owlid/approval-card` resource, so clients that support MCP Apps (Claude, ChatGPT, VS Code, Cursor and others) render an interactive approval card with buttons.
 
-**Chat-native notifications**: MCP is pull-based in chat clients, so Orchid uses each platform's own way to start work and notify:
+**Chat-native notifications**: MCP is pull-based in chat clients, so Owlid uses each platform's own way to start work and notify:
 
 | Platform | Mechanism | Latency | Role |
 |---|---|---|---|
@@ -334,9 +334,9 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 | Daemon down, crashed or upgrading | Offline snapshot enforces critical rules; otherwise fall back to native `ask`. Never silent allow. |
 | Hook timeout shorter than hold time (fail-open by timeout) | Adapter timeout derived from the agent's hook timeout; parking instead of indefinite holds. |
 | Audit tampering | Hash chain + per-device signatures, verified by the hub. |
-| Data exfiltration through Orchid itself (hub, AI vendors) | Class A never leaves; redaction before queueing; minimal event payloads to AI platforms; self-hosted hub option. |
+| Data exfiltration through Owlid itself (hub, AI vendors) | Class A never leaves; redaction before queueing; minimal event payloads to AI platforms; self-hosted hub option. |
 | Compromised hub | Hub cannot execute anything on machines; it can only deliver decisions for requests the daemon originated, and critical-tier approvals require a passkey signature the daemon verifies. |
-| Developer disables hooks (team mode) | Use the agents' managed-settings mechanisms where available; the hub flags devices that stop reporting. Orchid does not use stealth. |
+| Developer disables hooks (team mode) | Use the agents' managed-settings mechanisms where available; the hub flags devices that stop reporting. Owlid does not use stealth. |
 | Malicious local process talks to the daemon | IPC restricted to the owning user (socket permissions / pipe ACL); no TCP listener for decisions. The local UI binds to loopback, checks the `Origin` header, and requires a session token. |
 | Supply chain (a tool that sees everything must be trustworthy) | Reproducible builds, signed releases (cosign), SBOM, minimal dependencies. |
 
@@ -344,10 +344,10 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 
 1. **v1**: rules plus an optional frontier model through the provider of the user's choice.
 2. **Collect**: every human decision is a labeled example (context, tier, decision, decider, later outcome such as a revert). Sharing is opt-in and redacted.
-3. **Evaluate**: `orchid replay` and the `eval/` harness compare rules-only, LLM-only and hybrid on labeled tool calls: approvals avoided, dangerous actions missed, latency, cost.
+3. **Evaluate**: `owlid replay` and the `eval/` harness compare rules-only, LLM-only and hybrid on labeled tool calls: approvals avoided, dangerous actions missed, latency, cost.
 4. **Distill**: once enough labels exist, fine-tune a small open-weight model for risk classification and triage. It runs locally: fast, free per call, and no data leaves the machine.
 
-Orchid does not train general code models; frontier models are rented for open-ended reasoning.
+Owlid does not train general code models; frontier models are rented for open-ended reasoning.
 
 ## 14. Technology choices
 
@@ -365,7 +365,7 @@ Orchid does not train general code models; frontier models are rented for open-e
 ## 15. Repository layout
 
 ```
-cmd/orchid/            single binary entry point (subcommands)
+cmd/owlid/            single binary entry point (subcommands)
 internal/
   adapter/             claudecode, codex, gemini, cursor, shim
   event/               canonical ToolCall / Decision / AuditRecord
@@ -387,13 +387,12 @@ docs/                  this file, ROADMAP.md, protocol docs, paper drafts
 
 - Not a chat client and not a way to type into running sessions.
 - Not developer monitoring: no prompts, keystrokes or productivity metrics.
-- Not a general AI code reviewer. (Orchid's PR integration reports how a change was produced, see ROADMAP.)
-- Not a sandbox. Orchid complements OS and agent sandboxes; it does not replace them.
+- Not a general AI code reviewer. (Owlid's PR integration reports how a change was produced, see ROADMAP.)
+- Not a sandbox. Owlid complements OS and agent sandboxes; it does not replace them.
 
 ## 17. Open questions
 
-1. **Name.** "Orchid Security" is a funded company in AI-agent identity governance. A rename before the v1 public launch is recommended.
-2. **License.** Proposed: Apache-2.0 for the daemon, adapters and policy engine; hub license to be decided (Apache-2.0 vs AGPL-3.0 for open-core protection).
-3. **Hook timeout ceilings** per agent, which bound `hold_timeout`.
-4. **Subagent lineage**: which agents expose parent/child session ids in hook payloads.
-5. **Self-hosted passkeys** require HTTPS on a stable domain; document the minimal setup.
+1. **License.** The repository is Apache-2.0. Revisit before the hub ships whether team-mode hub code should use a different license (for example AGPL-3.0) for open-core protection.
+2. **Hook timeout ceilings** per agent, which bound `hold_timeout`.
+3. **Subagent lineage**: which agents expose parent/child session ids in hook payloads.
+4. **Self-hosted passkeys** require HTTPS on a stable domain; document the minimal setup.

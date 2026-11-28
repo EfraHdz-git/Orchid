@@ -1,6 +1,0 @@
-fastapi==0.115.6
-uvicorn[standard]==0.34.0
-pydantic==2.10.3
-# Backport lets pydantic resolve `str | None` syntax on Python 3.9 (EC2 default)
-eval_type_backport==0.2.0
-boto3==1.35.90

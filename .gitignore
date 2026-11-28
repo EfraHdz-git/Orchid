@@ -1,47 +1,17 @@
-# Environment and secrets
-.env
-.env.*
-!.env.example
-*.pem
-*.key
-
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-.eggs/
-venv/
-.venv/
-env/
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-
-# Node / TypeScript / Electron
-node_modules/
-dist/
-build/
-out/
-*.js.map
-*.tsbuildinfo
-*.vsix
-
-# Logs and runtime data
-logs/
-*.log
-*.jsonl
-*.db
-*.sqlite
-*.sqlite3
-
-# Archives
-*.tar.gz
-*.zip
+# Build output
+/owlid
+/owlid.exe
+/dist/
+*.test
+*.out
+coverage.*
 
 # Editors and OS
+.vscode/
 .idea/
 .DS_Store
-Thumbs.db
-.claude/
-.playwright-mcp/
+
+# Local data and secrets
+.env
+*.db
+*.db-journal

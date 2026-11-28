@@ -1,0 +1,102 @@
+// Package cli dispatches owlid subcommands.
+package cli
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	"github.com/EfraHdz-git/owlid/internal/version"
+)
+
+// Process exit codes shared by all subcommands.
+const (
+	ExitOK    = 0
+	ExitError = 1
+	ExitUsage = 2
+)
+
+type command struct {
+	name    string
+	summary string
+	// phase is the roadmap phase that delivers the command; 0 means implemented.
+	phase int
+	run   func(args []string, stdout, stderr io.Writer) int
+}
+
+func commands() []command {
+	return []command{
+		{name: "version", summary: "Print build information (--json for machine output)", run: runVersion},
+		{name: "hook", summary: "Hook adapter invoked by an agent: owlid hook <agent>", phase: 1},
+		{name: "daemon", summary: "Run the per-user supervision daemon", phase: 1},
+		{name: "init", summary: "Install Owlid hooks for an agent", phase: 1},
+		{name: "uninstall", summary: "Remove Owlid hooks for an agent", phase: 1},
+		{name: "doctor", summary: "Check health (exit 0 healthy, 1 degraded, 2 unhealthy)", phase: 1},
+		{name: "policy", summary: "Inspect and test policies: owlid policy test \"<cmd>\"", phase: 1},
+		{name: "replay", summary: "Re-run recorded tool calls through the current policy", phase: 1},
+		{name: "run", summary: "Launch a command under launch-time policy", phase: 2},
+		{name: "shim", summary: "Manage PATH shims for tools without hooks", phase: 2},
+		{name: "login", summary: "Enroll this device with an Owlid hub", phase: 3},
+		{name: "hub", summary: "Run the Owlid hub server", phase: 3},
+	}
+}
+
+// Run executes the subcommand named by args[0] and returns the exit code.
+func Run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 || isHelp(args[0]) {
+		usage(stdout)
+		return ExitOK
+	}
+	cmds := commands()
+	i := slices.IndexFunc(cmds, func(c command) bool { return c.name == args[0] })
+	if i < 0 {
+		fmt.Fprintf(stderr, "owlid: unknown command %q\n\n", args[0])
+		usage(stderr)
+		return ExitUsage
+	}
+	c := cmds[i]
+	if c.run == nil {
+		fmt.Fprintf(stderr, "owlid %s: not implemented yet (planned for roadmap phase %d, see docs/ROADMAP.md)\n", c.name, c.phase)
+		return ExitError
+	}
+	return c.run(args[1:], stdout, stderr)
+}
+
+func isHelp(arg string) bool {
+	return arg == "help" || arg == "-h" || arg == "--help"
+}
+
+func usage(w io.Writer) {
+	var b strings.Builder
+	b.WriteString("Owlid supervises AI coding agents: rules decide the obvious, humans approve what is risky.\n\n")
+	b.WriteString("Usage: owlid <command> [arguments]\n\nCommands:\n")
+	for _, c := range commands() {
+		status := ""
+		if c.run == nil {
+			status = fmt.Sprintf(" (phase %d)", c.phase)
+		}
+		fmt.Fprintf(&b, "  %-10s %s%s\n", c.name, c.summary, status)
+	}
+	b.WriteString("\nDocs: https://github.com/EfraHdz-git/owlid/tree/main/docs\n")
+	fmt.Fprint(w, b.String())
+}
+
+func runVersion(args []string, stdout, stderr io.Writer) int {
+	info := version.Get()
+	switch {
+	case len(args) == 0:
+		fmt.Fprintln(stdout, info.String())
+	case len(args) == 1 && args[0] == "--json":
+		enc := json.NewEncoder(stdout)
+		if err := enc.Encode(info); err != nil {
+			fmt.Fprintf(stderr, "owlid version: %v\n", err)
+			return ExitError
+		}
+	default:
+		fmt.Fprintln(stderr, "usage: owlid version [--json]")
+		return ExitUsage
+	}
+	return ExitOK
+}
