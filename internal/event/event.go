@@ -36,10 +36,8 @@ func (a Agent) Valid() bool {
 // Cursor ignores it outside shell and MCP calls. Unknown agents have none.
 func (tc *ToolCall) NativePrompt() bool {
 	switch tc.Agent {
-	case AgentClaudeCode, AgentAntigravity:
+	case AgentClaudeCode:
 		return true
-	case AgentCursor:
-		return tc.Kind == KindShell || tc.Kind == KindMCP
 	}
 	return false
 }

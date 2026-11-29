@@ -62,8 +62,8 @@ func TestRenderAlwaysDecides(t *testing.T) {
 		{shell, nil, "ask"},
 		{write, nil, "allow"},
 		{shell, &event.Decision{Outcome: event.OutcomeAllow}, "allow"},
-		{shell, ask, "ask"},
-		{write, ask, "deny"}, // ask is not honored outside shell and MCP
+		{shell, ask, "deny"}, // --force mode runs an "ask": never sent for escalations
+		{write, ask, "deny"},
 		{shell, &event.Decision{Outcome: event.OutcomeDeny, Reason: "why"}, "deny"},
 	}
 	for _, c := range cases {
