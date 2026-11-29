@@ -60,17 +60,20 @@ func (s *Server) mcpHandler() http.Handler {
 		ID   string `json:"id" jsonschema:"the request id from inbox"`
 		Code string `json:"code,omitempty" jsonschema:"the 6-digit code the user received on WhatsApp; omit it to send one"`
 	}
+	type inboxIn struct {
+		SinceMinutes int `json:"since_minutes,omitempty" jsonschema:"only requests that arrived in the last N minutes (for example 60 for an hourly check); omit for all open requests"`
+	}
 	type historyIn struct {
 		Limit int `json:"limit,omitempty" jsonschema:"how many recent decisions (default 10)"`
 	}
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
 	mcp.AddTool(srv, &mcp.Tool{Name: "inbox", Description: "List the approval requests waiting for this user's decision (shows an approval card where supported).",
 		Annotations: readOnly, Meta: cardMeta()},
-		func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-			res, out, err := s.mcpRun(ctx, req, func(u *User) (string, error) { return s.mcpInbox(ctx, u) })
+		func(ctx context.Context, req *mcp.CallToolRequest, in inboxIn) (*mcp.CallToolResult, any, error) {
+			res, out, err := s.mcpRun(ctx, req, func(u *User) (string, error) { return s.mcpInbox(ctx, u, in.SinceMinutes) })
 			if res != nil && !res.IsError {
 				if u, uerr := s.store.User(ctx, req.Extra.TokenInfo.UserID); uerr == nil {
-					open, _ := s.store.Inbox(ctx, u)
+					open, _ := s.openSince(ctx, u, in.SinceMinutes)
 					res.StructuredContent = s.cardItems(ctx, open)
 				}
 			}
@@ -175,10 +178,29 @@ func (s *Server) line(ctx context.Context, r *Request) string {
 		r.ID, r.Tier, owner, s.deviceName(ctx, r), ar.Hit.RuleID, time.Since(r.Created).Round(time.Minute), notify.Redact(target))
 }
 
-func (s *Server) mcpInbox(ctx context.Context, u *User) (string, error) {
+// openSince is the inbox, limited to requests newer than sinceMinutes (0: all).
+func (s *Server) openSince(ctx context.Context, u *User, sinceMinutes int) ([]*Request, error) {
 	open, err := s.store.Inbox(ctx, u)
+	if err != nil || sinceMinutes <= 0 {
+		return open, err
+	}
+	cutoff := time.Now().Add(-time.Duration(sinceMinutes) * time.Minute)
+	var out []*Request
+	for _, r := range open {
+		if r.Created.After(cutoff) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (s *Server) mcpInbox(ctx context.Context, u *User, sinceMinutes int) (string, error) {
+	open, err := s.openSince(ctx, u, sinceMinutes)
 	if err != nil {
 		return "", err
+	}
+	if len(open) == 0 && sinceMinutes > 0 {
+		return fmt.Sprintf("Nothing new for %s in the last %d minutes.", u.Display, sinceMinutes), nil
 	}
 	if len(open) == 0 {
 		return "Nothing is waiting for " + u.Display + ".", nil

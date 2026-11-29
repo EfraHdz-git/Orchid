@@ -1,0 +1,15 @@
+package hub
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+// Backdate moves a request's creation time into the past (tests only).
+func (s *Store) Backdate(t *testing.T, id string, by time.Duration) {
+	t.Helper()
+	if _, err := s.db.ExecContext(context.Background(), `UPDATE requests SET created=created-? WHERE id=?`, int64(by.Seconds()), id); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -135,6 +136,13 @@ func TestMCPAssistantCannotApproveAlone(t *testing.T) {
 
 	if text, _ := call(t, s, "inbox", nil); !strings.Contains(text, "hi-1") || !strings.Contains(text, "untrusted") {
 		t.Fatalf("inbox: %s", text)
+	}
+	if text, _ := call(t, s, "inbox", map[string]any{"since_minutes": 60}); !strings.Contains(text, "md-1") {
+		t.Fatalf("inbox since 60 min: %s", text)
+	}
+	e.Store.Backdate(t, "hi-1", 2*time.Hour)
+	if text, _ := call(t, s, "inbox", map[string]any{"since_minutes": 60}); strings.Contains(text, "hi-1") || !strings.Contains(text, "md-1") {
+		t.Fatalf("an older request must be left out of since_minutes: %s", text)
 	}
 	// High risk: only a passkey link, never an approval.
 	if text, _ := call(t, s, "approve", map[string]any{"id": "hi-1"}); !strings.Contains(text, "/r/hi-1") || len(dev.Decisions()) != 0 {
