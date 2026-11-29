@@ -195,6 +195,7 @@ type Request struct {
 	Tier      string          `json:"tier"`
 	Status    string          `json:"status"`
 	DecidedBy string          `json:"decided_by,omitempty"`
+	Via       string          `json:"via,omitempty"`
 	DecidedAt time.Time       `json:"decided_at"`
 	Signature string          `json:"signature,omitempty"`
 	Evidence  json.RawMessage `json:"-"` // the approver's WebAuthn assertion, for audit and phase 3c
@@ -218,13 +219,13 @@ func (s *Store) CreateRequest(ctx context.Context, r *Request) error {
 	return nil
 }
 
-const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,decided_at,evidence,signature,created`
+const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created`
 
 func scanRequest(scan func(...any) error) (*Request, error) {
 	var r Request
 	var data, approvers, evidence string
 	var decided, created int64
-	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &decided, &evidence, &r.Signature, &created); err != nil {
+	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -311,10 +312,10 @@ func MayDecide(u *User, r *Request) error {
 }
 
 // Decide records a human decision on an open request, exactly once.
-func (s *Store) Decide(ctx context.Context, id string, approved bool, by string, at time.Time, evidence []byte, signature string) error {
+func (s *Store) Decide(ctx context.Context, id string, approved bool, by, via string, at time.Time, evidence []byte, signature string) error {
 	status := map[bool]string{true: StatusApproved, false: StatusDenied}[approved]
-	res, err := s.db.ExecContext(ctx, `UPDATE requests SET status=?, decided_by=?, decided_at=?, evidence=?, signature=? WHERE id=? AND status='open'`,
-		status, by, at.Unix(), string(evidence), signature, id)
+	res, err := s.db.ExecContext(ctx, `UPDATE requests SET status=?, decided_by=?, via=?, decided_at=?, evidence=?, signature=? WHERE id=? AND status='open'`,
+		status, by, via, at.Unix(), string(evidence), signature, id)
 	if err != nil {
 		return err
 	}

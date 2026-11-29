@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"syscall"
 	"text/tabwriter"
@@ -23,7 +24,8 @@ const hubUsage = `usage (run on the hub server; --data defaults to $OWLID_HUB_DI
   owlid hub user invite <name>                      print a new passkey invite link
   owlid hub user list
   owlid hub device list
-  owlid hub device revoke <device-id>`
+  owlid hub device revoke <device-id>
+  owlid hub backup [--keep 7]                       snapshot hub.db into backups/ (keeps the newest N)`
 
 // inviteTTL is how long a passkey invite link works.
 const inviteTTL = 72 * time.Hour
@@ -36,6 +38,7 @@ func runHub(args []string, stdout, stderr io.Writer) int {
 	display := fs.String("display", "", "")
 	phone := fs.String("phone", "", "")
 	groups := fs.String("groups", "", "")
+	keep := fs.Int("keep", 7, "")
 	usage := func() int { fmt.Fprintln(stderr, hubUsage); return ExitUsage }
 	if len(args) == 0 {
 		return usage()
@@ -126,6 +129,8 @@ func runHub(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", d.ID, d.Name, owner, d.LastSeen.Format(time.DateTime))
 		}
 		_ = tw.Flush()
+	case words[0] == "backup":
+		return hubBackup(ctx, store, *data, *keep, stdout, stderr)
 	case cmd == "device revoke" && arg(2) != "":
 		if err := store.RevokeDevice(ctx, arg(2)); err != nil {
 			fmt.Fprintf(stderr, "owlid hub: %v\n", err)
@@ -174,5 +179,27 @@ func hubServe(dir string, stderr io.Writer) int {
 		log.Error("serve", "err", err)
 		return ExitError
 	}
+	return ExitOK
+}
+
+// hubBackup snapshots the database and prunes old snapshots.
+func hubBackup(ctx context.Context, store *hub.Store, dir string, keep int, stdout, stderr io.Writer) int {
+	bdir := filepath.Join(dir, "backups")
+	if err := os.MkdirAll(bdir, 0o700); err != nil {
+		fmt.Fprintf(stderr, "owlid hub backup: %v\n", err)
+		return ExitError
+	}
+	dst := filepath.Join(bdir, "hub-"+time.Now().UTC().Format("20060102-150405")+".db")
+	if err := store.Backup(ctx, dst); err != nil {
+		fmt.Fprintf(stderr, "owlid hub backup: %v\n", err)
+		return ExitError
+	}
+	_ = os.Chmod(dst, 0o600)
+	old, _ := filepath.Glob(filepath.Join(bdir, "hub-*.db"))
+	sort.Strings(old) // timestamped names sort oldest first
+	for i := 0; i < len(old)-max(keep, 1); i++ {
+		_ = os.Remove(old[i])
+	}
+	fmt.Fprintf(stdout, "backed up to %s\n", dst)
 	return ExitOK
 }

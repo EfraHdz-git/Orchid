@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/paths"
+	"github.com/EfraHdz-git/owlid/internal/qrcode"
 )
 
 // callDaemon sends one control request to the running daemon.
@@ -83,6 +85,13 @@ func printStatus(w io.Writer, s *ipc.Status) {
 }
 
 func runApprovals(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 2 && args[0] == "--qr" {
+		return walkupQR(args[1], stdout, stderr)
+	}
+	if len(args) != 0 {
+		fmt.Fprintln(stderr, "usage: owlid approvals [--qr <request-id>]")
+		return ExitUsage
+	}
 	resp, err := callDaemon(ipc.Request{Type: ipc.TypeApprovals})
 	if err != nil {
 		fmt.Fprintf(stderr, "owlid approvals: %v\n", err)
@@ -124,4 +133,43 @@ func runResolve(approve bool) func([]string, io.Writer, io.Writer) int {
 		fmt.Fprintf(stdout, "%sd %s\n", verb, args[0])
 		return ExitOK
 	}
+}
+
+// walkupQR prints a QR of a routed request's hub page: a supervisor at this
+// machine scans it and decides on their phone with their own passkey.
+func walkupQR(id string, stdout, stderr io.Writer) int {
+	st, err := callDaemon(ipc.Request{Type: ipc.TypeStatus})
+	if err != nil || st.Status == nil {
+		fmt.Fprintf(stderr, "owlid approvals: %v\n", err)
+		return ExitError
+	}
+	if st.Status.HubURL == "" {
+		fmt.Fprintln(stderr, "owlid approvals: this machine is not linked to a hub (owlid login)")
+		return ExitError
+	}
+	resp, err := callDaemon(ipc.Request{Type: ipc.TypeApprovals})
+	if err != nil {
+		fmt.Fprintf(stderr, "owlid approvals: %v\n", err)
+		return ExitError
+	}
+	for _, r := range resp.Approvals {
+		if r.ID != id {
+			continue
+		}
+		if len(r.Hit.Approvers) == 0 {
+			fmt.Fprintln(stderr, "owlid approvals: only requests routed to approvers use the walk-up override; approve it yourself with owlid approve")
+			return ExitError
+		}
+		url := st.Status.HubURL + "/r/" + id
+		code, err := qrcode.Terminal(url)
+		if err != nil {
+			fmt.Fprintf(stderr, "owlid approvals: %v\n", err)
+			return ExitError
+		}
+		fmt.Fprintf(stdout, "%s\nWalk-up approval for %s (%s)\nThe approver scans this and decides with their own passkey:\n%s\n",
+			code, strings.Join(r.Hit.Approvers, " or "), r.Hit.RuleID, url)
+		return ExitOK
+	}
+	fmt.Fprintf(stderr, "owlid approvals: no open request %s\n", id)
+	return ExitError
 }

@@ -103,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/approvals/{id}/{action}", s.resolve)
 	api.HandleFunc("POST /api/mode", s.mode)
 	api.HandleFunc("POST /api/attention/dismiss", s.dismiss)
+	api.HandleFunc("GET /api/approvals/{id}/walkup", s.walkup)
 	api.HandleFunc("GET /api/audit", s.auditRows)
 	api.HandleFunc("GET /api/audit/verify", s.verify)
 	api.HandleFunc("GET /api/sessions", s.sessions)

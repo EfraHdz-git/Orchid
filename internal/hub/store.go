@@ -85,7 +85,7 @@ CREATE TABLE IF NOT EXISTS device_codes (user_code TEXT PRIMARY KEY, code_hash T
   user_id TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS requests (id TEXT PRIMARY KEY, device_id TEXT NOT NULL, owner_id TEXT NOT NULL, data TEXT NOT NULL,
   approvers TEXT NOT NULL, tier TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'open', decided_by TEXT NOT NULL DEFAULT '',
-  decided_at INTEGER NOT NULL DEFAULT 0, evidence TEXT NOT NULL DEFAULT '', signature TEXT NOT NULL DEFAULT '',
+  via TEXT NOT NULL DEFAULT 'passkey', decided_at INTEGER NOT NULL DEFAULT 0, evidence TEXT NOT NULL DEFAULT '', signature TEXT NOT NULL DEFAULT '',
   delivered INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS requests_device ON requests(device_id, status, delivered);
 `
@@ -102,6 +102,9 @@ func OpenStore(dir string) (*Store, error) {
 		_ = db.Close()
 		return nil, fmt.Errorf("hub schema: %w", err)
 	}
+	// Migrations for databases created by earlier versions (errors mean the
+	// column already exists).
+	_, _ = db.Exec(`ALTER TABLE requests ADD COLUMN via TEXT NOT NULL DEFAULT 'passkey'`)
 	return &Store{db: db, now: time.Now}, nil
 }
 
@@ -277,6 +280,13 @@ func (s *Store) SessionUser(ctx context.Context, token string) (*User, error) {
 // EndSession deletes a browser session.
 func (s *Store) EndSession(ctx context.Context, token string) error {
 	_, err := s.db.ExecContext(ctx, `DELETE FROM sessions WHERE token_hash=?`, HashSecret(token))
+	return err
+}
+
+// Backup writes a consistent copy of the database to path (VACUUM INTO,
+// safe while the hub is running).
+func (s *Store) Backup(ctx context.Context, path string) error {
+	_, err := s.db.ExecContext(ctx, `VACUUM INTO ?`, path)
 	return err
 }
 

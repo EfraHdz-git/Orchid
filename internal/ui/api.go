@@ -11,6 +11,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/policy"
+	"github.com/EfraHdz-git/owlid/internal/qrcode"
 )
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -37,6 +38,35 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		v.Profile, v.Notifiers = cfg.Profile, cfg.Notifiers()
 	}
 	writeJSON(w, v)
+}
+
+// walkup returns the QR for an open request routed to approvers, so a
+// supervisor standing at this machine can scan it and decide on the hub
+// with their own passkey (the walk-up override).
+func (s *Server) walkup(w http.ResponseWriter, r *http.Request) {
+	st := s.backend.Status()
+	if st == nil || st.HubURL == "" {
+		fail(w, http.StatusConflict, "this machine is not linked to a hub (owlid login)")
+		return
+	}
+	for _, q := range s.backend.OpenApprovals() {
+		if q.ID != r.PathValue("id") {
+			continue
+		}
+		if len(q.Hit.Approvers) == 0 {
+			fail(w, http.StatusConflict, "only requests routed to approvers use the walk-up override")
+			return
+		}
+		url := st.HubURL + "/r/" + q.ID
+		rows, err := qrcode.Rows(url)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		writeJSON(w, map[string]any{"url": url, "rows": rows})
+		return
+	}
+	fail(w, http.StatusNotFound, "no open request with that id")
 }
 
 func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {

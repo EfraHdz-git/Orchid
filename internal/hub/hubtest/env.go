@@ -34,7 +34,10 @@ type Env struct {
 }
 
 // NewEnv starts a hub with a fresh data directory.
-func NewEnv(t *testing.T) *Env {
+func NewEnv(t *testing.T) *Env { return NewEnvWith(t, nil) }
+
+// NewEnvWith starts a hub whose config is adjusted by tweak.
+func NewEnvWith(t *testing.T, tweak func(*hub.Config)) *Env {
 	t.Helper()
 	dir := t.TempDir()
 	store, err := hub.OpenStore(dir)
@@ -51,7 +54,11 @@ func NewEnv(t *testing.T) *Env {
 	e.Srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { s.Handler().ServeHTTP(w, r) }))
 	t.Cleanup(e.Srv.Close)
 	e.Public = strings.Replace(e.Srv.URL, "127.0.0.1", "localhost", 1)
-	s, err = hub.New(&hub.Config{URL: e.Public}, store, signer, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	cfg := &hub.Config{URL: e.Public}
+	if tweak != nil {
+		tweak(cfg)
+	}
+	s, err = hub.New(cfg, store, signer, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,9 +75,12 @@ type Person struct {
 }
 
 // Person adds someone with role and registers their passkey via the API.
-func (e *Env) Person(name, role string) *Person {
+func (e *Env) Person(name, role string) *Person { return e.PersonWithPhone(name, role, "") }
+
+// PersonWithPhone is Person with a WhatsApp number.
+func (e *Env) PersonWithPhone(name, role, phone string) *Person {
 	e.T.Helper()
-	_, invite, err := e.Store.AddUser(context.Background(), name, "", role, "", nil, time.Hour)
+	_, invite, err := e.Store.AddUser(context.Background(), name, "", role, phone, nil, time.Hour)
 	if err != nil {
 		e.T.Fatal(err)
 	}
@@ -195,12 +205,17 @@ func (d *Device) Call(method, path string, body any, want int) []byte {
 	return out
 }
 
-// Escalate sends a force-push request routed to approvers.
+// Escalate sends a force-push request (high risk) routed to approvers.
 func (d *Device) Escalate(id string, approvers ...string) {
+	d.EscalateTier(id, event.TierHigh, approvers...)
+}
+
+// EscalateTier sends a request at a given risk tier.
+func (d *Device) EscalateTier(id string, tier event.Tier, approvers ...string) {
 	r := approval.Request{ID: id, Created: time.Now(),
 		ToolCall: event.ToolCall{ID: id, Agent: event.AgentClaudeCode, Tool: "Bash", Kind: event.KindShell, Cwd: "/repo",
 			Normalized: event.Normalized{Command: "git push --force origin main"}},
-		Hit: policy.Hit{RuleID: "git.force_push", Tier: event.TierHigh, Message: "Force-pushing rewrites shared history.", Approvers: approvers}}
+		Hit: policy.Hit{RuleID: "git.force_push", Tier: tier, Message: "Force-pushing rewrites shared history.", Approvers: approvers}}
 	d.Call(http.MethodPost, "/device/v1/requests", r, 200)
 }
 

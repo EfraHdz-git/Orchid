@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
-	"github.com/EfraHdz-git/owlid/internal/notify"
 )
 
 type deviceKey struct{}
@@ -134,7 +133,7 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 			out := make([]Decision, 0, len(pending))
 			for _, q := range pending {
 				out = append(out, Decision{RequestID: q.ID, DeviceID: q.DeviceID, Approved: q.Status == StatusApproved,
-					By: q.DecidedBy, At: q.DecidedAt.UTC(), Signature: q.Signature})
+					By: q.DecidedBy, Via: q.Via, At: q.DecidedAt.UTC(), Signature: q.Signature})
 			}
 			writeJSON(w, map[string]any{"decisions": out})
 			return
@@ -163,38 +162,4 @@ func (s *Server) deviceAck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, map[string]bool{"ok": true})
-}
-
-// notifyApprovers tells everyone who may decide the request, on WhatsApp,
-// with a link to the passkey approval page. The message carries only the
-// redacted one-line summary.
-func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
-	if s.cfg.WhatsApp == nil {
-		return
-	}
-	users, err := s.store.Users(ctx)
-	if err != nil {
-		return
-	}
-	var ar approval.Request
-	_ = json.Unmarshal(req.Data, &ar)
-	device := req.DeviceID
-	if ds, err := s.store.Devices(ctx, req.OwnerID); err == nil {
-		for _, d := range ds {
-			if d.ID == req.DeviceID {
-				device = d.Name
-			}
-		}
-	}
-	summary := notify.DescribeLine(ar, device) + ". Review and decide: " + s.cfg.URL + "/r/" + req.ID
-	for _, u := range users {
-		if u.Phone == "" || MayDecide(u, req) != nil {
-			continue
-		}
-		cfg := *s.cfg.WhatsApp
-		cfg.To = []string{u.Phone}
-		if err := notify.NewWhatsApp(cfg, device).Message(ctx, "Owlid approval needed ("+req.Tier+")", summary); err != nil {
-			s.log.Error("whatsapp notify failed", "user", u.Name, "err", err)
-		}
-	}
 }

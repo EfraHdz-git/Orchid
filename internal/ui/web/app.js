@@ -104,9 +104,11 @@ const views = {
       h("div", { class: "cmd" }, r.tool_call.normalized.command || (r.tool_call.normalized.paths || []).join(" ") || "(no target)"),
       h("div", { class: "meta" }, `${r.hit.message || "needs a decision"} · rule ${r.hit.rule_id || "default"} · tier ${r.hit.tier} · ${ago(r.created)} · ${r.id}`),
       r.hit.approvers ? h("div", { class: "meta" }, "requires approval from " + r.hit.approvers.join(" or ")) : null,
-      h("div", { class: "actions" },
-        h("button", { class: "primary", onclick: () => decide(r.id, "approve") }, "Approve"),
-        h("button", { class: "danger", onclick: () => decide(r.id, "deny") }, "Deny"))));
+      r.hit.approvers
+        ? h("div", { class: "actions" }, h("button", { class: "primary", onclick: (e) => walkup(r.id, e.currentTarget.closest(".req")) }, "Walk-up approval (QR)"))
+        : h("div", { class: "actions" },
+            h("button", { class: "primary", onclick: () => decide(r.id, "approve") }, "Approve"),
+            h("button", { class: "danger", onclick: () => decide(r.id, "deny") }, "Deny"))));
     main.replaceChildren(h("h1", {}, "Approvals"),
       h("p", { class: "sub" }, "Approving a parked request lets the agent retry that exact action once."),
       items.length ? h("div", {}, items) : h("div", { class: "empty" }, "Nothing is waiting for you."));
@@ -218,6 +220,36 @@ async function decide(id, action) {
   try { await api(`/api/approvals/${encodeURIComponent(id)}/${action}`, { method: "POST" }); }
   catch (e) { notify(e.message); }
   render();
+}
+
+// walkup shows a QR of the hub's approval page: the supervisor scans it
+// with their phone and decides with their own passkey.
+async function walkup(id, card) {
+  clearNotice();
+  try {
+    const q = await api(`/api/approvals/${encodeURIComponent(id)}/walkup`);
+    const ns = "http://www.w3.org/2000/svg";
+    const n = q.rows.length;
+    const svg = document.createElementNS(ns, "svg");
+    svg.setAttribute("viewBox", `0 0 ${n} ${n}`);
+    svg.setAttribute("class", "qr");
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "QR code for " + q.url);
+    const bg = document.createElementNS(ns, "rect");
+    bg.setAttribute("width", n); bg.setAttribute("height", n); bg.setAttribute("fill", "#fff");
+    svg.append(bg);
+    q.rows.forEach((row, y) => [...row].forEach((bit, x) => {
+      if (bit !== "1") return;
+      const m = document.createElementNS(ns, "rect");
+      m.setAttribute("x", x); m.setAttribute("y", y); m.setAttribute("width", 1); m.setAttribute("height", 1); m.setAttribute("fill", "#000");
+      svg.append(m);
+    }));
+    card.querySelector(".walkup")?.remove();
+    card.append(h("div", { class: "walkup" }, svg,
+      h("div", {}, h("strong", {}, "Walk-up approval"), h("p", { class: "meta" }, "The approver scans this with their phone and decides with their own passkey. You cannot approve your own request."),
+        h("div", { class: "mono faint" }, q.url))));
+    clearTimeout(timer); // keep the QR on screen; resume refreshing on the next navigation
+  } catch (e) { notify(e.message); }
 }
 
 function filterSession(s) {

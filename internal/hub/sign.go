@@ -2,6 +2,7 @@ package hub
 
 import (
 	"crypto/ed25519"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -20,15 +21,22 @@ type Decision struct {
 	RequestID string    `json:"request_id"`
 	DeviceID  string    `json:"device_id"`
 	Approved  bool      `json:"approved"`
-	By        string    `json:"by"` // hub login name of the approver
+	By        string    `json:"by"`  // hub login name of the approver
+	Via       string    `json:"via"` // how they decided: passkey or whatsapp
 	At        time.Time `json:"at"`
 	Signature string    `json:"signature"`
 }
 
 // Statement is the exact byte string a decision signature covers.
 func (d Decision) Statement() []byte {
-	return fmt.Appendf(nil, "owlid-decision/v1\n%s\n%s\n%t\n%s\n%d", d.RequestID, d.DeviceID, d.Approved, d.By, d.At.Unix())
+	return fmt.Appendf(nil, "owlid-decision/v2\n%s\n%s\n%t\n%s\n%s\n%d", d.RequestID, d.DeviceID, d.Approved, d.By, d.Via, d.At.Unix())
 }
+
+// How a decision was made.
+const (
+	ViaPasskey  = "passkey"
+	ViaWhatsApp = "whatsapp"
+)
 
 // Verify checks a decision against the pinned hub public key.
 func (d Decision) Verify(pub ed25519.PublicKey) error {
@@ -79,6 +87,37 @@ func LoadOrCreateSigner(path string) (*Signer, error) {
 // Public returns the base64 public key daemons pin.
 func (s *Signer) Public() string {
 	return base64.StdEncoding.EncodeToString(s.priv.Public().(ed25519.PublicKey))
+}
+
+// ButtonPayload is a WhatsApp button payload: "owlid:<action>:<request>:<mac>",
+// the MAC binding action, request and the approver's phone.
+func (s *Signer) ButtonPayload(action, requestID, phone string) string {
+	return "owlid:" + action + ":" + requestID + ":" + s.buttonMAC(action, requestID, phone)
+}
+
+// CheckButtonPayload verifies a payload tapped from phone.
+func (s *Signer) CheckButtonPayload(payload, phone string) (action, requestID string, ok bool) {
+	parts := strings.Split(payload, ":")
+	if len(parts) != 4 || parts[0] != "owlid" || (parts[1] != "approve" && parts[1] != "deny") {
+		return "", "", false
+	}
+	want := s.buttonMAC(parts[1], parts[2], phone)
+	return parts[1], parts[2], hmac.Equal([]byte(want), []byte(parts[3]))
+}
+
+func (s *Signer) buttonMAC(action, requestID, phone string) string {
+	m := hmac.New(sha256.New, s.priv.Seed())
+	fmt.Fprintf(m, "owlid-button/v1\n%s\n%s\n%s", action, requestID, normPhone(phone))
+	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))[:22]
+}
+
+// normPhone folds WhatsApp's Mexican mobile form (521...) into 52....
+func normPhone(p string) string {
+	p = strings.TrimPrefix(strings.TrimSpace(p), "+")
+	if len(p) == 13 && strings.HasPrefix(p, "521") {
+		p = "52" + p[3:]
+	}
+	return p
 }
 
 // Sign fills d.Signature.

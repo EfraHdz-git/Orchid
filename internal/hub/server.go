@@ -34,6 +34,8 @@ type Config struct {
 	Addr string `yaml:"addr,omitempty"` // listen address, default 127.0.0.1:5095
 	// WhatsApp notifies approvers (recipients come from each person's phone).
 	WhatsApp *config.WhatsApp `yaml:"whatsapp,omitempty"`
+	// Buttons enables Approve/Deny buttons in WhatsApp (see whatsapp.go).
+	Buttons *Buttons `yaml:"whatsapp_buttons,omitempty"`
 }
 
 // LoadConfig reads hub.yaml from dir.
@@ -124,6 +126,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /device/v1/requests/{id}/close", s.deviceAuth(s.deviceClose))
 	mux.Handle("GET /device/v1/events", s.deviceAuth(s.deviceEvents))
 	mux.Handle("POST /device/v1/ack", s.deviceAuth(s.deviceAck))
+
+	// WhatsApp button taps, forwarded by the number's webhook (HMAC-signed).
+	mux.HandleFunc("POST /whatsapp/v1/relay", s.whatsappRelay)
 	return securityHeaders(mux)
 }
 

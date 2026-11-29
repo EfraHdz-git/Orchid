@@ -192,9 +192,13 @@ const pages = {
           h("div", { class: "actions" }, h("button", { class: "danger", onclick: answer(false) }, "Refuse"), h("button", { class: "primary", onclick: answer(true) }, "Connect"))));
       } catch (e) { notify(e.message); }
     };
-    fill(main, h("h1", {}, "Connect a device"), h("p", { class: "sub" }, "Enter the code `owlid login` printed in your terminal.".replace(/`/g, "")),
+    if (code) { // the link carried the code: confirm directly
+      fill(main, h("h1", {}, "Connect a device"), h("p", { class: "sub" }, "Check that this is the machine where you just ran owlid login."), out);
+      lookup();
+      return;
+    }
+    fill(main, h("h1", {}, "Connect a device"), h("p", { class: "sub" }, "Enter the code owlid login printed in your terminal."),
       input, h("p", {}, h("button", { class: "wide", onclick: lookup }, "Continue")), out);
-    if (code) lookup();
   },
 
   async devices() {

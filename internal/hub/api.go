@@ -151,9 +151,9 @@ func (s *Server) decideFinish(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, err.Error())
 		return
 	}
-	d := Decision{RequestID: req.ID, DeviceID: req.DeviceID, Approved: action == "approve", By: u.Name, At: time.Now().UTC().Truncate(time.Second)}
+	d := Decision{RequestID: req.ID, DeviceID: req.DeviceID, Approved: action == "approve", By: u.Name, Via: ViaPasskey, At: time.Now().UTC().Truncate(time.Second)}
 	s.signer.Sign(&d)
-	if err := s.store.Decide(r.Context(), req.ID, d.Approved, u.Name, d.At, evidence, d.Signature); err != nil {
+	if err := s.store.Decide(r.Context(), req.ID, d.Approved, u.Name, ViaPasskey, d.At, evidence, d.Signature); err != nil {
 		fail(w, http.StatusConflict, err.Error())
 		return
 	}

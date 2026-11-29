@@ -150,7 +150,7 @@ func (d *Daemon) status() *ipc.Status {
 		s.IdleSeconds = int(eff.idle.Seconds())
 	}
 	if d.hub != nil {
-		s.Hub = d.hub.User() + " at " + d.hub.URL()
+		s.Hub, s.HubURL = d.hub.User()+" at "+d.hub.URL(), d.hub.URL()
 	}
 	open := d.approvals.Open()
 	s.Open = len(open)
@@ -182,7 +182,7 @@ func (d *Daemon) Resolve(id string, approved bool, by string, surface event.Surf
 	err := d.approvals.Resolve(id, approval.Resolution{Approved: approved, By: by, Surface: surface})
 	if err == nil {
 		d.log.Info("approval resolved", "id", id, "approved", approved, "by", by)
-		if d.hub != nil && surface != event.SurfacePasskey {
+		if d.hub != nil && surface != event.SurfacePasskey && surface != event.SurfaceWhatsApp {
 			go func() { _ = d.hub.Close(context.Background(), id) }() // answered here: withdraw it from the hub
 		}
 	}

@@ -55,5 +55,9 @@ func (d *Daemon) ResolveFromHub(dec hub.Decision) error {
 			return errors.New("the device owner cannot approve their own routed request")
 		}
 	}
-	return d.Resolve(dec.RequestID, dec.Approved, "hub:"+dec.By, event.SurfacePasskey)
+	surface := event.SurfacePasskey
+	if dec.Via == hub.ViaWhatsApp {
+		surface = event.SurfaceWhatsApp
+	}
+	return d.Resolve(dec.RequestID, dec.Approved, "hub:"+dec.By, surface)
 }
