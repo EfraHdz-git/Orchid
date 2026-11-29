@@ -2,7 +2,7 @@
 
 **An open-source supervision layer for AI coding agents.** Rules settle the obvious, a lead agent triages the ambiguous, and humans are asked only about what is actually risky, wherever they are: the terminal, a phone, Slack, or their AI assistant (Claude, ChatGPT, Gemini).
 
-> **Status: v1 rewrite in Go, phase 3 in progress.** Local supervision works today for Claude Code, Codex, Cursor and Antigravity CLI on Windows, macOS and Linux, live-validated on Windows. The hub (`owlid hub`) routes risky actions to the right approvers, who decide with a passkey from their phone; a demo runs at https://owlid.codetrend.com. MCP and chat-native approvals come next. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: v1 rewrite in Go, phases 1 to 3 of 6 complete.** Local supervision works for Claude Code, Codex, Cursor and Antigravity CLI (live-validated on Windows). The hub routes risky actions to the right approvers, who decide with a passkey, a WhatsApp button, a walk-up QR or from inside Claude; devices verify high-risk approvals themselves, so even a compromised hub cannot approve them. Demo: https://owlid.codetrend.com. Next: the tools and context layer. See [docs/ROADMAP.md](docs/ROADMAP.md).
 >
 > Owlid was previously developed as *Orchid*, a Python prototype for Claude Code only. That code is preserved under the [`v0-python`](https://github.com/EfraHdz-git/owlid/tree/v0-python) tag.
 
@@ -38,6 +38,14 @@ Every decision lands in a tamper-evident audit log (hash chain plus Ed25519 sign
 - **Attention router:** flags requests waiting too long, two sessions editing the same file, and agents stuck retrying a blocked action.
 - **Local web UI** (`owlid ui`): overview, approvals, activity with a details drawer, sessions, and a policy tester. Loopback only, session token, strict CSP.
 
+**Team features (the hub, `owlid hub`):**
+
+- **Approvers, not just yourself.** Profiles route risky actions to `@senior` or `@staff`; the hub reaches them on WhatsApp (Approve/Deny buttons for low and medium risk) and they decide with a **passkey** on their phone. The requester can never approve their own request.
+- **Walk-up override.** A supervisor at your desk scans a QR from your screen and approves with their own passkey.
+- **Approvals inside your AI assistant.** The hub is an MCP server (OAuth 2.1): Claude shows an approval card in the chat; approving needs a code from your WhatsApp or your passkey, never the model alone.
+- **Tamper-proof by design.** Devices verify high-risk approvals against a team roster an admin signed with their passkey, and escrow their audit chain with the hub (hashes only, never content).
+- **Team console** at `/console`: requests, devices with audit status, people and roles, policy per profile.
+
 ## Quick start
 
 Requires Go 1.26 or newer.
@@ -70,7 +78,7 @@ Codex and Antigravity ask you to trust a new hook once (`/hooks` inside each age
 | `owlid notify setup` | Phone notifications (ntfy, WhatsApp) |
 | `owlid audit verify\|tail` / `owlid replay` | Audit integrity and policy evaluation |
 | `owlid login <hub>` / `owlid logout` | Link this machine to a hub (routed approvals, passkeys) |
-| `owlid hub serve` / `owlid hub user add` | Run and administer a hub |
+| `owlid hub serve` / `owlid hub user add` / `owlid hub backup` | Run and administer a hub (people, devices, backups) |
 
 ## Documentation
 
