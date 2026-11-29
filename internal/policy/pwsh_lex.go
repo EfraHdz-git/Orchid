@@ -117,20 +117,20 @@ func psLexGroup(s string) (psToken, int, error) {
 	}
 	depth, i := 1, start
 	for i < len(s) {
-		switch c := s[i]; {
-		case c == '\'' || c == '"':
+		switch c := s[i]; c {
+		case '\'', '"':
 			_, n, err := psLexString(s[i:])
 			if err != nil {
 				return psToken{}, 0, err
 			}
 			i += n
 			continue
-		case c == '`':
+		case '`':
 			i += 2
 			continue
-		case c == '(' || c == '{':
+		case '(', '{':
 			depth++
-		case c == ')' || c == '}':
+		case ')', '}':
 			depth--
 			if depth == 0 {
 				if c != closeCh {
