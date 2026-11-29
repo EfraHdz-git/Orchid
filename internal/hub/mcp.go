@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -96,7 +98,11 @@ func (s *Server) mcpHandler() http.Handler {
 		})
 
 	s.addCard(srv)
-	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true})
+	// The SDK's DNS-rebinding guard refuses a non-loopback Host when the
+	// listener is on loopback, which is always the case behind nginx; the
+	// hub checks the Host itself instead (allowedHost).
+	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
+		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
 	verify := func(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		uid, _, exp, err := s.store.TokenUser(ctx, token, "access")
 		if err != nil {
@@ -104,9 +110,31 @@ func (s *Server) mcpHandler() http.Handler {
 		}
 		return &auth.TokenInfo{UserID: uid, Scopes: []string{oauthScope}, Expiration: exp}, nil
 	}
-	return auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{
+	protected := auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: s.cfg.URL + "/.well-known/oauth-protected-resource", Scopes: []string{oauthScope},
 	})(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.allowedHost(r.Host) {
+			http.Error(w, "forbidden host", http.StatusForbidden)
+			return
+		}
+		protected.ServeHTTP(w, r)
+	})
+}
+
+// allowedHost accepts the hub's public host (what the reverse proxy
+// forwards) and loopback names (direct local access), and nothing else, so
+// a DNS-rebinding domain pointing at the hub is refused.
+func (s *Server) allowedHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	pub, _ := url.Parse(s.cfg.URL)
+	switch strings.ToLower(strings.Trim(host, "[]")) {
+	case strings.ToLower(pub.Hostname()), "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
 }
 
 // mcpRun resolves the caller and turns the answer into a text result.

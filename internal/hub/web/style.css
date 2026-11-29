@@ -55,3 +55,4 @@ input { font: inherit; font-family: var(--mono); font-size: 22px; letter-spacing
 .grow { flex: 1; min-width: 0; }
 .card.row { gap: 12px; }
 .notice.good { color: var(--allow); border-color: var(--allow); }
+nav[hidden] { display: none; }
