@@ -52,6 +52,11 @@ func envRisk(name, value string, known bool) string {
 	if name == "GOFLAGS" && (!known || strings.Contains(value, "exec")) {
 		risky = true
 	}
+	if name == "PATH" {
+		if dir := writablePathEntry(value); dir != "" {
+			return "puts " + dir + " on PATH ahead of the system directories, so a program written there could run in place of a trusted command"
+		}
+	}
 	switch {
 	case risky:
 		return "sets " + name + ", which can make other programs run arbitrary commands"
@@ -68,6 +73,11 @@ func (a *analyzer) assigns(list []*syntax.Assign, text string) {
 			continue
 		}
 		v, known := a.sc.assignValue(as.Value)
+		if !known && as.Value != nil {
+			if f := a.sc.fields(as.Value.Parts, false); len(f) == 1 {
+				v = f[0].Pattern // run-time parts written as "*"
+			}
+		}
 		if reason := envRisk(as.Name.Value, v, known); reason != "" {
 			a.out = append(a.out, opaque(text, reason))
 		}
@@ -121,7 +131,7 @@ func (a *analyzer) interpreter(cmd Command, prog string, args []Arg, spec interp
 		v := x.Value
 		switch {
 		case v == "-":
-			return []Command{opaque(cmd.Text, prog+" reads its program from standard input")}
+			return []Command{a.stdinProgram(cmd, prog)}
 		case v == "--":
 			if i+1 < len(args) {
 				return []Command{cmd}
@@ -134,6 +144,9 @@ func (a *analyzer) interpreter(cmd Command, prog string, args []Arg, spec interp
 			}
 		case isShortFlagCluster(v):
 			if strings.ContainsAny(v[1:], spec.program) {
+				if i+1 < len(args) && args[i+1].Literal {
+					a.codePaths(&cmd, args[i+1].Value) // paths the inline code names
+				}
 				return []Command{cmd} // inline program: build.inline_code decides
 			}
 			if spec.value[v] {
@@ -143,7 +156,7 @@ func (a *analyzer) interpreter(cmd Command, prog string, args []Arg, spec interp
 			return []Command{cmd} // a script file
 		}
 	}
-	return []Command{opaque(cmd.Text, prog+" reads its program from standard input")}
+	return []Command{a.stdinProgram(cmd, prog)}
 }
 
 var packageExecValueFlags = flagSet("-p", "--package", "-w", "--workspace", "--filter", "-F", "-C", "--dir")

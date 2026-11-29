@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -222,4 +223,74 @@ func isLetters(s string) bool {
 		}
 	}
 	return s != ""
+}
+
+// stdinProgram is an interpreter reading its program from standard input.
+// The program cannot be analyzed, but when it is a heredoc or here-string
+// its text is known, and the paths it names are kept so that path rules
+// (secrets, Owlid's own settings) still apply to the opaque command.
+func (a *analyzer) stdinProgram(cmd Command, prog string) Command {
+	c := opaque(cmd.Text, prog+" reads its program from standard input")
+	if a.cur != nil {
+		for _, r := range a.cur.Redirs {
+			if r.Op == syntax.Hdoc || r.Op == syntax.DashHdoc {
+				a.codePaths(&c, wordText(r.Hdoc))
+			} else if r.Op == syntax.WordHdoc && r.Word != nil {
+				// A here-string is one word: use its value, not its quoted source.
+				if args, err := a.sc.words([]*syntax.Word{r.Word}); err == nil {
+					for _, x := range args {
+						a.codePaths(&c, x.Value)
+					}
+				}
+			}
+		}
+	}
+	return c
+}
+
+// codePaths adds the path-like string literals of a program's source to
+// the command, so `open(os.path.expanduser("~/.codex/hooks.json"), "w")`
+// is checked like any argument naming that file.
+func (a *analyzer) codePaths(c *Command, code string) {
+	for _, m := range codeLiteral.FindAllStringSubmatch(code, 64) {
+		lit := m[1] + m[2]
+		if strings.ContainsAny(lit, `/\`) || strings.HasPrefix(lit, ".") || strings.HasPrefix(lit, "~") {
+			a.addPath(c, Arg{Value: lit, Literal: true, Pattern: lit, NotFlag: true})
+		}
+	}
+}
+
+var codeLiteral = regexp.MustCompile(`'([^'\n]{1,300})'|"([^"\n]{1,300})"`)
+
+// wordText is the raw source text of a word (a heredoc body).
+func wordText(w *syntax.Word) string {
+	if w == nil {
+		return ""
+	}
+	return printNode(w)
+}
+
+// writablePathEntry returns the first PATH entry, before the inherited
+// value, that points somewhere an agent can write: a relative directory
+// (".", "bin", "./node_modules/.bin") or a temp directory.
+func writablePathEntry(value string) string {
+	for _, entry := range strings.FieldsFunc(value, func(r rune) bool { return r == ':' || r == ';' }) {
+		e := strings.Trim(entry, `"'`)
+		lower := strings.ToLower(strings.ReplaceAll(e, `\`, "/"))
+		switch {
+		case e == "":
+			continue
+		case strings.Contains(e, "*"):
+			return "" // the inherited $PATH: entries after it cannot shadow system commands
+		case len(e) == 1 && isLetters(lower):
+			continue // a drive letter split off "C:/..." by the ':' separator
+		case strings.HasPrefix(lower, "/tmp") || strings.HasPrefix(lower, "/var/tmp") || strings.Contains(lower, "/appdata/local/temp"):
+			return e
+		case strings.HasPrefix(lower, "/") || strings.HasPrefix(lower, "~"):
+			continue // an absolute directory outside temp
+		default:
+			return e // relative: resolved against wherever the agent runs
+		}
+	}
+	return ""
 }

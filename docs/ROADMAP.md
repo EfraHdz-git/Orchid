@@ -31,8 +31,8 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 Known policy gaps (from adversarial review), scheduled for phase 2:
 - [x] Shell writes outside the working directory: write targets are tracked per command; `shell.write_outside_cwd` escalates them (temp directories and `/dev/null` exempt).
 - [x] Recursive reads (`grep -r`, `rg --hidden`, `cp -r`, `tar c`, `zip -r`) escalate when the tree contains secrets (`secrets.recursive_read`, checked on disk); Grep tool `glob` filters are checked as path patterns.
-- `PATH` changes are allowed, so an agent-written binary could shadow an allowed program.
-- Interpreters writing protected files (`python - <<EOF ... open('~/.codex/hooks.json','w')`): Owlid sees the interpreter, not the script. Inline code escalates by default, but profiles that allow it (admin) let this through. Seen live while testing.
+- [x] `PATH` hijack: prepending a relative or temp directory ahead of the inherited `PATH` is a risky assignment (escalates unless the profile relaxes unanalyzable commands); `$HOME/...`, absolute and appended entries stay allowed.
+- [x] Interpreter code naming protected files: string literals in `-c`/`-e` code, heredoc and here-string programs are checked as paths, and opaque commands are still subject to path rules, so critical rules hold even under the admin profile (the exact command seen live is a regression test).
 - Running repo-controlled scripts (`npm run`, `make`, `python x.py`) is allowed by design and is the largest indirect-execution surface.
 - Periodic fuzzing in CI.
 

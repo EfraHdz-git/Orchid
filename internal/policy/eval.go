@@ -59,7 +59,9 @@ func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 
 	commands := AnalyzeShell(tc.Normalized.Command)
 	if len(commands) == 0 {
-		return Verdict{Hit: ev.fallback()}
+		// Nothing runs: only assignments or comments. Risky assignments
+		// (LD_PRELOAD, a writable PATH entry) produce their own commands.
+		return Verdict{Hit: Hit{Decision: Allow, Tier: event.TierLow, Message: "Nothing runs."}}
 	}
 	var v Verdict
 	decided := false
@@ -69,6 +71,13 @@ func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 		if c.Opaque != "" {
 			o := ev.policy.Opaque
 			h = Hit{Decision: o.Decision, Tier: o.Tier, RuleID: OpaqueRuleID, Message: c.Opaque}
+			// Paths an opaque command names (from a heredoc program, say) are
+			// still checked: a relaxed opaque verdict never silences a path rule.
+			if len(c.Paths) > 0 || len(c.Globs) > 0 {
+				if r := ev.decide(func(r *Rule) (bool, bool) { return r.matchesCommand(tc, c, e) }, true); r.RuleID != "" && moreSevere(r, h) {
+					h = r
+				}
+			}
 		} else {
 			h = ev.decide(func(r *Rule) (bool, bool) { return r.matchesCommand(tc, c, e) }, c.RedirectOnly)
 		}
