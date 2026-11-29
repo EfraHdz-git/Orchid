@@ -29,8 +29,8 @@ Each phase ends with a demo that works end to end. Later phases are direction, n
 - [x] Merge the test-hardening branch: about 90 new tests and a fuzz target, 105 new evasion corpus cases (52 former allows now escalate or deny), variable propagation, glob-aware path checks; 4 of 5 bugs it found fixed.
 
 Known policy gaps (from adversarial review), scheduled for phase 2:
-- Shell writes outside the working directory (`echo x >> /etc/foo`) are not escalated; `outside_cwd` covers file tools only.
-- Recursive reads (`grep -r foo .`) and Grep tool `glob` filters can reach protected files without a path check.
+- [x] Shell writes outside the working directory: write targets are tracked per command; `shell.write_outside_cwd` escalates them (temp directories and `/dev/null` exempt).
+- [x] Recursive reads (`grep -r`, `rg --hidden`, `cp -r`, `tar c`, `zip -r`) escalate when the tree contains secrets (`secrets.recursive_read`, checked on disk); Grep tool `glob` filters are checked as path patterns.
 - `PATH` changes are allowed, so an agent-written binary could shadow an allowed program.
 - Interpreters writing protected files (`python - <<EOF ... open('~/.codex/hooks.json','w')`): Owlid sees the interpreter, not the script. Inline code escalates by default, but profiles that allow it (admin) let this through. Seen live while testing.
 - Running repo-controlled scripts (`npm run`, `make`, `python x.py`) is allowed by design and is the largest indirect-execution surface.
@@ -41,7 +41,7 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 - [x] Protocol: `approvers` on rules, verdicts and decisions; `requester` on approval requests; the requester cannot approve a routed request (role checks on the approver arrive with hub identities).
 - [x] Codex CLI adapter (`owlid init codex`): no-native-prompt agents park escalations locally instead of receiving `ask`.
 - Adapters: Gemini CLI, Cursor; `owlid run` and shims.
-- Presence detection and per-state policy (replaces the manual away/desk switch).
+- [x] Presence detection: idle time from the OS (Windows GetLastInputInfo, macOS ioreg, Linux xprintidle); `auto` mode by default with a configurable `away_after`; `owlid away`/`desk` become manual overrides; a remote request is withdrawn and moved to the desk when the user returns; presence recorded on every audit entry.
 - Attention router (waiting sessions, repeated failures, cross-session file conflicts).
 - Local UI (embedded React): sessions, pending, audit, policy tester.
 - PowerShell analyzer.

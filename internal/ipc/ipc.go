@@ -41,10 +41,14 @@ type Request struct {
 
 // Status describes the running daemon.
 type Status struct {
-	Version  string      `json:"version"`
-	Mode     config.Mode `json:"mode"`
-	Notifier string      `json:"notifier"` // "" when none is configured
-	Open     int         `json:"open"`     // waiting or parked approvals
+	Version          string         `json:"version"`
+	Mode             config.Mode    `json:"mode"`    // effective: desk or away
+	Setting          config.Mode    `json:"setting"` // auto, or a manual desk/away override
+	Presence         event.Presence `json:"presence"`
+	IdleSeconds      int            `json:"idle_seconds"`
+	AwayAfterSeconds int            `json:"away_after_seconds"`
+	Notifier         string         `json:"notifier"` // "" when none is configured
+	Open             int            `json:"open"`     // waiting or parked approvals
 }
 
 // Response is the daemon's answer.

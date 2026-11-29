@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/config"
+	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 )
@@ -61,8 +62,18 @@ func printStatus(w io.Writer, s *ipc.Status) {
 	if notifier == "" {
 		notifier = "none (run `owlid notify setup`)"
 	}
-	fmt.Fprintf(w, "daemon:    running (owlid %s)\nmode:      %s\nnotifier:  %s\napprovals: %d open\n",
-		s.Version, s.Mode, notifier, s.Open)
+	why := "manual override; `owlid auto` follows your presence"
+	if s.Setting == config.ModeAuto || s.Setting == "" {
+		switch s.Presence {
+		case event.PresenceUnknown:
+			why = "auto: presence unknown on this system, so desk"
+		default:
+			why = fmt.Sprintf("auto: %s, idle %s; away after %s", s.Presence,
+				time.Duration(s.IdleSeconds)*time.Second, time.Duration(s.AwayAfterSeconds)*time.Second)
+		}
+	}
+	fmt.Fprintf(w, "daemon:    running (owlid %s)\nmode:      %s (%s)\nnotifier:  %s\napprovals: %d open\n",
+		s.Version, s.Mode, why, notifier, s.Open)
 }
 
 func runApprovals(args []string, stdout, stderr io.Writer) int {

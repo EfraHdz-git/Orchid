@@ -17,35 +17,61 @@ type env struct {
 	caseInsensitive bool   // Windows file systems
 }
 
-// matchesCall applies a rule to a non-shell tool call as a whole.
-func (r *Rule) matchesCall(tc *event.ToolCall, e *env) bool {
+// matchesCall applies a rule to a non-shell tool call as a whole. A path
+// with wildcards (a Grep glob such as ".env*") can only possibly match: it
+// never allows, and turns a deny into an escalation, as for shell words.
+func (r *Rule) matchesCall(tc *event.ToolCall, e *env) (ok, uncertain bool) {
 	m := &r.Match
-	if m.Command != nil || !kindOK(m.Kind, tc.Kind) || !toolOK(m.Tool, tc.Tool) {
-		return false
+	if m.Command != nil || m.Recursive || !kindOK(m.Kind, tc.Kind) || !toolOK(m.Tool, tc.Tool) {
+		return false, false
 	}
 	paths := tc.Normalized.Paths
-	if len(m.Path) > 0 && !slices.ContainsFunc(paths, func(p string) bool { return e.pathMatches(m, p) }) {
-		return false
+	if m.OutsideCwd {
+		return slices.ContainsFunc(paths, func(p string) bool {
+			return e.outsideCwd(p) && (len(m.Path) == 0 || e.pathMatches(m, p))
+		}), false
 	}
-	if m.OutsideCwd && !slices.ContainsFunc(paths, e.outsideCwd) {
-		return false
+	if len(m.Path) == 0 {
+		return true, false
 	}
-	return true
+	exact := slices.ContainsFunc(paths, func(p string) bool { return !hasWildcard(p) && e.pathMatches(m, p) })
+	if exact {
+		return true, false
+	}
+	maybe := r.Decision != Allow && slices.ContainsFunc(paths, func(p string) bool {
+		return hasWildcard(p) && e.globMayMatch(m, PathGlob{Pattern: p, MatchesDot: true})
+	})
+	return maybe, maybe
 }
+
+func hasWildcard(p string) bool { return strings.ContainsAny(p, "*?[") }
 
 // matchesCommand applies a rule to one simple command of a shell call.
 // uncertain is true when only a wildcard or run-time path may match a path
 // pattern: such a match never allows, and a deny becomes an escalation.
 func (r *Rule) matchesCommand(tc *event.ToolCall, c *Command, e *env) (ok, uncertain bool) {
 	m := &r.Match
-	if m.OutsideCwd || !kindOK(m.Kind, event.KindShell) || !toolOK(m.Tool, tc.Tool) {
+	if !kindOK(m.Kind, event.KindShell) || !toolOK(m.Tool, tc.Tool) {
 		return false, false
 	}
-	if c.RedirectOnly && (m.Command != nil || len(m.Path) == 0) {
-		return false, false // redirect targets only answer path rules
+	if c.RedirectOnly && (m.Command != nil || (len(m.Path) == 0 && !m.OutsideCwd)) {
+		return false, false // redirect targets only answer path and write rules
 	}
 	if m.Command != nil && !m.Command.matches(c, r.Decision) {
 		return false, false
+	}
+	restrictive := r.Decision != Allow
+	if m.OutsideCwd { // write targets only: reading outside the project is fine
+		hit := slices.ContainsFunc(c.Writes, func(p string) bool {
+			return e.outsideCwd(p) && (len(m.Path) == 0 || e.pathMatches(m, p))
+		})
+		if hit {
+			return true, false
+		}
+		return restrictive && c.WritesUnknown, restrictive && c.WritesUnknown
+	}
+	if m.Recursive {
+		return e.scopeHits(m, c, restrictive)
 	}
 	if len(m.Path) == 0 || slices.ContainsFunc(c.Paths, func(p string) bool { return e.pathMatches(m, p) }) {
 		return true, false

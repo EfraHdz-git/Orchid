@@ -54,7 +54,7 @@ func NewEvaluator(p *Policy) *Evaluator {
 func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 	e := &env{cwd: slashClean(tc.Cwd), home: ev.home, caseInsensitive: ev.caseInsensitive}
 	if tc.Kind != event.KindShell {
-		return Verdict{Hit: ev.decide(func(r *Rule) (bool, bool) { return r.matchesCall(tc, e), false }, false)}
+		return Verdict{Hit: ev.decide(func(r *Rule) (bool, bool) { return r.matchesCall(tc, e) }, false)}
 	}
 
 	commands := AnalyzeShell(tc.Normalized.Command)

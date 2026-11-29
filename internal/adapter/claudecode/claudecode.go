@@ -94,6 +94,15 @@ func normalize(kind event.Kind, tool string, in map[string]any, cwd string) even
 		if len(n.Paths) == 0 && (tool == "Glob" || tool == "Grep") && cwd != "" {
 			n.Paths = []string{cwd} // searches default to the working directory
 		}
+		if g := str(in, "glob"); g != "" && tool == "Grep" {
+			// A Grep glob names the files whose contents are read ("*.go",
+			// ".env*"); policy checks it as a path pattern under the search root.
+			base := cwd
+			if len(n.Paths) > 0 {
+				base = n.Paths[0]
+			}
+			n.Paths = append(n.Paths, strings.TrimSuffix(base, "/")+"/"+g)
+		}
 	case event.KindWeb:
 		if u := str(in, "url"); u != "" {
 			n.URLs = []string{u}

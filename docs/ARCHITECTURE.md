@@ -39,7 +39,7 @@ The same core scales from one developer to a team: in team mode, risky actions r
 | **Solo, away** | One developer, away | Escalations go to remote surfaces: push, Slack, AI assistant. Unanswered approvals park instead of failing open. |
 | **Team** | Developers plus approvers | Escalations route by risk ownership defined in repo policy (two-person rule supported). Hub provides inbox, audit, reports and exports. |
 
-Presence (present, away, unknown) is detected per machine from OS idle time and recent local interaction. Policy can treat each state differently. Escalations to other people ignore the developer's presence.
+Presence (present, away, unknown) is detected per machine from OS idle time (the daemon runs in the user's session, which makes this readable on Windows). In `auto` mode, the default, the developer counts as away after `away_after` (5 minutes) without input; `owlid away` and `owlid desk` are manual overrides. If the developer returns while a request waits on a remote surface, the request is withdrawn and answered at the desk instead. Unknown presence counts as desk. Presence is recorded on every audit entry. Escalations to other people ignore the developer's presence.
 
 ## 4. System overview
 
@@ -250,6 +250,9 @@ presence:
 - `command` matchers: `program` (globs on the base name, `.exe` stripped), `subcommand` (first non-flag argument), `flags_any` (`-rf` counts as `r` and `f`; `--force-with-lease=x` as `force-with-lease`), `args_any` (case-sensitive globs on single arguments, where `*` also crosses `/`). Arguments computed at run time (`$FLAGS`) count as a possible match for escalate and deny rules, never for allow rules, unless the word cannot start with `-` (`"$HOME/x"`).
 - Before matching, the shell analyzer resolves what it can statically: brace expansion, `$'...'` quoting, literal variables assigned earlier in the same script (`F=.env; cat $F`), `$HOME`/`$PWD`, and literal `cd` for later relative paths. Anything it cannot follow stays conservative. A wildcard or run-time value that may name a protected path turns a deny into an escalation, so a human looks instead of a silent pass or a false block.
 - `opaque: {decision, tier}` sets the verdict for unanalyzable commands (default escalate, high); profiles may relax it.
+- The analyzer also records each command's **effects**: write targets (output redirects, `tee`, `cp`/`mv`/`ln`/`install` destinations, `mkdir`, `touch`, `rm`, `chmod` targets, `sed -i` files, `dd of=`, `curl -o`, `wget -O`) and **recursive read roots** (`grep -r`, `rg --hidden`/`--no-ignore`, `cp -r`, `tar c`, `zip -r`, `rsync -r`). `outside_cwd: true` on a shell rule matches write targets only (reading outside the project is fine); a write target computed at run time counts as possibly outside.
+- `recursive: true` matches when a recursive read root contains a file matching `path`. This is the one check that looks at the file system: the daemon walks the tree (depth 4, at most 20,000 entries, skipping `.git`, `node_modules` and other generated trees), so `grep -r KEY .` escalates in a repository that has a `.env` and runs freely in one that does not.
+- File-tool paths with wildcards (the Grep tool's `glob`, such as `.env*`) are checked like shell wildcards: they can only possibly match, so they never allow and turn a deny into an escalation.
 - Every decision carries the winning `rule_id`, `tier` and message.
 - A policy file that fails validation does not take effect. The daemon keeps the last good policy in force and `doctor` reports degraded.
 

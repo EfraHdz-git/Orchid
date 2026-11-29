@@ -17,6 +17,15 @@ type Command struct {
 	// Globs are paths known only in part before the command runs: shell
 	// wildcards, or values computed at run time (written as "*").
 	Globs []PathGlob
+	// Writes are the paths the command creates, changes or deletes (output
+	// redirects, tee, cp/mv destinations, mkdir, rm, dd of=, ...).
+	// WritesUnknown marks a write target computed at run time.
+	Writes        []string
+	WritesUnknown bool
+	// ReadRoots are directory trees the command reads recursively (grep -r,
+	// cp -r, tar c, ...). ReadsUnknown marks a root computed at run time.
+	ReadRoots    []string
+	ReadsUnknown bool
 	// RedirectOnly marks a pseudo-command that carries only a statement's
 	// redirection targets (for example the "/dev/sda" in "ls > /dev/sda").
 	RedirectOnly bool
@@ -144,30 +153,6 @@ func (a *analyzer) call(call *syntax.CallExpr) {
 		case "unset":
 			a.sc.unset(args[1:])
 		}
-	}
-}
-
-func (a *analyzer) redirects(st *syntax.Stmt) {
-	c := Command{Text: printNode(st), RedirectOnly: true}
-	for _, r := range st.Redirs {
-		switch r.Op {
-		case syntax.RdrOut, syntax.AppOut, syntax.RdrIn, syntax.RdrInOut, syntax.RdrClob,
-			syntax.AppClob, syntax.RdrAll, syntax.RdrAllClob, syntax.AppAll, syntax.AppAllClob:
-			if r.Word == nil {
-				continue
-			}
-			args, err := a.sc.words([]*syntax.Word{r.Word})
-			if err != nil {
-				a.out = append(a.out, opaque(c.Text, err.Error()))
-				continue
-			}
-			for _, arg := range args {
-				a.addPath(&c, arg)
-			}
-		}
-	}
-	if len(c.Paths) > 0 || len(c.Globs) > 0 {
-		a.out = append(a.out, c)
 	}
 }
 
@@ -313,6 +298,7 @@ func (a *analyzer) newCommand(text, prog string, args []Arg) Command {
 	for _, x := range args {
 		a.addPath(&c, x)
 	}
+	a.effects(&c, prog, args)
 	return c
 }
 

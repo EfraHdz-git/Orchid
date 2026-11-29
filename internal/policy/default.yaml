@@ -45,6 +45,16 @@ rules:
       path: *secret_paths
       path_not: *secret_exceptions
 
+  - id: secrets.recursive_read
+    tier: critical
+    decision: escalate
+    message: This command reads a whole directory tree that contains secrets files (for example .env); a human must approve.
+    match:
+      kind: [shell]
+      recursive: true
+      path: *secret_paths
+      path_not: *secret_exceptions
+
   - id: devices.raw_write
     tier: critical
     decision: deny
@@ -77,7 +87,7 @@ rules:
     decision: escalate
     message: The agent wants to control Owlid itself (install, approve, change mode or notifications).
     match:
-      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "notify", "service", "profile"] }
+      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "auto", "notify", "service", "profile"] }
 
   # ── Persistence: files that make later commands run code (high) ─────────
   - id: persistence.startup_files
@@ -379,6 +389,17 @@ rules:
     tier: low
     decision: allow
     match: { kind: [file_write] }
+
+  - id: shell.write_outside_cwd
+    tier: medium
+    decision: escalate
+    message: The command writes outside the project directory.
+    match:
+      kind: [shell]
+      outside_cwd: true
+      path: ["**"]
+      path_not: ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/fd/**", "NUL", "nul",
+                 "/tmp/**", "/var/tmp/**", "/private/tmp/**", "/var/folders/**", "~/AppData/Local/Temp/**"]
 
   - id: files.write_outside_cwd
     tier: medium

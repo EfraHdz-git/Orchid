@@ -35,6 +35,7 @@ disable:
   - process.kill
   - database.client
   - files.write_outside_cwd
+  - shell.write_outside_cwd
   - agent.question
 
 rules: []

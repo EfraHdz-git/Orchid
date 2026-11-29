@@ -100,8 +100,11 @@ type Matcher struct {
 	PathNot []string     `yaml:"path_not,omitempty"`
 	// OutsideCwd matches file reads/writes whose path is outside the working
 	// directory. It never matches shell commands.
-	OutsideCwd bool          `yaml:"outside_cwd,omitempty"`
-	Command    *CommandMatch `yaml:"command,omitempty"`
+	OutsideCwd bool `yaml:"outside_cwd,omitempty"`
+	// Recursive matches shell commands that read whole directory trees
+	// (grep -r, cp -r, tar c, ...) when a file inside them matches path.
+	Recursive bool          `yaml:"recursive,omitempty"`
+	Command   *CommandMatch `yaml:"command,omitempty"`
 }
 
 // CommandMatch matches one simple shell command.
@@ -198,6 +201,9 @@ func (m Matcher) validate() error {
 	}
 	if len(m.PathNot) > 0 && len(m.Path) == 0 {
 		return errors.New("path_not requires path")
+	}
+	if m.Recursive && len(m.Path) == 0 {
+		return errors.New("recursive requires path")
 	}
 	for _, k := range m.Kind {
 		if !k.Valid() {

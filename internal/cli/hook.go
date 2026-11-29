@@ -23,6 +23,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/notify"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 	"github.com/EfraHdz-git/owlid/internal/policy"
+	"github.com/EfraHdz-git/owlid/internal/presence"
 )
 
 // stdin is replaceable in tests.
@@ -165,6 +166,7 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	d := daemon.New(store, log)
+	d.SetPresence(presence.System(), 0)
 	enableNotifier(ctx, d, dir, log)
 	log.Info("owlid daemon listening", "socket", sock, "state", dir)
 	if err := ipc.Serve(ctx, l, d.Handle); err != nil {
@@ -183,6 +185,7 @@ func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, log *slog
 		log.Error("config invalid; remote approvals disabled", "err", err)
 		return
 	}
+	d.SetPresence(presence.System(), cfg.Away())
 	channels := buildChannels(cfg, d.Machine())
 	if len(channels) == 0 {
 		log.Info("no notifier configured; escalations use the agent's prompt (see `owlid notify setup`)")

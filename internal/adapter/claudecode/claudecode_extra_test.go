@@ -73,7 +73,6 @@ func TestParseRejectsEmptyAndWrongTypes(t *testing.T) {
 }
 
 func TestGrepGlobTargetsArePolicyPaths(t *testing.T) {
-	t.Skip("BUG: normalize ignores Grep's glob/type filters, so Grep {pattern:KEY, glob:.env*} is evaluated as a read of cwd and secrets.files never sees .env")
 	tc := parse(t, `{"hook_event_name":"PreToolUse","tool_name":"Grep","cwd":"/r","tool_input":{"pattern":"KEY","glob":".env*","output_mode":"content"}}`)
 	if !slices.ContainsFunc(tc.Normalized.Paths, func(p string) bool { return strings.Contains(p, ".env") }) {
 		t.Fatalf("paths %v do not mention the .env glob", tc.Normalized.Paths)
