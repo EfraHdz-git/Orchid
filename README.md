@@ -2,7 +2,7 @@
 
 **An open-source supervision layer for AI coding agents.** Rules settle the obvious, a lead agent triages the ambiguous, and humans are asked only about what is actually risky, wherever they are: the terminal, a phone, Slack, or their AI assistant (Claude, ChatGPT, Gemini).
 
-> **Status: v1 rewrite in Go, phase 2 of 6 complete.** Local supervision works today for Claude Code, Codex, Cursor and Antigravity CLI on Windows, macOS and Linux, live-validated on Windows. The hub (team approvals, passkeys, MCP) is phase 3. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: v1 rewrite in Go, phase 3 in progress.** Local supervision works today for Claude Code, Codex, Cursor and Antigravity CLI on Windows, macOS and Linux, live-validated on Windows. The hub (`owlid hub`) routes risky actions to the right approvers, who decide with a passkey from their phone; a demo runs at https://owlid.codetrend.com. MCP and chat-native approvals come next. See [docs/ROADMAP.md](docs/ROADMAP.md).
 >
 > Owlid was previously developed as *Orchid*, a Python prototype for Claude Code only. That code is preserved under the [`v0-python`](https://github.com/EfraHdz-git/owlid/tree/v0-python) tag.
 
@@ -69,6 +69,8 @@ Codex and Antigravity ask you to trust a new hook once (`/hooks` inside each age
 | `owlid run [--wait] -- <cmd>` / `owlid shim add <tool>` | Supervise tools without hooks |
 | `owlid notify setup` | Phone notifications (ntfy, WhatsApp) |
 | `owlid audit verify\|tail` / `owlid replay` | Audit integrity and policy evaluation |
+| `owlid login <hub>` / `owlid logout` | Link this machine to a hub (routed approvals, passkeys) |
+| `owlid hub serve` / `owlid hub user add` | Run and administer a hub |
 
 ## Documentation
 

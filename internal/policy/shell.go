@@ -32,6 +32,10 @@ type Command struct {
 	// Opaque explains why the command cannot be analyzed statically. Opaque
 	// commands always escalate.
 	Opaque string
+	// Credentials are files the command only authenticates with (ssh -i
+	// key). Rules that match a program (secrets.shell_read: "cat", "scp")
+	// ignore them; plain path rules (secrets.shell_use) still see them.
+	Credentials []string
 }
 
 // PathGlob is a path pattern an argument may expand to at run time.
@@ -298,8 +302,14 @@ func (a *analyzer) expandShell(cmd Command, args []Arg) []Command {
 
 func (a *analyzer) newCommand(text, prog string, args []Arg) Command {
 	c := Command{Text: text, Program: prog, Args: args}
-	for _, x := range args {
-		a.addPath(&c, x)
+	skip, creds := credentialArgs(prog, args)
+	for _, p := range creds {
+		c.Credentials = append(c.Credentials, a.sc.rebase(p))
+	}
+	for i, x := range args {
+		if !skip[i] {
+			a.addPath(&c, x)
+		}
 	}
 	a.effects(&c, prog, args)
 	return c

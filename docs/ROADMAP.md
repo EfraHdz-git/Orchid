@@ -54,6 +54,8 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 **Exit:** the same policy governs Claude Code, Codex, Cursor and Antigravity sessions; a `junior` profile cannot loosen its rules locally; at the desk Owlid stays quiet except for meaningful signals.
 
 ## Phase 3: Hub, identity and supervisor approval
+Delivered in slices. **3a (done, live at https://owlid.codetrend.com):** `owlid hub` (one binary + SQLite), people with roles and groups, passkeys (WebAuthn, user verification required) from invite links, `owlid login` device-code enrollment with a pinned hub key, escalations routed to approver groups and decided with a fresh passkey assertion bound to the request, action and data shown, hub-signed decisions delivered by daemon long poll, separation of duties checked by hub and daemon, WhatsApp to approvers with a link, mobile approval pages. Next: 3b WhatsApp buttons and walk-up QR, 3c daemon-verified passkey signatures and audit upload, 3d MCP server and chat notifiers, 3e React dashboard.
+
 - `owlid hub`, device enrollment, outbound gateway, outbox delivery.
 - Identity: people, roles and groups (OIDC), passkeys for approvals. **Role-based routing pulled forward from phase 5**: escalations go to the profile's approvers on their phone or workstation.
 - **Walk-up override**: QR on the developer's screen, approver's passkey on their phone.
