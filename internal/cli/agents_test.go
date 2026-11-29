@@ -85,7 +85,8 @@ func TestAntigravityThroughDaemon(t *testing.T) {
 	}
 	// Regression (QA): the agent-chosen Cwd became the policy's cwd, so a
 	// relative write there was "inside" and allowed.
-	outside := t.TempDir()
+	// Not a temp directory: those are exempt from shell.write_outside_cwd.
+	outside := filepath.Join(filepath.VolumeName(cwd)+string(filepath.Separator), "srv", "owlid-qa-outside")
 	if got := call("run_command", map[string]any{"CommandLine": "echo hi > x.txt", "Cwd": outside}); got == "auto_approve" {
 		t.Fatalf("a write in an agent-chosen directory outside the workspace was allowed")
 	}
