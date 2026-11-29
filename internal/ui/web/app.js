@@ -207,8 +207,9 @@ function clearNotice() {
   document.getElementById("notice").hidden = true;
 }
 
-function notify(msg) {
+function notify(msg, ok = false) {
   const n = document.getElementById("notice");
+  n.classList.toggle("good", ok);
   n.textContent = String(msg).replace(/`/g, "");
   n.hidden = false;
   clearTimeout(noticeTimer);
@@ -248,7 +249,18 @@ async function walkup(id, card) {
     card.append(h("div", { class: "walkup" }, svg,
       h("div", {}, h("strong", {}, "Walk-up approval"), h("p", { class: "meta" }, "The approver scans this with their phone and decides with their own passkey. You cannot approve your own request."),
         h("div", { class: "mono faint" }, q.url))));
-    clearTimeout(timer); // keep the QR on screen; resume refreshing on the next navigation
+    // Keep the QR steady (no full re-render), but watch the request: once
+    // the approver decides on the hub, refresh and say so.
+    clearTimeout(timer);
+    const watch = async () => {
+      if (!card.isConnected) return;
+      try {
+        const open = await api("/api/approvals");
+        if (!open.some((r) => r.id === id)) { notify("Decided on the hub. The agent has been told.", true); render(); return; }
+      } catch { /* keep watching */ }
+      timer = setTimeout(watch, 2000);
+    };
+    timer = setTimeout(watch, 2000);
   } catch (e) { notify(e.message); }
 }
 

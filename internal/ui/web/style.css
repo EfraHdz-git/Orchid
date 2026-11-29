@@ -93,3 +93,4 @@ dt { color: var(--muted); } dd { margin: 0; word-break: break-word; }
 
 .walkup { display: flex; gap: 16px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); flex-wrap: wrap; }
 .qr { width: 180px; height: 180px; border-radius: 6px; image-rendering: pixelated; flex: none; }
+.notice.good { color: var(--allow); border-color: var(--allow); }
