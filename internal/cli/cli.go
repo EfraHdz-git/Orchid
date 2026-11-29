@@ -52,8 +52,9 @@ func commands() []command {
 		{name: "replay", summary: "Re-run recorded tool calls through the current policy", run: runReplay},
 		{name: "run", summary: "Launch a command under launch-time policy: owlid run [--wait] -- <cmd>", run: runRun},
 		{name: "shim", summary: "Manage PATH shims for tools without hooks: add, remove, list, dir", run: runShim},
-		{name: "login", summary: "Enroll this device with an Owlid hub", phase: 3},
-		{name: "hub", summary: "Run the Owlid hub server", phase: 3},
+		{name: "login", summary: "Link this machine to an Owlid hub: owlid login https://hub.example.com", run: runLogin},
+		{name: "logout", summary: "Unlink this machine from its hub", run: runLogout},
+		{name: "hub", summary: "Run and administer an Owlid hub server: owlid hub serve", run: runHub},
 	}
 }
 

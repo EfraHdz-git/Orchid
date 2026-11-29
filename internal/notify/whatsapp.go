@@ -50,6 +50,12 @@ func (w *WhatsApp) Notify(ctx context.Context, r approval.Request) error {
 	return w.sendAll(ctx, fmt.Sprintf("Owlid approval needed (%s)", r.Hit.Tier), summary)
 }
 
+// Message sends a title and a one-line summary through the template (the
+// hub uses it to reach approvers with a link to the passkey page).
+func (w *WhatsApp) Message(ctx context.Context, title, summary string) error {
+	return w.sendAll(ctx, title, summary)
+}
+
 // Test sends a plain notification through the template.
 func (w *WhatsApp) Test(ctx context.Context) error {
 	return w.sendAll(ctx, "Owlid", "Notifications from Owlid on "+w.machine+" will arrive here")

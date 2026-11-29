@@ -52,7 +52,22 @@ type Daemon struct {
 	uiURL string // the local web UI, with its session token (see api.go)
 
 	attention *attention.Router
+
+	// hub, when this device is enrolled, receives escalations routed to
+	// approver groups and learns about requests answered locally.
+	hub Hub
 }
+
+// Hub is the daemon's view of an Owlid hub (see internal/hubclient).
+type Hub interface {
+	approval.Notifier
+	Close(ctx context.Context, id string) error
+	User() string
+	URL() string
+}
+
+// SetHub enrolls the daemon with a hub.
+func (d *Daemon) SetHub(h Hub) { d.hub = h }
 
 // New returns a daemon that records to store, in desk mode, with no notifier.
 func New(store *audit.Store, log *slog.Logger) *Daemon {
@@ -134,6 +149,9 @@ func (d *Daemon) status() *ipc.Status {
 	if eff.known {
 		s.IdleSeconds = int(eff.idle.Seconds())
 	}
+	if d.hub != nil {
+		s.Hub = d.hub.User() + " at " + d.hub.URL()
+	}
 	open := d.approvals.Open()
 	s.Open = len(open)
 	s.Attention = d.attention.Signals(open)
@@ -164,6 +182,9 @@ func (d *Daemon) Resolve(id string, approved bool, by string, surface event.Surf
 	err := d.approvals.Resolve(id, approval.Resolution{Approved: approved, By: by, Surface: surface})
 	if err == nil {
 		d.log.Info("approval resolved", "id", id, "approved", approved, "by", by)
+		if d.hub != nil && surface != event.SurfacePasskey {
+			go func() { _ = d.hub.Close(context.Background(), id) }() // answered here: withdraw it from the hub
+		}
 	}
 	return err
 }
@@ -194,6 +215,9 @@ func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 	v := policy.NewEvaluator(d.policies.get(tc.Cwd)).Evaluate(tc)
 	dec := toDecision(tc.ID, v)
 	if v.Decision == policy.Escalate && len(v.Approvers) > 0 {
+		if d.hub != nil {
+			return d.routeToHub(ctx, tc, v.Hit, dec)
+		}
 		return needsApprover(dec, v.Hit)
 	}
 	if v.Decision != policy.Escalate {

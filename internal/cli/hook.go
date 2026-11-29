@@ -210,6 +210,9 @@ func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, log *slog
 	}
 	d.SetPresence(presence.System(), cfg.Away())
 	channels := buildChannels(cfg, d.Machine())
+	if h, ok := hubChannel(ctx, d, dir, log); ok {
+		channels = append(channels, h)
+	}
 	if len(channels) == 0 {
 		log.Info("no notifier configured; escalations use the agent's prompt (see `owlid notify setup`)")
 		return

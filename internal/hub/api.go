@@ -1,0 +1,234 @@
+package hub
+
+import (
+	"bytes"
+	"crypto/rand"
+	"io"
+	"net/http"
+	"time"
+
+	"github.com/go-webauthn/webauthn/protocol"
+	"github.com/go-webauthn/webauthn/webauthn"
+)
+
+// requestView is a request as the browser sees it.
+type requestView struct {
+	*Request
+	Owner     string `json:"owner"`
+	Device    string `json:"device"`
+	CanDecide bool   `json:"can_decide"`
+	Why       string `json:"why,omitempty"` // why the viewer cannot decide
+}
+
+func (s *Server) view(r *http.Request, u *User, req *Request) requestView {
+	v := requestView{Request: req}
+	if o, err := s.store.User(r.Context(), req.OwnerID); err == nil {
+		v.Owner = o.Display
+	}
+	if ds, err := s.store.Devices(r.Context(), req.OwnerID); err == nil {
+		for _, d := range ds {
+			if d.ID == req.DeviceID {
+				v.Device = d.Name
+			}
+		}
+	}
+	if err := MayDecide(u, req); err != nil {
+		v.Why = err.Error()
+	} else {
+		v.CanDecide = req.Status == StatusOpen
+	}
+	return v
+}
+
+func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	open, err := s.store.Inbox(r.Context(), u)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	recent, _ := s.store.Recent(r.Context(), u, 20)
+	out := map[string][]requestView{"open": {}, "recent": {}}
+	for _, q := range open {
+		out["open"] = append(out["open"], s.view(r, u, q))
+	}
+	for _, q := range recent {
+		out["recent"] = append(out["recent"], s.view(r, u, q))
+	}
+	writeJSON(w, out)
+}
+
+// request shows one request to its owner or to someone who may decide it.
+func (s *Server) request(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	req, err := s.store.Request(r.Context(), r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, "no such request")
+		return
+	}
+	if req.OwnerID != u.ID && MayDecide(u, req) != nil {
+		fail(w, http.StatusNotFound, "no such request") // do not reveal others' requests
+		return
+	}
+	writeJSON(w, s.view(r, u, req))
+}
+
+// decideBegin starts the passkey confirmation of one decision. The
+// challenge commits to the request, the action and the data shown.
+func (s *Server) decideBegin(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		Action string `json:"action"`
+	}
+	if decode(r, &body) != nil || (body.Action != "approve" && body.Action != "deny") {
+		fail(w, http.StatusBadRequest, "action must be approve or deny")
+		return
+	}
+	req, err := s.store.Request(r.Context(), r.PathValue("id"))
+	if err != nil {
+		fail(w, http.StatusNotFound, "no such request")
+		return
+	}
+	if err := MayDecide(u, req); err != nil {
+		fail(w, http.StatusForbidden, err.Error())
+		return
+	}
+	if req.Status != StatusOpen {
+		fail(w, http.StatusConflict, "this request was already "+req.Status)
+		return
+	}
+	nonce := make([]byte, 16)
+	_, _ = rand.Read(nonce)
+	challenge := ApprovalChallenge(req.ID, body.Action, req.Data, nonce)
+	assertion, session, err := s.wa.BeginLogin(u, webauthn.WithChallenge(challenge),
+		webauthn.WithUserVerification(protocol.VerificationRequired))
+	if err != nil {
+		fail(w, http.StatusBadRequest, "you have no passkey registered: "+err.Error())
+		return
+	}
+	id := s.cer.put(&ceremony{session: *session, purpose: "decide:" + req.ID + ":" + body.Action, userID: u.ID, nonce: nonce})
+	writeJSON(w, map[string]any{"ceremony": id, "options": assertion})
+}
+
+// decideFinish verifies the passkey assertion, records the decision with
+// the assertion as evidence, signs it for the device and wakes its poll.
+func (s *Server) decideFinish(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	id, action := r.PathValue("id"), r.URL.Query().Get("action")
+	cer, ok := s.cer.take(r.URL.Query().Get("ceremony"), "decide:"+id+":"+action)
+	if !ok || cer.userID != u.ID {
+		fail(w, http.StatusBadRequest, "this confirmation expired; try again")
+		return
+	}
+	req, err := s.store.Request(r.Context(), id)
+	if err != nil {
+		fail(w, http.StatusNotFound, "no such request")
+		return
+	}
+	if err := MayDecide(u, req); err != nil { // re-checked: roles may have changed
+		fail(w, http.StatusForbidden, err.Error())
+		return
+	}
+	evidence, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err != nil {
+		fail(w, http.StatusBadRequest, "bad assertion")
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(evidence))
+	if err := s.verifyDecision(r, u, cer); err != nil {
+		fail(w, http.StatusUnauthorized, err.Error())
+		return
+	}
+	d := Decision{RequestID: req.ID, DeviceID: req.DeviceID, Approved: action == "approve", By: u.Name, At: time.Now().UTC().Truncate(time.Second)}
+	s.signer.Sign(&d)
+	if err := s.store.Decide(r.Context(), req.ID, d.Approved, u.Name, d.At, evidence, d.Signature); err != nil {
+		fail(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.log.Info("request decided", "id", req.ID, "approved", d.Approved, "by", u.Name, "device", req.DeviceID)
+	s.wake(req.DeviceID)
+	writeJSON(w, map[string]any{"status": map[bool]string{true: StatusApproved, false: StatusDenied}[d.Approved]})
+}
+
+func (s *Server) deviceCodeInfo(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireUser(w, r); !ok {
+		return
+	}
+	name, err := s.store.DeviceCodeName(r.Context(), r.PathValue("code"))
+	if err != nil {
+		fail(w, http.StatusNotFound, "that code is unknown or expired; run `owlid login` again")
+		return
+	}
+	writeJSON(w, map[string]string{"device": name, "code": NormalizeUserCode(r.PathValue("code"))})
+}
+
+func (s *Server) deviceCodeAnswer(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	if !s.limit.allow("code:"+u.ID, 20) {
+		fail(w, http.StatusTooManyRequests, "too many attempts; wait a minute")
+		return
+	}
+	var body struct {
+		Approve bool `json:"approve"`
+	}
+	if decode(r, &body) != nil {
+		fail(w, http.StatusBadRequest, "approve is required")
+		return
+	}
+	if err := s.store.AnswerDeviceCode(r.Context(), r.PathValue("code"), u.ID, body.Approve); err != nil {
+		fail(w, http.StatusNotFound, "that code is unknown or expired; run `owlid login` again")
+		return
+	}
+	s.log.Info("device code answered", "user", u.Name, "approved", body.Approve)
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	ds, err := s.store.Devices(r.Context(), u.ID)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if ds == nil {
+		ds = []Device{}
+	}
+	writeJSON(w, ds)
+}
+
+func (s *Server) revokeDevice(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.requireUser(w, r)
+	if !ok {
+		return
+	}
+	ds, _ := s.store.Devices(r.Context(), u.ID)
+	for _, d := range ds {
+		if d.ID == r.PathValue("id") {
+			if err := s.store.RevokeDevice(r.Context(), d.ID); err != nil {
+				fail(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			writeJSON(w, map[string]bool{"ok": true})
+			return
+		}
+	}
+	fail(w, http.StatusNotFound, "no such device")
+}
