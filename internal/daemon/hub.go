@@ -67,8 +67,11 @@ func (d *Daemon) ResolveFromHub(dec hub.Decision) error {
 		}
 	}
 	surface := event.SurfacePasskey
-	if dec.Via == hub.ViaWhatsApp {
+	switch dec.Via {
+	case hub.ViaWhatsApp:
 		surface = event.SurfaceWhatsApp
+	case hub.ViaMCP:
+		surface = event.SurfaceMCPCode
 	}
 	return d.Resolve(dec.RequestID, dec.Approved, "hub:"+dec.By, surface)
 }

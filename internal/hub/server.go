@@ -96,7 +96,7 @@ func (s *Server) Handler() http.Handler {
 		files.ServeHTTP(w, r2)
 	}
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", files))
-	for _, p := range []string{"GET /{$}", "GET /r/{id}", "GET /device", "GET /invite/{token}", "GET /login", "GET /devices", "GET /team"} {
+	for _, p := range []string{"GET /{$}", "GET /r/{id}", "GET /device", "GET /invite/{token}", "GET /login", "GET /devices", "GET /team", "GET /oauth/authorize"} {
 		mux.HandleFunc(p, page)
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
@@ -117,6 +117,8 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("POST /api/device-codes/{code}", s.deviceCodeAnswer)
 	web.HandleFunc("GET /api/devices", s.devices)
 	web.HandleFunc("GET /api/roster", s.rosterStatus)
+	web.HandleFunc("GET /api/oauth/client", s.oauthClientInfo)
+	web.HandleFunc("POST /api/oauth/consent", s.oauthConsent)
 	web.HandleFunc("POST /api/roster/sign/begin", s.rosterSignBegin)
 	web.HandleFunc("POST /api/roster/sign/finish", s.rosterSignFinish)
 	web.HandleFunc("DELETE /api/devices/{id}", s.revokeDevice)
@@ -133,6 +135,14 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /device/v1/audit/key", s.deviceAuth(s.deviceAuditKey))
 	mux.Handle("GET /device/v1/audit/head", s.deviceAuth(s.deviceAuditHead))
 	mux.Handle("POST /device/v1/audit", s.deviceAuth(s.deviceAuditAppend))
+
+	// MCP for AI assistants, behind OAuth 2.1 (this hub is its own authorization server).
+	mux.HandleFunc("GET /.well-known/oauth-authorization-server", s.asMetadata)
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource", s.resourceMetadata)
+	mux.HandleFunc("GET /.well-known/oauth-protected-resource/mcp", s.resourceMetadata)
+	mux.HandleFunc("POST /oauth/register", s.oauthRegister)
+	mux.HandleFunc("POST /oauth/token", s.oauthToken)
+	mux.Handle("/mcp", s.mcpHandler())
 
 	// WhatsApp button taps, forwarded by the number's webhook (HMAC-signed).
 	mux.HandleFunc("POST /whatsapp/v1/relay", s.whatsappRelay)

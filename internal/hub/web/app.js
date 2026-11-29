@@ -202,6 +202,30 @@ const pages = {
       input, h("p", {}, h("button", { class: "wide", onclick: lookup }, "Continue")), out);
   },
 
+  async authorize() {
+    nav.hidden = true;
+    const q = new URLSearchParams(location.search);
+    const p = Object.fromEntries(["client_id", "redirect_uri", "code_challenge", "code_challenge_method", "state", "response_type"].map((k) => [k, q.get(k) || ""]));
+    const info = await api("/api/oauth/client?" + q.toString());
+    const allow = h("button", { class: "primary", onclick: async () => {
+      allow.disabled = true;
+      try { const r = await api("/api/oauth/consent", { method: "POST", body: JSON.stringify(p) }); location.assign(r.redirect); }
+      catch (e) { notify(e.message); allow.disabled = false; }
+    } }, "Allow");
+    fill(main, h("div", { class: "hero" }, h("img", { src: "/assets/favicon.svg", alt: "" }), h("h1", {}, "Connect " + info.name)),
+      h("div", { class: "card" },
+        h("p", {}, h("strong", {}, info.name), " (" + info.redirect_host + ") wants to use your Owlid account. It will be able to:"),
+        h("ul", {}, h("li", {}, "see the requests waiting for your decision, and explain them"), h("li", {}, "deny requests"),
+          h("li", {}, "ask to approve low or medium risk requests, which still needs a code sent to your WhatsApp")),
+        h("p", { class: "meta" }, "It can never approve on its own. High-risk approvals always need your passkey on this site."),
+        h("div", { class: "actions" }, h("button", { class: "danger", onclick: () => {
+          const back = new URL(p.redirect_uri); // tell the app the person declined (RFC 6749 access_denied)
+          back.searchParams.set("error", "access_denied");
+          if (p.state) back.searchParams.set("state", p.state);
+          location.assign(back.toString());
+        } }, "Cancel"), allow)));
+  },
+
   async team() {
     const st = await api("/api/roster");
     const cur = st.current;
@@ -257,6 +281,7 @@ async function route() {
     else if (p === "/device") await pages.device();
     else if (p === "/devices") await pages.devices();
     else if (p === "/team") await pages.team();
+    else if (p === "/oauth/authorize") await pages.authorize();
     else { await pages.inbox(); timer = setTimeout(route, 10000); }
   } catch (e) {
     if (e.status === 401) { location.replace("/login?next=" + encodeURIComponent(p + location.search)); return; }
