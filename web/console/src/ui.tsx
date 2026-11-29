@@ -1,0 +1,79 @@
+// Shared UI primitives: line icons (no emoji), pills, cards, drawer, states.
+import { useEffect, type ReactNode } from "react";
+
+const paths: Record<string, string> = {
+  overview: "M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z",
+  requests: "M4 6h16M4 12h16M4 18h10",
+  devices: "M4 5h16v11H4zM8 20h8M12 16v4",
+  team: "M16 19v-1a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v1M9 10a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 19v-1a4 4 0 0 0-3-3.9M16 2.1a4 4 0 0 1 0 7.8",
+  policy: "M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6z",
+  close: "M6 6l12 12M18 6L6 18",
+  external: "M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5",
+  copy: "M9 9h11v11H9zM5 15H4V4h11v1",
+};
+
+export function Icon({ name, size = 18 }: { name: keyof typeof paths | string; size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={paths[name] ?? ""} />
+    </svg>
+  );
+}
+
+export function Pill({ tone, children }: { tone: string; children: ReactNode }) {
+  return <span className={`pill ${tone}`}>{children}</span>;
+}
+
+export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string }) {
+  return (
+    <div className="card stat">
+      <div className="label">{label}</div>
+      <div className="value">{value}</div>
+      {hint && <div className="hint">{hint}</div>}
+    </div>
+  );
+}
+
+export function Empty({ children }: { children: ReactNode }) {
+  return <div className="empty">{children}</div>;
+}
+
+export function ErrorNote({ error }: { error: unknown }) {
+  if (!error) return null;
+  return <p className="err">{error instanceof Error ? error.message : String(error)}</p>;
+}
+
+// Drawer is the right-side panel for details and forms (no modals).
+export function Drawer({ title, open, onClose, children }: { title: string; open: boolean; onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <>
+      <div className={`scrim ${open ? "open" : ""}`} onClick={onClose} />
+      <aside className={`drawer ${open ? "open" : ""}`} aria-hidden={!open}>
+        <div className="drawer-head">
+          <h2>{title}</h2>
+          <button className="ghost icon" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        </div>
+        {open && <div className="drawer-body">{children}</div>}
+      </aside>
+    </>
+  );
+}
+
+export function Fields({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl>
+      {rows.filter(([, v]) => v !== "" && v != null).map(([k, v]) => (
+        <div key={k} className="field"><dt>{k}</dt><dd>{v}</dd></div>
+      ))}
+    </dl>
+  );
+}
+
+export const tierTone = (t: string) => ({ critical: "deny", high: "deny", medium: "ask", low: "park" })[t] ?? "";
+export const statusTone = (s: string) => ({ approved: "allow", denied: "deny", open: "ask", expired: "muted", closed: "muted" })[s] ?? "";

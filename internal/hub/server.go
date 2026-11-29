@@ -26,6 +26,12 @@ import (
 //go:embed web
 var webFS embed.FS
 
+// The team console (React + Vite), built by web/console into console/dist
+// and committed, so `go install` needs no Node toolchain.
+//
+//go:embed console/dist
+var consoleFS embed.FS
+
 // Config is hub.yaml in the data directory.
 type Config struct {
 	// URL is the public origin, e.g. https://owlid.codetrend.com. Passkeys
@@ -96,6 +102,18 @@ func (s *Server) Handler() http.Handler {
 		files.ServeHTTP(w, r2)
 	}
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", files))
+	consoleDist, _ := fs.Sub(consoleFS, "console/dist")
+	consoleFiles := http.StripPrefix("/console/", http.FileServer(http.FS(consoleDist)))
+	mux.HandleFunc("GET /console", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/console/", http.StatusMovedPermanently)
+	})
+	mux.HandleFunc("GET /console/", func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/console/assets/") {
+			consoleFiles.ServeHTTP(w, r)
+			return
+		}
+		http.ServeFileFS(w, r, consoleDist, "index.html") // client-side routes
+	})
 	for _, p := range []string{"GET /{$}", "GET /r/{id}", "GET /device", "GET /invite/{token}", "GET /login", "GET /devices", "GET /team", "GET /oauth/authorize"} {
 		mux.HandleFunc(p, page)
 	}
@@ -124,6 +142,15 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("POST /api/device-codes/{code}", s.deviceCodeAnswer)
 	web.HandleFunc("GET /api/devices", s.devices)
 	web.HandleFunc("GET /api/roster", s.rosterStatus)
+	web.HandleFunc("GET /api/console/overview", s.consoleOverview)
+	web.HandleFunc("GET /api/console/requests", s.consoleRequests)
+	web.HandleFunc("GET /api/console/devices", s.consoleDevices)
+	web.HandleFunc("DELETE /api/console/devices/{id}", s.consoleRevokeDevice)
+	web.HandleFunc("GET /api/console/people", s.consolePeople)
+	web.HandleFunc("POST /api/console/people", s.consoleAddPerson)
+	web.HandleFunc("POST /api/console/people/{name}/role", s.consoleSetRole)
+	web.HandleFunc("POST /api/console/people/{name}/invite", s.consoleInvite)
+	web.HandleFunc("GET /api/console/policy", s.consolePolicy)
 	web.HandleFunc("GET /api/oauth/client", s.oauthClientInfo)
 	web.HandleFunc("POST /api/oauth/consent", s.oauthConsent)
 	web.HandleFunc("POST /api/roster/sign/begin", s.rosterSignBegin)
