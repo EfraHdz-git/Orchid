@@ -5,7 +5,7 @@
 
 ## 1. Purpose
 
-AI coding agents are most useful when they run unattended and most dangerous at the same moment. Developers now run many agents at once (Claude Code, Codex, Gemini CLI, Cursor) across several machines, and every one of them either interrupts constantly or runs with permissions nobody is watching.
+AI coding agents are most useful when they run unattended and most dangerous at the same moment. Developers now run many agents at once (Claude Code, Codex, Cursor, Antigravity) across several machines, and every one of them either interrupts constantly or runs with permissions nobody is watching.
 
 **Owlid is an open-source supervision layer for AI coding agents.** It sits on the hooks that agents already expose and decides, for every action:
 
@@ -39,7 +39,7 @@ The same core scales from one developer to a team: in team mode, risky actions r
 | **Solo, away** | One developer, away | Escalations go to remote surfaces: push, Slack, AI assistant. Unanswered approvals park instead of failing open. |
 | **Team** | Developers plus approvers | Escalations route by risk ownership defined in repo policy (two-person rule supported). Hub provides inbox, audit, reports and exports. |
 
-Presence (present, away, unknown) is detected per machine from OS idle time and recent local interaction. Policy can treat each state differently. Escalations to other people ignore the developer's presence.
+Presence (present, away, unknown) is detected per machine from OS idle time (the daemon runs in the user's session, which makes this readable on Windows). In `auto` mode, the default, the developer counts as away after `away_after` (5 minutes) without input; `owlid away` and `owlid desk` are manual overrides. If the developer returns while a request waits on a remote surface, the request is withdrawn and answered at the desk instead. Unknown presence counts as desk. Presence is recorded on every audit entry. Escalations to other people ignore the developer's presence.
 
 ## 4. System overview
 
@@ -48,7 +48,7 @@ flowchart LR
   subgraph M["Developer machine (one daemon per user)"]
     A1["Claude Code"] --> H["owlid hook &lt;agent&gt;"]
     A2["Codex CLI"] --> H
-    A3["Gemini CLI"] --> H
+    A3["Antigravity CLI"] --> H
     A4["Cursor"] --> H
     A5["other CLIs via owlid run / shims"] --> D
     H -- "local IPC" --> D["owlid daemon<br/>policy · lead agent · approvals<br/>audit (SQLite) · outbox · local UI"]
@@ -134,7 +134,9 @@ No session is resumed or written to externally (no `--resume` races). For backgr
 
 #### 5.2.5 Local UI
 
-React + Vite single-page app compiled into the binary (`go:embed`) and served on `localhost`. Screens: live sessions, pending items, audit search, and a policy tester ("would this command be allowed?").
+Plain HTML, CSS and JavaScript embedded in the binary (`go:embed`), so `go install` needs no Node toolchain; served on `127.0.0.1:7781` (`ui_port` in config.yaml, -1 disables it) and opened with `owlid ui`. Screens: overview (mode and presence, profile, notifiers, open approvals, autonomy rate, audit integrity), approvals with Approve/Deny, activity (the audit log with search, filters and a details drawer), sessions, and a policy tester for POSIX shell and PowerShell.
+
+Security: loopback only; requests with a foreign `Host` (DNS rebinding) or `Origin` are refused; every API call needs a random session token that exists only in the daemon's memory and reaches the browser through `owlid ui` in a URL fragment; `owlid ui` is a critical self-control command for agents; a strict Content-Security-Policy forbids inline scripts, and agent-controlled text is only ever inserted as text. Limit: a process running as the same user with arbitrary code execution could reach the daemon as the user can, so local approval surfaces are as strong as the gate on agents' code execution; approvals that need a credential the agent never holds (passkeys) arrive with the hub.
 
 ### 5.3 Hub: `owlid hub`
 
@@ -164,7 +166,7 @@ Optional server. One binary plus Postgres (SQLite for single-user). Can be **sel
 ```yaml
 ToolCall:
   id: ulid
-  agent: claude-code | codex | gemini-cli | cursor | shim
+  agent: claude-code | codex | cursor | antigravity | shim
   agent_version: string
   session_id: string            # agent's own session id
   parent_session_id: string?    # subagent lineage when the agent provides it
@@ -196,7 +198,7 @@ AuditRecord: ToolCall (minus class A fields) + Decision
   + prev_hash, signature
 ```
 
-`kind` normalization is what makes policies portable across agents (one shell rule covers Claude Code `Bash`, Codex shell, Gemini `run_shell_command`, Cursor shell execution, and `owlid run`).
+`kind` normalization is what makes policies portable across agents (one shell rule covers Claude Code `Bash`, Codex shell, Antigravity `run_command`, Cursor shell execution, and `owlid run`).
 
 ## 7. Policy model
 
@@ -249,7 +251,11 @@ presence:
 - An escalation with approvers is never sent to the agent's native prompt (the requester would approve their own request) and never satisfied by a grant; the approval manager rejects approval by the requester. Until the hub delivers requests to approvers (phase 3), such calls are denied with the approvers named.
 - `command` matchers: `program` (globs on the base name, `.exe` stripped), `subcommand` (first non-flag argument), `flags_any` (`-rf` counts as `r` and `f`; `--force-with-lease=x` as `force-with-lease`), `args_any` (case-sensitive globs on single arguments, where `*` also crosses `/`). Arguments computed at run time (`$FLAGS`) count as a possible match for escalate and deny rules, never for allow rules, unless the word cannot start with `-` (`"$HOME/x"`).
 - Before matching, the shell analyzer resolves what it can statically: brace expansion, `$'...'` quoting, literal variables assigned earlier in the same script (`F=.env; cat $F`), `$HOME`/`$PWD`, and literal `cd` for later relative paths. Anything it cannot follow stays conservative. A wildcard or run-time value that may name a protected path turns a deny into an escalation, so a human looks instead of a silent pass or a false block.
-- `opaque: {decision, tier}` sets the verdict for unanalyzable commands (default escalate, high); profiles may relax it.
+- `opaque: {decision, tier}` sets the verdict for unanalyzable commands (default escalate, high); profiles may relax it. A relaxed opaque verdict never silences a path rule: paths an opaque command names are still checked, and the most severe verdict wins.
+- Interpreter programs (`python -c`, `node -e`, heredoc and here-string programs) cannot be analyzed, but their string literals that look like paths are checked like arguments, so `open(os.path.expanduser("~/.codex/hooks.json"), "w")` meets the supervisor-tamper rule.
+- The analyzer also records each command's **effects**: write targets (output redirects, `tee`, `cp`/`mv`/`ln`/`install` destinations, `mkdir`, `touch`, `rm`, `chmod` targets, `sed -i` files, `dd of=`, `curl -o`, `wget -O`) and **recursive read roots** (`grep -r`, `rg --hidden`/`--no-ignore`, `cp -r`, `tar c`, `zip -r`, `rsync -r`). `outside_cwd: true` on a shell rule matches write targets only (reading outside the project is fine); a write target computed at run time counts as possibly outside.
+- `recursive: true` matches when a recursive read root contains a file matching `path`. This is the one check that looks at the file system: the daemon walks the tree (depth 4, at most 20,000 entries, skipping `.git`, `node_modules` and other generated trees), so `grep -r KEY .` escalates in a repository that has a `.env` and runs freely in one that does not.
+- File-tool paths with wildcards (the Grep tool's `glob`, such as `.env*`) are checked like shell wildcards: they can only possibly match, so they never allow and turn a deny into an escalation.
 - Every decision carries the winning `rule_id`, `tier` and message.
 - A policy file that fails validation does not take effect. The daemon keeps the last good policy in force and `doctor` reports degraded.
 
@@ -257,7 +263,7 @@ presence:
 
 Shell commands are parsed into a syntax tree (`mvdan.cc/sh`), not matched as strings. Every simple command in the tree is evaluated, including those inside `;`, `&&`, `||`, pipes, subshells, command substitution, `xargs`, `sh -c`, `bash -c` and `eval` (recursively, depth-limited). A command is allowed only if **every** part is allowed. Constructs that cannot be analyzed statically (dynamic `eval`, unknown interpreters fed from stdin) escalate.
 
-PowerShell gets a smaller dedicated analyzer for common cmdlets; anything it cannot classify escalates.
+PowerShell has its own analyzer (Claude Code's PowerShell tool, Codex on Windows, and `pwsh -Command` / `-EncodedCommand` invoked from a POSIX shell). It understands pipelines, script blocks, subexpressions, both string styles and here-strings, the call operators, aliases and abbreviated parameter names, and **translates cmdlets into the vocabulary the rules already use** (`Remove-Item -Recurse` becomes `rm -r`, `Get-Content` becomes `cat`, `Set-Content` a write, `Invoke-WebRequest` a network fetch), so every rule applies without a PowerShell copy. `Invoke-Expression` of a literal and `-EncodedCommand` are analyzed recursively; .NET calls (`[IO.File]::WriteAllText`) contribute their path arguments; provider drives (`HKCU:`) count as outside the project; a variable is never treated as a parameter name (PowerShell binds variables as values). Anything it cannot follow is opaque.
 
 ### 7.4 Offline enforcement
 
@@ -271,8 +277,8 @@ Capabilities as researched in November 2026; each adapter carries contract tests
 |---|---|---|---|
 | Claude Code | `PreToolUse` (+ `PermissionRequest`, `Stop`, `Notification`, `SessionStart`) | All tools | Richest integration. `AskUserQuestion` answered through the deny reason. |
 | Codex CLI | `PreToolUse` in `~/.codex/hooks.json` (trusted once via `/hooks`) | Shell (`Bash`, including unified exec), `apply_patch` (paths parsed from the patch), MCP tools, `spawn_agent` | **No native prompt**: Codex treats an unsupported `ask` as a failed hook and runs the tool, so Owlid never sends it. Allowed calls produce no output; escalations at the desk are parked locally (`owlid approve <id>`, then the agent retries once); everything else is a deny. Verified live: on Windows Codex runs hook commands through PowerShell, so `init` writes a PowerShell-safe command. **Codex fails open**: a hook that is untrusted, missing or fails to start lets every tool run unsupervised, silently; `owlid doctor` checks the Codex hook for this reason. |
-| Gemini CLI | `BeforeTool` | All tools | |
-| Cursor | `beforeShellExecution` and related hooks | Shell, MCP, file reads | |
+| Cursor | `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile`, `preToolUse` (Write, Delete, Grep, Task) in `~/.cursor/hooks.json` | Shell, MCP, file reads, edits, deletes, searches, subagents | Native prompt for shell and MCP only; other escalations are parked locally. Installed with `failClosed`, so a crash, timeout or empty output **blocks** the action (fails safe); the adapter therefore always prints a decision. `beforeReadFile` carries the whole file, which Owlid never keeps. **Contract-tested, not yet live-validated.** |
+| Antigravity CLI (`agy`) | `PreToolUse` in a named `owlid` group of `~/.gemini/config/hooks.json` | All tools (`run_command`, file view/write tools, search, web, subagents, MCP) | Replaced Gemini CLI on 2026-06-18. Allow maps to `auto_approve`, an escalation to `force_ask` (a cached Always Allow cannot answer it). Exit codes and failure behavior are undocumented, so the adapter always prints an explicit decision. **Contract-tested, not yet live-validated.** |
 | Anything else | `owlid run` / PATH shims | Process launch only | Advisory at launch time; no visibility inside the child process. |
 
 Owlid complements, not replaces, each agent's own sandbox and permission system. When Owlid returns `ask`, the native prompt (including Claude Code Remote Control on a phone) remains fully functional.
@@ -410,7 +416,7 @@ Findings have a severity, a timeline and the audit entries as evidence. They go 
 
 Owlid controls what agents do; this layer adds what they **can use** and what they **know**, distributed by identity and profile.
 
-- **MCP gateway in the daemon.** Every agent gets a single `owlid` MCP entry. Behind it, the daemon fronts the company's MCP servers (on premises or cloud) from the hub's catalog, filtered by profile (a junior's agent sees `db.query_readonly`, a staff engineer's also sees `db.migrate`). User credentials are brokered by the daemon and hub and never written into agent configs. Every tool call passes through policy, approvals and audit like any other action. Revoking a user removes every tool from every agent at once. One integration covers Claude Code, Codex, Gemini CLI and Cursor.
+- **MCP gateway in the daemon.** Every agent gets a single `owlid` MCP entry. Behind it, the daemon fronts the company's MCP servers (on premises or cloud) from the hub's catalog, filtered by profile (a junior's agent sees `db.query_readonly`, a staff engineer's also sees `db.migrate`). User credentials are brokered by the daemon and hub and never written into agent configs. Every tool call passes through policy, approvals and audit like any other action. Revoking a user removes every tool from every agent at once. One integration covers Claude Code, Codex, Cursor and Antigravity.
 - **Tool integrity.** Approved tool schemas and descriptions are pinned by hash; a changed description (a "rug pull") or a description carrying injected instructions is escalated before the tool is exposed again.
 - **Skills and context bundles.** Signed, versioned bundles at org, team and repo level (security conventions, runbooks, architecture notes, agent skills), delivered through each agent's native mechanism: skills and plugin directories, `AGENTS.md` / `CLAUDE.md` rules, or a session-start hook that injects context. Large knowledge bases are served as an MCP tool (`company_context.search`, retrieval over ADRs, runbooks and review history).
 - **Classification.** Bundles are labeled (public, internal, confidential) and per-provider limits decide where they may flow (for example: confidential context only to models hosted in the company's cloud account).
@@ -443,7 +449,7 @@ Owlid does not train general code models; frontier models are rented for open-en
 ```
 cmd/owlid/            single binary entry point (subcommands)
 internal/
-  adapter/             claudecode, codex, gemini, cursor, shim
+  adapter/             claudecode, codex, cursor, antigravity, shim
   event/               canonical ToolCall / Decision / AuditRecord
   policy/              loader, evaluator, shell analysis, built-in pack (default.yaml)
   paths/               state directory, socket, policy file locations

@@ -33,7 +33,7 @@ func FuzzAnalyzeShell(f *testing.F) {
 					t.Fatalf("%q: opaque command carries a program: %+v", src, c)
 				}
 			case c.RedirectOnly:
-				if len(c.Paths)+len(c.Globs) == 0 {
+				if len(c.Paths)+len(c.Globs) == 0 && !c.WritesUnknown { // an unknown write target (> $OUT) is meaningful
 					t.Fatalf("%q: empty redirect entry", src)
 				}
 			case c.Program == "" && utf8.ValidString(src):

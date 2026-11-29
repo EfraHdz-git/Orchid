@@ -50,12 +50,12 @@ func TestDoctorHealthyAndUnhealthy(t *testing.T) {
 	exe := fakeExe(t)
 	settings := writeSettings(t, ".*", exe)
 
-	checks := doctorChecks(t.TempDir(), settings, "")
+	checks := doctorChecks(t.TempDir(), settings, nil)
 	if l, d := levelOf(checks, "daemon"); l != levelFail {
 		t.Fatalf("daemon down should fail: %v %s", l, d)
 	}
 	startDaemon(t, dir)
-	checks = doctorChecks(t.TempDir(), settings, "")
+	checks = doctorChecks(t.TempDir(), settings, nil)
 	for _, c := range checks {
 		if c.level != levelOK {
 			t.Errorf("expected healthy, got %+v", c)
@@ -90,7 +90,7 @@ func TestDoctorReportsEveryNotifier(t *testing.T) {
 	if err := config.Save(dir, cfg); err != nil {
 		t.Fatal(err)
 	}
-	if l, d := levelOf(doctorChecks(t.TempDir(), "", ""), "notifier"); l != levelOK || !strings.Contains(d, "whatsapp") {
+	if l, d := levelOf(doctorChecks(t.TempDir(), "", nil), "notifier"); l != levelOK || !strings.Contains(d, "whatsapp") {
 		t.Fatalf("level=%v detail=%q", l, d)
 	}
 }
@@ -100,7 +100,7 @@ func TestDoctorFlagsBrokenPolicy(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "policy.yaml"), []byte("version: 7\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if l, d := levelOf(doctorChecks(t.TempDir(), "", ""), "policy"); l != levelWarn {
+	if l, d := levelOf(doctorChecks(t.TempDir(), "", nil), "policy"); l != levelWarn {
 		t.Fatalf("level=%v detail=%s", l, d)
 	}
 }

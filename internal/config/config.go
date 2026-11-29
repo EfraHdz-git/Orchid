@@ -25,10 +25,15 @@ type Config struct {
 	// HoldTimeout is a Go duration ("5m"). Empty means DefaultHold.
 	// Profile names a built-in profile layered as a locked policy (admin,
 	// staff, senior, junior). Empty means no profile.
-	Profile     string    `yaml:"profile,omitempty"`
-	HoldTimeout string    `yaml:"hold_timeout,omitempty"`
-	Ntfy        *Ntfy     `yaml:"ntfy,omitempty"`
-	WhatsApp    *WhatsApp `yaml:"whatsapp,omitempty"`
+	Profile     string `yaml:"profile,omitempty"`
+	HoldTimeout string `yaml:"hold_timeout,omitempty"`
+	// AwayAfter is the idle time (Go duration) after which auto mode treats
+	// the developer as away. Empty means DefaultAwayAfter.
+	AwayAfter string `yaml:"away_after,omitempty"`
+	// UIPort is the loopback port of the local web UI (default 7781; -1 disables it).
+	UIPort   int       `yaml:"ui_port,omitempty"`
+	Ntfy     *Ntfy     `yaml:"ntfy,omitempty"`
+	WhatsApp *WhatsApp `yaml:"whatsapp,omitempty"`
 }
 
 // WhatsApp configures notifications through the WhatsApp Business Cloud API.
@@ -66,6 +71,17 @@ type Ntfy struct {
 	Token      string `yaml:"token,omitempty"`
 }
 
+// DefaultAwayAfter is the idle time after which auto mode means away.
+const DefaultAwayAfter = 5 * time.Minute
+
+// Away returns the parsed away-after threshold.
+func (c *Config) Away() time.Duration {
+	if d, err := time.ParseDuration(c.AwayAfter); err == nil && d > 0 {
+		return d
+	}
+	return DefaultAwayAfter
+}
+
 // Hold returns the parsed hold timeout.
 func (c *Config) Hold() time.Duration {
 	if d, err := time.ParseDuration(c.HoldTimeout); err == nil && d > 0 {
@@ -88,6 +104,11 @@ func Load(dir string) (*Config, error) {
 	var c Config
 	if err := yaml.Unmarshal(data, &c); err != nil {
 		return nil, fmt.Errorf("%s: %w", configPath(dir), err)
+	}
+	if c.AwayAfter != "" {
+		if _, err := time.ParseDuration(c.AwayAfter); err != nil {
+			return nil, fmt.Errorf("%s: away_after: %w", configPath(dir), err)
+		}
 	}
 	if c.HoldTimeout != "" {
 		if _, err := time.ParseDuration(c.HoldTimeout); err != nil {
@@ -119,14 +140,18 @@ func NewNtfy(server, token string) *Ntfy {
 }
 
 // Mode is whether escalations go to the agent's native prompt (desk) or to
-// a remote human (away). Phase 2 replaces the manual switch with presence
-// detection.
+// a remote human (away). Auto decides from presence (idle time); desk and
+// away are manual overrides.
 type Mode string
 
 const (
+	ModeAuto Mode = "auto"
 	ModeDesk Mode = "desk"
 	ModeAway Mode = "away"
 )
+
+// Valid reports whether m is a known mode.
+func (m Mode) Valid() bool { return m == ModeAuto || m == ModeDesk || m == ModeAway }
 
 // State is state.json: runtime state the daemon persists across restarts.
 type State struct {
@@ -135,14 +160,14 @@ type State struct {
 
 func statePath(dir string) string { return filepath.Join(dir, "state.json") }
 
-// LoadState reads state.json; missing or unreadable state means desk mode.
+// LoadState reads state.json; missing or unreadable state means auto mode.
 func LoadState(dir string) State {
 	var s State
 	if data, err := os.ReadFile(statePath(dir)); err == nil {
 		_ = json.Unmarshal(data, &s)
 	}
-	if s.Mode != ModeAway {
-		s.Mode = ModeDesk
+	if !s.Mode.Valid() {
+		s.Mode = ModeAuto
 	}
 	return s
 }

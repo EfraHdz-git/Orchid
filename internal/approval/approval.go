@@ -211,6 +211,14 @@ func (m *Manager) Resolve(id string, res Resolution) error {
 	return nil
 }
 
+// Withdraw removes an open request without deciding it (for example when
+// the user returns to the desk and answers there instead).
+func (m *Manager) Withdraw(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.open, id)
+}
+
 // Open lists requests that are waiting or parked, oldest first.
 func (m *Manager) Open() []Request {
 	m.mu.Lock()

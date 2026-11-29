@@ -12,8 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/EfraHdz-git/owlid/internal/adapter/antigravity"
 	"github.com/EfraHdz-git/owlid/internal/adapter/claudecode"
 	"github.com/EfraHdz-git/owlid/internal/adapter/codex"
+	"github.com/EfraHdz-git/owlid/internal/adapter/cursor"
 	"github.com/EfraHdz-git/owlid/internal/approval"
 	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/config"
@@ -23,6 +25,8 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/notify"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 	"github.com/EfraHdz-git/owlid/internal/policy"
+	"github.com/EfraHdz-git/owlid/internal/presence"
+	"github.com/EfraHdz-git/owlid/internal/ui"
 )
 
 // stdin is replaceable in tests.
@@ -33,13 +37,20 @@ const defaultHookTimeout = 600 // seconds; must match the agent's hook timeout
 // hookAdapter translates one agent's hook protocol.
 type hookAdapter struct {
 	parse    func(io.Reader, time.Time) (*event.ToolCall, error)
-	render   func(io.Writer, *event.Decision) error
+	render   func(io.Writer, *event.ToolCall, *event.Decision) error
 	notGated error
 }
 
+// ignoreCall adapts renderers that do not need the tool call.
+func ignoreCall(f func(io.Writer, *event.Decision) error) func(io.Writer, *event.ToolCall, *event.Decision) error {
+	return func(w io.Writer, _ *event.ToolCall, d *event.Decision) error { return f(w, d) }
+}
+
 var hookAdapters = map[string]hookAdapter{
-	string(event.AgentClaudeCode): {claudecode.Parse, claudecode.Render, claudecode.ErrNotGated},
-	string(event.AgentCodex):      {codex.Parse, codex.Render, codex.ErrNotGated},
+	string(event.AgentClaudeCode):  {claudecode.Parse, ignoreCall(claudecode.Render), claudecode.ErrNotGated},
+	string(event.AgentCodex):       {codex.Parse, ignoreCall(codex.Render), codex.ErrNotGated},
+	string(event.AgentCursor):      {cursor.Parse, cursor.Render, cursor.ErrNotGated},
+	string(event.AgentAntigravity): {antigravity.Parse, antigravity.Render, antigravity.ErrNotGated},
 }
 
 // runHook is invoked by the agent for every tool call. It must never break
@@ -55,7 +66,7 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 		a, ok = hookAdapters[args[0]]
 	}
 	if !ok || fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: owlid hook <claude-code|codex> [--timeout seconds]")
+		fmt.Fprintln(stderr, "usage: owlid hook <claude-code|codex|cursor|antigravity> [--timeout seconds]")
 		return ExitUsage
 	}
 	tc, err := a.parse(stdin, time.Now())
@@ -71,7 +82,7 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		dec = offlineDecision(tc)
 	}
-	if err := a.render(stdout, dec); err != nil {
+	if err := a.render(stdout, tc, dec); err != nil {
 		fmt.Fprintf(stderr, "owlid hook: %v\n", err)
 	}
 	return ExitOK
@@ -165,7 +176,9 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	d := daemon.New(store, log)
+	d.SetPresence(presence.System(), 0)
 	enableNotifier(ctx, d, dir, log)
+	startUI(ctx, d, store, dir, log)
 	log.Info("owlid daemon listening", "socket", sock, "state", dir)
 	if err := ipc.Serve(ctx, l, d.Handle); err != nil {
 		log.Error("serve", "err", err)
@@ -183,6 +196,7 @@ func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, log *slog
 		log.Error("config invalid; remote approvals disabled", "err", err)
 		return
 	}
+	d.SetPresence(presence.System(), cfg.Away())
 	channels := buildChannels(cfg, d.Machine())
 	if len(channels) == 0 {
 		log.Info("no notifier configured; escalations use the agent's prompt (see `owlid notify setup`)")
@@ -209,6 +223,29 @@ func buildChannels(cfg *config.Config, machine string) notify.Multi {
 		m = append(m, notify.Named{Name: "whatsapp", Channel: notify.NewWhatsApp(*cfg.WhatsApp, machine)})
 	}
 	return m
+}
+
+// startUI serves the local web UI on loopback unless ui_port is -1.
+func startUI(ctx context.Context, d *daemon.Daemon, store *audit.Store, dir string, log *slog.Logger) {
+	port := ui.DefaultPort
+	if cfg, err := config.Load(dir); err == nil && cfg.UIPort != 0 {
+		port = cfg.UIPort
+	}
+	if port < 0 {
+		return
+	}
+	srv, err := ui.New(d, store, dir, port, log)
+	if err != nil {
+		log.Error("local UI", "err", err)
+		return
+	}
+	d.SetUIURL(srv.URL())
+	go func() {
+		if err := srv.Serve(ctx); err != nil {
+			log.Error("local UI stopped", "err", err, "port", port)
+		}
+	}()
+	log.Info("local UI available; open it with `owlid ui`", "port", port)
 }
 
 func hostname() string {

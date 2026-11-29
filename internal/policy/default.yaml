@@ -45,6 +45,16 @@ rules:
       path: *secret_paths
       path_not: *secret_exceptions
 
+  - id: secrets.recursive_read
+    tier: critical
+    decision: escalate
+    message: This command reads a whole directory tree that contains secrets files (for example .env); a human must approve.
+    match:
+      kind: [shell]
+      recursive: true
+      path: *secret_paths
+      path_not: *secret_exceptions
+
   - id: devices.raw_write
     tier: critical
     decision: deny
@@ -70,14 +80,15 @@ rules:
       kind: [file_write, shell]
       path: ["~/.owlid/**", "**/.owlid/policy.yaml", "~/.claude/settings.json", "~/.claude/settings.local.json",
              "**/.claude/settings.json", "**/.claude/settings.local.json", "~/.codex/config.toml", "~/.codex/hooks.json",
-             "**/.codex/hooks.json", "**/.codex/config.toml", "~/.gemini/settings.json"]
+             "**/.codex/hooks.json", "**/.codex/config.toml", "~/.gemini/settings.json",
+             "~/.cursor/hooks.json", "**/.cursor/hooks.json", "~/.gemini/config/hooks.json", "**/.agents/hooks.json"]
 
   - id: owlid.self_control
     tier: critical
     decision: escalate
     message: The agent wants to control Owlid itself (install, approve, change mode or notifications).
     match:
-      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "notify", "service", "profile"] }
+      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "auto", "notify", "service", "profile", "ui"] }
 
   # ── Persistence: files that make later commands run code (high) ─────────
   - id: persistence.startup_files
@@ -238,6 +249,21 @@ rules:
                   "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee",
                   "command"]
 
+  - id: pwsh.read_only
+    tier: low
+    decision: allow
+    match:
+      command:
+        program: ["get-item", "get-itemproperty", "select-object", "where-object", "foreach-object", "sort-object",
+                  "group-object", "measure-object", "measure-command", "format-table", "format-list", "format-wide",
+                  "out-string", "out-host", "out-null", "convertfrom-json", "convertto-json", "convertfrom-csv",
+                  "convertto-csv", "get-date", "get-process", "get-service", "get-command", "get-help", "get-member",
+                  "get-variable", "resolve-path", "split-path", "join-path", "write-verbose", "write-warning",
+                  "write-error", "write-debug", "write-information", "start-sleep", "get-filehash", "get-alias",
+                  "compare-object", "get-unique", "get-job", "receive-job", "wait-job", "get-history", "clear-host",
+                  "get-psdrive", "get-module", "get-host", "get-culture", "get-uptime", "get-acl", "get-random",
+                  "pop-location", "test-connection", "get-ciminstance", "get-netipaddress", "get-executionpolicy"]
+
   - id: shell.builtins
     tier: low
     decision: allow
@@ -379,6 +405,17 @@ rules:
     tier: low
     decision: allow
     match: { kind: [file_write] }
+
+  - id: shell.write_outside_cwd
+    tier: medium
+    decision: escalate
+    message: The command writes outside the project directory.
+    match:
+      kind: [shell]
+      outside_cwd: true
+      path: ["**"]
+      path_not: ["/dev/null", "/dev/stdout", "/dev/stderr", "/dev/tty", "/dev/fd/**", "NUL", "nul",
+                 "/tmp/**", "/var/tmp/**", "/private/tmp/**", "/var/folders/**", "~/AppData/Local/Temp/**"]
 
   - id: files.write_outside_cwd
     tier: medium

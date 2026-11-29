@@ -21,6 +21,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/policy"
+	"github.com/EfraHdz-git/owlid/internal/presence"
 	"github.com/EfraHdz-git/owlid/internal/version"
 )
 
@@ -41,7 +42,13 @@ type Daemon struct {
 	hold         time.Duration
 	stateDir     string
 	mu           sync.Mutex
-	mode         config.Mode
+	mode         config.Mode // auto, or a manual desk/away override
+
+	// Presence: idle time from the OS; nil means unknown (treated as desk).
+	presence  presence.Detector
+	awayAfter time.Duration
+
+	uiURL string // the local web UI, with its session token (see api.go)
 }
 
 // New returns a daemon that records to store, in desk mode, with no notifier.
@@ -59,7 +66,8 @@ func New(store *audit.Store, log *slog.Logger) *Daemon {
 		machine:   host,
 		user:      name,
 		hold:      config.DefaultHold,
-		mode:      config.ModeDesk,
+		mode:      config.ModeAuto,
+		awayAfter: config.DefaultAwayAfter,
 		approvals: approval.NewManager(nil),
 	}
 }
@@ -99,6 +107,11 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 		return d.setMode(req.Mode)
 	case ipc.TypeApprovals:
 		return ipc.Response{Approvals: d.approvals.Open()}
+	case ipc.TypeUI:
+		if u := d.uiAddress(); u != "" {
+			return ipc.Response{URL: u}
+		}
+		return ipc.Response{Error: "the local UI is not running"}
 	case ipc.TypeResolve:
 		by := "local:" + d.user
 		if err := d.Resolve(req.ID, req.Approve, by, event.SurfaceLocalUI); err != nil {
@@ -111,14 +124,19 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 }
 
 func (d *Daemon) status() *ipc.Status {
-	s := &ipc.Status{Version: version.Get().Version, Mode: d.currentMode(), Notifier: d.notifierName}
+	eff := d.effective()
+	s := &ipc.Status{Version: version.Get().Version, Mode: eff.mode, Setting: d.currentMode(),
+		Presence: eff.presence, Notifier: d.notifierName, AwayAfterSeconds: int(d.awayAfter.Seconds())}
+	if eff.known {
+		s.IdleSeconds = int(eff.idle.Seconds())
+	}
 	s.Open = len(d.approvals.Open())
 	return s
 }
 
 func (d *Daemon) setMode(m config.Mode) ipc.Response {
-	if m != config.ModeDesk && m != config.ModeAway {
-		return ipc.Response{Error: "mode must be desk or away"}
+	if !m.Valid() {
+		return ipc.Response{Error: "mode must be auto, desk or away"}
 	}
 	if m == config.ModeAway && !d.remote {
 		return ipc.Response{Error: "away mode needs a notifier: run `owlid notify setup`, then restart the daemon"}
@@ -153,6 +171,7 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 	if tc.User == "" {
 		tc.User = d.user
 	}
+	tc.Presence = d.effective().presence // recorded in the audit for every call
 	dec := d.decide(ctx, tc)
 	dec.LatencyMS = d.now().Sub(start).Milliseconds()
 	if _, err := d.audit.Append(ctx, audit.Entry{Time: start, ToolCall: *tc, Decision: dec}); err != nil {
@@ -176,15 +195,17 @@ func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 		dec.Reason = "Owlid: approved earlier by " + by + " (one-time grant)"
 		return dec
 	}
-	if !d.remote || d.currentMode() != config.ModeAway {
-		if tc.Agent.NativePrompt() {
-			return dec // the agent asks its user (desk mode)
-		}
-		return parkLocally(dec, d.approvals.Park(tc, v.Hit), v.Hit)
+	if !d.remote || d.effective().mode != config.ModeAway {
+		return d.atDesk(dec, tc, v.Hit)
 	}
 
-	req, out, err := d.approvals.Escalate(ctx, tc, v.Hit, d.hold)
+	req, out, back, err := d.escalateRemote(ctx, tc, v.Hit)
 	switch {
+	case back:
+		d.log.Info("user is back; request moved from remote to desk", "id", req.ID)
+		dec = d.atDesk(dec, tc, v.Hit)
+		dec.Reason = "Welcome back. " + dec.Reason
+		return dec
 	case err != nil:
 		d.log.Error("notify failed; falling back to the native prompt", "err", err)
 		return dec
@@ -204,6 +225,15 @@ func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 		dec.Reason = "Owlid: the user denied this action (" + out.By + ")"
 	}
 	return dec
+}
+
+// atDesk answers an escalation while the user is at the machine: the agent's
+// native prompt, or a local park for agents that have none.
+func (d *Daemon) atDesk(dec event.Decision, tc *event.ToolCall, h policy.Hit) event.Decision {
+	if tc.NativePrompt() {
+		return dec
+	}
+	return parkLocally(dec, d.approvals.Park(tc, h), h)
 }
 
 // toDecision maps a policy verdict to what the agent is told when no remote

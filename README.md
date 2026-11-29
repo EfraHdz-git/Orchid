@@ -8,7 +8,7 @@
 
 ## Why
 
-Developers now run many agents at once (Claude Code, Codex, Gemini CLI, Cursor) across several machines. Each one either interrupts constantly or runs with permissions nobody is watching. Owlid sits on the hooks those agents already expose and makes one decision per action:
+Developers now run many agents at once (Claude Code, Codex, Cursor, Antigravity) across several machines. Each one either interrupts constantly or runs with permissions nobody is watching. Owlid sits on the hooks those agents already expose and makes one decision per action:
 
 1. **Rules** decide the obvious cases instantly and explainably. Shell commands are parsed into a syntax tree, so `ls; git push --force` cannot hide behind `ls`.
 2. **A lead agent** (optional, bring your own model) explains, triages and answers routine questions.

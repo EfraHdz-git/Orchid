@@ -1,0 +1,148 @@
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func agentHook(t *testing.T, agent string, payload any) map[string]string {
+	t.Helper()
+	data, _ := json.Marshal(payload)
+	stdin = strings.NewReader(string(data))
+	t.Cleanup(func() { stdin = os.Stdin })
+	code, out, errOut := run("hook", agent, "--timeout", "10")
+	if code != ExitOK {
+		t.Fatalf("hook exit %d: %s", code, errOut)
+	}
+	var resp map[string]string
+	if err := json.Unmarshal([]byte(out), &resp); err != nil {
+		t.Fatalf("%s must always print a decision, got %q: %v", agent, out, err)
+	}
+	return resp
+}
+
+func cursorShell(t *testing.T, cmd, cwd string) map[string]string {
+	return agentHook(t, "cursor", map[string]any{
+		"hook_event_name": "beforeShellExecution", "conversation_id": "cur-1", "command": cmd, "cwd": cwd,
+	})
+}
+
+func TestCursorThroughDaemon(t *testing.T) {
+	dir := shortHome(t)
+	startDaemon(t, dir)
+	cwd := t.TempDir()
+	if r := cursorShell(t, "go test ./...", cwd); r["permission"] != "allow" {
+		t.Fatalf("safe shell: %v", r)
+	}
+	if r := cursorShell(t, "git push --force", cwd); r["permission"] != "ask" {
+		t.Fatalf("shell escalation at the desk goes to Cursor's prompt: %v", r)
+	}
+	// Reads have no native prompt: a secret is denied outright.
+	r := agentHook(t, "cursor", map[string]any{
+		"hook_event_name": "beforeReadFile", "file_path": filepath.Join(cwd, ".env"), "content": "K=1", "workspace_roots": []string{cwd},
+	})
+	if r["permission"] != "deny" || !strings.Contains(r["agent_message"], "secrets") {
+		t.Fatalf("read .env: %v", r)
+	}
+}
+
+func TestCursorOffline(t *testing.T) {
+	shortHome(t) // no daemon
+	cwd := t.TempDir()
+	if r := cursorShell(t, "cat .env", cwd); r["permission"] != "deny" {
+		t.Fatalf("critical deny offline: %v", r)
+	}
+	if r := cursorShell(t, "git push --force", cwd); r["permission"] != "ask" {
+		t.Fatalf("offline shell falls back to Cursor's prompt: %v", r)
+	}
+}
+
+func TestAntigravityThroughDaemon(t *testing.T) {
+	dir := shortHome(t)
+	startDaemon(t, dir)
+	cwd := t.TempDir()
+	call := func(name string, args map[string]any) string {
+		return agentHook(t, "antigravity", map[string]any{
+			"conversationId": "ag-1", "workspacePaths": []string{cwd}, "toolCall": map[string]any{"name": name, "args": args},
+		})["decision"]
+	}
+	if got := call("run_command", map[string]any{"CommandLine": "go test ./..."}); got != "auto_approve" {
+		t.Fatalf("safe: %q", got)
+	}
+	if got := call("run_command", map[string]any{"CommandLine": "git push --force"}); got != "force_ask" {
+		t.Fatalf("escalation: %q", got)
+	}
+	if got := call("view_file", map[string]any{"AbsolutePath": filepath.Join(cwd, ".env")}); got != "deny" {
+		t.Fatalf("secret: %q", got)
+	}
+}
+
+func writeHooks(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestInitCursor(t *testing.T) {
+	exe := fakeExe(t)
+	file := filepath.Join(t.TempDir(), "hooks.json")
+	writeHooks(t, file, `{"version":1,"hooks":{"afterFileEdit":[{"command":"fmt"}],"beforeShellExecution":[{"command":"mine"}]}}`)
+	for range 2 { // idempotent
+		if code, _, errOut := run("init", "cursor", "--settings", file, "--exe", exe); code != ExitOK {
+			t.Fatal(errOut)
+		}
+	}
+	s := readFile(t, file)
+	if strings.Count(s, "hook cursor") != 4 || !strings.Contains(s, `"mine"`) || !strings.Contains(s, `"fmt"`) || !strings.Contains(s, `"failClosed": true`) {
+		t.Fatalf("cursor hooks.json:\n%s", s)
+	}
+	if l, _, d := checkJSONHook("cursor", file); l != levelOK {
+		t.Fatalf("doctor: %s", d)
+	}
+	if code, _, errOut := run("uninstall", "cursor", "--settings", file); code != ExitOK {
+		t.Fatal(errOut)
+	}
+	if s := readFile(t, file); strings.Contains(s, "hook cursor") || !strings.Contains(s, `"mine"`) || strings.Contains(s, "preToolUse") {
+		t.Fatalf("after uninstall:\n%s", s)
+	}
+	if l, _, _ := checkJSONHook("cursor", file); l != levelFail {
+		t.Fatal("doctor must fail once the hook is removed")
+	}
+}
+
+func TestInitAntigravity(t *testing.T) {
+	exe := fakeExe(t)
+	file := filepath.Join(t.TempDir(), "config", "hooks.json")
+	writeHooks(t, file, `{"lint":{"enabled":true,"PostToolUse":[]}}`)
+	if code, out, errOut := run("init", "antigravity", "--settings", file, "--exe", exe); code != ExitOK || !strings.Contains(out, "/hooks") {
+		t.Fatal(out, errOut)
+	}
+	if s := readFile(t, file); !strings.Contains(s, `"lint"`) || strings.Count(s, "hook antigravity") != 1 {
+		t.Fatalf("antigravity hooks.json:\n%s", s)
+	}
+	if l, _, d := checkJSONHook("antigravity", file); l != levelOK {
+		t.Fatalf("doctor: %s", d)
+	}
+	if code, _, errOut := run("uninstall", "antigravity", "--settings", file); code != ExitOK {
+		t.Fatal(errOut)
+	}
+	if s := readFile(t, file); strings.Contains(s, "owlid") || !strings.Contains(s, `"lint"`) {
+		t.Fatalf("after uninstall:\n%s", s)
+	}
+}

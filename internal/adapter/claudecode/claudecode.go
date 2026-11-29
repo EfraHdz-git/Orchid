@@ -85,6 +85,9 @@ func normalize(kind event.Kind, tool string, in map[string]any, cwd string) even
 	switch kind {
 	case event.KindShell:
 		n.Command = str(in, "command")
+		if tool == "PowerShell" {
+			n.Shell = "powershell"
+		}
 	case event.KindFileRead, event.KindFileWrite:
 		for _, key := range []string{"file_path", "notebook_path", "path"} {
 			if p := str(in, key); p != "" {
@@ -93,6 +96,15 @@ func normalize(kind event.Kind, tool string, in map[string]any, cwd string) even
 		}
 		if len(n.Paths) == 0 && (tool == "Glob" || tool == "Grep") && cwd != "" {
 			n.Paths = []string{cwd} // searches default to the working directory
+		}
+		if g := str(in, "glob"); g != "" && tool == "Grep" {
+			// A Grep glob names the files whose contents are read ("*.go",
+			// ".env*"); policy checks it as a path pattern under the search root.
+			base := cwd
+			if len(n.Paths) > 0 {
+				base = n.Paths[0]
+			}
+			n.Paths = append(n.Paths, strings.TrimSuffix(base, "/")+"/"+g)
 		}
 	case event.KindWeb:
 		if u := str(in, "url"); u != "" {

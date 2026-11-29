@@ -8,6 +8,9 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
+// ShellPowerShell marks a PowerShell command (event.Normalized.Shell).
+const ShellPowerShell = "powershell"
+
 // Opaque shell constructs escalate under this built-in rule id.
 const OpaqueRuleID = "builtin.shell.opaque"
 
@@ -54,12 +57,19 @@ func NewEvaluator(p *Policy) *Evaluator {
 func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 	e := &env{cwd: slashClean(tc.Cwd), home: ev.home, caseInsensitive: ev.caseInsensitive}
 	if tc.Kind != event.KindShell {
-		return Verdict{Hit: ev.decide(func(r *Rule) (bool, bool) { return r.matchesCall(tc, e), false }, false)}
+		return Verdict{Hit: ev.decide(func(r *Rule) (bool, bool) { return r.matchesCall(tc, e) }, false)}
 	}
 
-	commands := AnalyzeShell(tc.Normalized.Command)
+	var commands []Command
+	if tc.Normalized.Shell == ShellPowerShell {
+		commands = AnalyzePowerShell(tc.Normalized.Command)
+	} else {
+		commands = AnalyzeShell(tc.Normalized.Command)
+	}
 	if len(commands) == 0 {
-		return Verdict{Hit: ev.fallback()}
+		// Nothing runs: only assignments or comments. Risky assignments
+		// (LD_PRELOAD, a writable PATH entry) produce their own commands.
+		return Verdict{Hit: Hit{Decision: Allow, Tier: event.TierLow, Message: "Nothing runs."}}
 	}
 	var v Verdict
 	decided := false
@@ -69,6 +79,13 @@ func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 		if c.Opaque != "" {
 			o := ev.policy.Opaque
 			h = Hit{Decision: o.Decision, Tier: o.Tier, RuleID: OpaqueRuleID, Message: c.Opaque}
+			// Paths an opaque command names (from a heredoc program, say) are
+			// still checked: a relaxed opaque verdict never silences a path rule.
+			if len(c.Paths) > 0 || len(c.Globs) > 0 {
+				if r := ev.decide(func(r *Rule) (bool, bool) { return r.matchesCommand(tc, c, e) }, true); r.RuleID != "" && moreSevere(r, h) {
+					h = r
+				}
+			}
 		} else {
 			h = ev.decide(func(r *Rule) (bool, bool) { return r.matchesCommand(tc, c, e) }, c.RedirectOnly)
 		}
