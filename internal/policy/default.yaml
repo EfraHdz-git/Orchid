@@ -248,6 +248,21 @@ rules:
                   "ps", "seq", "nl", "column", "md5sum", "sha1sum", "sha256sum", "base64", "xxd", "od", "awk", "sed", "tee",
                   "command"]
 
+  - id: pwsh.read_only
+    tier: low
+    decision: allow
+    match:
+      command:
+        program: ["get-item", "get-itemproperty", "select-object", "where-object", "foreach-object", "sort-object",
+                  "group-object", "measure-object", "measure-command", "format-table", "format-list", "format-wide",
+                  "out-string", "out-host", "out-null", "convertfrom-json", "convertto-json", "convertfrom-csv",
+                  "convertto-csv", "get-date", "get-process", "get-service", "get-command", "get-help", "get-member",
+                  "get-variable", "resolve-path", "split-path", "join-path", "write-verbose", "write-warning",
+                  "write-error", "write-debug", "write-information", "start-sleep", "get-filehash", "get-alias",
+                  "compare-object", "get-unique", "get-job", "receive-job", "wait-job", "get-history", "clear-host",
+                  "get-psdrive", "get-module", "get-host", "get-culture", "get-uptime", "get-acl", "get-random",
+                  "pop-location", "test-connection", "get-ciminstance", "get-netipaddress", "get-executionpolicy"]
+
   - id: shell.builtins
     tier: low
     decision: allow

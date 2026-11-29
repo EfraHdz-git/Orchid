@@ -44,7 +44,7 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 - [x] Presence detection: idle time from the OS (Windows GetLastInputInfo, macOS ioreg, Linux xprintidle); `auto` mode by default with a configurable `away_after`; `owlid away`/`desk` become manual overrides; a remote request is withdrawn and moved to the desk when the user returns; presence recorded on every audit entry.
 - Attention router (waiting sessions, repeated failures, cross-session file conflicts).
 - Local UI (embedded React): sessions, pending, audit, policy tester.
-- PowerShell analyzer.
+- [x] PowerShell analyzer: cmdlets translated to the rule vocabulary; aliases, abbreviated parameters, script blocks, Invoke-Expression and -EncodedCommand analyzed; 40-case corpus and a fuzz target.
 
 **Exit:** the same policy governs Claude Code and Codex sessions; a `junior` profile cannot loosen its rules locally; at the desk Owlid stays quiet except for meaningful signals.
 

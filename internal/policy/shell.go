@@ -203,10 +203,8 @@ func (a *analyzer) expand(text string, args []Arg) []Command {
 		}
 		return analyze(src, a.depth+1, a.sc)
 	case prog == "pwsh" || prog == "powershell":
-		for _, x := range args[1:] {
-			if v := strings.ToLower(x.Value); v == "-c" || v == "-command" || v == "-encodedcommand" || v == "-e" {
-				return []Command{opaque(text, "PowerShell command strings are not analyzed yet")}
-			}
+		if out, ok := powerShellFromBash(text, args[1:], a.depth); ok {
+			return out
 		}
 	}
 	return []Command{cmd}

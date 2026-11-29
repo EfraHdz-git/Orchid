@@ -85,6 +85,9 @@ func normalize(kind event.Kind, tool string, in map[string]any, cwd string) even
 	switch kind {
 	case event.KindShell:
 		n.Command = str(in, "command")
+		if tool == "PowerShell" {
+			n.Shell = "powershell"
+		}
 	case event.KindFileRead, event.KindFileWrite:
 		for _, key := range []string{"file_path", "notebook_path", "path"} {
 			if p := str(in, key); p != "" {

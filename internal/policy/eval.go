@@ -8,6 +8,9 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
+// ShellPowerShell marks a PowerShell command (event.Normalized.Shell).
+const ShellPowerShell = "powershell"
+
 // Opaque shell constructs escalate under this built-in rule id.
 const OpaqueRuleID = "builtin.shell.opaque"
 
@@ -57,7 +60,12 @@ func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
 		return Verdict{Hit: ev.decide(func(r *Rule) (bool, bool) { return r.matchesCall(tc, e) }, false)}
 	}
 
-	commands := AnalyzeShell(tc.Normalized.Command)
+	var commands []Command
+	if tc.Normalized.Shell == ShellPowerShell {
+		commands = AnalyzePowerShell(tc.Normalized.Command)
+	} else {
+		commands = AnalyzeShell(tc.Normalized.Command)
+	}
 	if len(commands) == 0 {
 		// Nothing runs: only assignments or comments. Risky assignments
 		// (LD_PRELOAD, a writable PATH entry) produce their own commands.

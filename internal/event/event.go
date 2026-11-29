@@ -80,9 +80,11 @@ type Repo struct {
 
 // Normalized holds the parts of a tool call that policies evaluate.
 type Normalized struct {
-	Command string   `json:"command,omitempty"`
-	Paths   []string `json:"paths,omitempty"`
-	URLs    []string `json:"urls,omitempty"`
+	Command string `json:"command,omitempty"`
+	// Shell is the dialect of Command: "" (POSIX shell) or "powershell".
+	Shell string   `json:"shell,omitempty"`
+	Paths []string `json:"paths,omitempty"`
+	URLs  []string `json:"urls,omitempty"`
 }
 
 // ToolCall is one action an agent wants to take.

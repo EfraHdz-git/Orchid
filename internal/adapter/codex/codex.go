@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"runtime"
 	"strings"
 	"time"
 
@@ -65,6 +66,11 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 	switch {
 	case in.ToolName == "Bash":
 		tc.Kind, tc.Normalized.Command = event.KindShell, command
+		if runtime.GOOS == "windows" {
+			// Verified live: on Windows Codex runs its shell commands through
+			// powershell.exe -Command, so the text is PowerShell.
+			tc.Normalized.Shell = "powershell"
+		}
 	case in.ToolName == "apply_patch" || in.ToolName == "Edit" || in.ToolName == "Write":
 		// A patch whose files cannot be found is treated as an unknown action
 		// rather than a harmless write, so protected-path rules are not skipped.

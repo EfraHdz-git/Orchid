@@ -261,7 +261,7 @@ presence:
 
 Shell commands are parsed into a syntax tree (`mvdan.cc/sh`), not matched as strings. Every simple command in the tree is evaluated, including those inside `;`, `&&`, `||`, pipes, subshells, command substitution, `xargs`, `sh -c`, `bash -c` and `eval` (recursively, depth-limited). A command is allowed only if **every** part is allowed. Constructs that cannot be analyzed statically (dynamic `eval`, unknown interpreters fed from stdin) escalate.
 
-PowerShell gets a smaller dedicated analyzer for common cmdlets; anything it cannot classify escalates.
+PowerShell has its own analyzer (Claude Code's PowerShell tool, Codex on Windows, and `pwsh -Command` / `-EncodedCommand` invoked from a POSIX shell). It understands pipelines, script blocks, subexpressions, both string styles and here-strings, the call operators, aliases and abbreviated parameter names, and **translates cmdlets into the vocabulary the rules already use** (`Remove-Item -Recurse` becomes `rm -r`, `Get-Content` becomes `cat`, `Set-Content` a write, `Invoke-WebRequest` a network fetch), so every rule applies without a PowerShell copy. `Invoke-Expression` of a literal and `-EncodedCommand` are analyzed recursively; .NET calls (`[IO.File]::WriteAllText`) contribute their path arguments; provider drives (`HKCU:`) count as outside the project; a variable is never treated as a parameter name (PowerShell binds variables as values). Anything it cannot follow is opaque.
 
 ### 7.4 Offline enforcement
 
