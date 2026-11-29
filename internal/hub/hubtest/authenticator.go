@@ -76,8 +76,11 @@ func (a *Authenticator) Create(optionsJSON []byte) ([]byte, error) {
 		return nil, err
 	}
 	a.handle = handle
-	pub := a.key.PublicKey
-	cose, _ := cbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: pad32(pub.X.Bytes()), -3: pad32(pub.Y.Bytes())})
+	pub, err := a.key.PublicKey.Bytes() // uncompressed: 0x04 || X || Y
+	if err != nil {
+		return nil, err
+	}
+	cose, _ := cbor.Marshal(map[int]any{1: 2, 3: -7, -1: 1, -2: pub[1:33], -3: pub[33:65]})
 	attested := make([]byte, 16) // AAGUID
 	attested = binary.BigEndian.AppendUint16(attested, uint16(len(a.credID)))
 	attested = append(attested, a.credID...)
@@ -115,11 +118,4 @@ func (a *Authenticator) Get(optionsJSON []byte) ([]byte, error) {
 			"signature": b64.EncodeToString(sig), "userHandle": b64.EncodeToString(a.handle),
 		},
 	})
-}
-
-func pad32(b []byte) []byte {
-	if len(b) >= 32 {
-		return b
-	}
-	return append(make([]byte, 32-len(b)), b...)
 }
