@@ -44,6 +44,7 @@ func commands() []command {
 		{name: "deny", summary: "Deny a request: owlid deny <id>", run: runResolve(false)},
 		{name: "notify", summary: "Set up or test notifications (ntfy, WhatsApp)", run: runNotify},
 		{name: "service", summary: "Start the daemon at logon: install, uninstall, status", run: runService},
+		{name: "ui", summary: "Open the local web UI (approvals, activity, sessions, policy tester)", run: runUI},
 		{name: "profile", summary: "Choose a policy profile: admin, staff, senior, junior", run: runProfile},
 		{name: "doctor", summary: "Check health (exit 0 healthy, 1 degraded, 2 unhealthy)", run: runDoctor},
 		{name: "policy", summary: "Test and validate policies: owlid policy test \"<cmd>\"", run: runPolicy},

@@ -134,7 +134,9 @@ No session is resumed or written to externally (no `--resume` races). For backgr
 
 #### 5.2.5 Local UI
 
-React + Vite single-page app compiled into the binary (`go:embed`) and served on `localhost`. Screens: live sessions, pending items, audit search, and a policy tester ("would this command be allowed?").
+Plain HTML, CSS and JavaScript embedded in the binary (`go:embed`), so `go install` needs no Node toolchain; served on `127.0.0.1:7781` (`ui_port` in config.yaml, -1 disables it) and opened with `owlid ui`. Screens: overview (mode and presence, profile, notifiers, open approvals, autonomy rate, audit integrity), approvals with Approve/Deny, activity (the audit log with search, filters and a details drawer), sessions, and a policy tester for POSIX shell and PowerShell.
+
+Security: loopback only; requests with a foreign `Host` (DNS rebinding) or `Origin` are refused; every API call needs a random session token that exists only in the daemon's memory and reaches the browser through `owlid ui` in a URL fragment; `owlid ui` is a critical self-control command for agents; a strict Content-Security-Policy forbids inline scripts, and agent-controlled text is only ever inserted as text. Limit: a process running as the same user with arbitrary code execution could reach the daemon as the user can, so local approval surfaces are as strong as the gate on agents' code execution; approvals that need a credential the agent never holds (passkeys) arrive with the hub.
 
 ### 5.3 Hub: `owlid hub`
 

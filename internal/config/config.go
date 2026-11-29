@@ -29,9 +29,11 @@ type Config struct {
 	HoldTimeout string `yaml:"hold_timeout,omitempty"`
 	// AwayAfter is the idle time (Go duration) after which auto mode treats
 	// the developer as away. Empty means DefaultAwayAfter.
-	AwayAfter string    `yaml:"away_after,omitempty"`
-	Ntfy      *Ntfy     `yaml:"ntfy,omitempty"`
-	WhatsApp  *WhatsApp `yaml:"whatsapp,omitempty"`
+	AwayAfter string `yaml:"away_after,omitempty"`
+	// UIPort is the loopback port of the local web UI (default 7781; -1 disables it).
+	UIPort   int       `yaml:"ui_port,omitempty"`
+	Ntfy     *Ntfy     `yaml:"ntfy,omitempty"`
+	WhatsApp *WhatsApp `yaml:"whatsapp,omitempty"`
 }
 
 // WhatsApp configures notifications through the WhatsApp Business Cloud API.

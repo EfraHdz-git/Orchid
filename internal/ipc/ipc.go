@@ -28,6 +28,7 @@ const (
 	TypeSetMode   = "set_mode"
 	TypeApprovals = "approvals"
 	TypeResolve   = "resolve"
+	TypeUI        = "ui"
 )
 
 // Request is sent by a client.
@@ -57,6 +58,7 @@ type Response struct {
 	Version   string             `json:"version,omitempty"`
 	Status    *Status            `json:"status,omitempty"`
 	Approvals []approval.Request `json:"approvals,omitempty"`
+	URL       string             `json:"url,omitempty"` // ui: the local web UI address
 	Error     string             `json:"error,omitempty"`
 }
 

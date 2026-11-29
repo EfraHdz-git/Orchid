@@ -47,6 +47,8 @@ type Daemon struct {
 	// Presence: idle time from the OS; nil means unknown (treated as desk).
 	presence  presence.Detector
 	awayAfter time.Duration
+
+	uiURL string // the local web UI, with its session token (see api.go)
 }
 
 // New returns a daemon that records to store, in desk mode, with no notifier.
@@ -105,6 +107,11 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 		return d.setMode(req.Mode)
 	case ipc.TypeApprovals:
 		return ipc.Response{Approvals: d.approvals.Open()}
+	case ipc.TypeUI:
+		if u := d.uiAddress(); u != "" {
+			return ipc.Response{URL: u}
+		}
+		return ipc.Response{Error: "the local UI is not running"}
 	case ipc.TypeResolve:
 		by := "local:" + d.user
 		if err := d.Resolve(req.ID, req.Approve, by, event.SurfaceLocalUI); err != nil {

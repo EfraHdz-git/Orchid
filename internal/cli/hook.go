@@ -24,6 +24,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/paths"
 	"github.com/EfraHdz-git/owlid/internal/policy"
 	"github.com/EfraHdz-git/owlid/internal/presence"
+	"github.com/EfraHdz-git/owlid/internal/ui"
 )
 
 // stdin is replaceable in tests.
@@ -168,6 +169,7 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 	d := daemon.New(store, log)
 	d.SetPresence(presence.System(), 0)
 	enableNotifier(ctx, d, dir, log)
+	startUI(ctx, d, store, dir, log)
 	log.Info("owlid daemon listening", "socket", sock, "state", dir)
 	if err := ipc.Serve(ctx, l, d.Handle); err != nil {
 		log.Error("serve", "err", err)
@@ -212,6 +214,29 @@ func buildChannels(cfg *config.Config, machine string) notify.Multi {
 		m = append(m, notify.Named{Name: "whatsapp", Channel: notify.NewWhatsApp(*cfg.WhatsApp, machine)})
 	}
 	return m
+}
+
+// startUI serves the local web UI on loopback unless ui_port is -1.
+func startUI(ctx context.Context, d *daemon.Daemon, store *audit.Store, dir string, log *slog.Logger) {
+	port := ui.DefaultPort
+	if cfg, err := config.Load(dir); err == nil && cfg.UIPort != 0 {
+		port = cfg.UIPort
+	}
+	if port < 0 {
+		return
+	}
+	srv, err := ui.New(d, store, dir, port, log)
+	if err != nil {
+		log.Error("local UI", "err", err)
+		return
+	}
+	d.SetUIURL(srv.URL())
+	go func() {
+		if err := srv.Serve(ctx); err != nil {
+			log.Error("local UI stopped", "err", err, "port", port)
+		}
+	}()
+	log.Info("local UI available; open it with `owlid ui`", "port", port)
 }
 
 func hostname() string {
