@@ -40,13 +40,16 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 - [x] Profiles: built-in packs `admin`, `staff`, `senior`, `junior` (`owlid profile list|show|use|clear`), **locked layers** (user and repo layers can tighten, never loosen), `allow:` and `route:` in the policy schema, `approvers` on escalations.
 - [x] Protocol: `approvers` on rules, verdicts and decisions; `requester` on approval requests; the requester cannot approve a routed request (role checks on the approver arrive with hub identities).
 - [x] Codex CLI adapter (`owlid init codex`): no-native-prompt agents park escalations locally instead of receiving `ask`.
-- Adapters: Gemini CLI, Cursor; `owlid run` and shims.
+- [x] Cursor adapter (`owlid init cursor`): shell, MCP, file reads, edits, deletes, searches and subagents; installed `failClosed`; contract-tested, not yet live-validated.
+- [x] Antigravity CLI adapter (`owlid init antigravity`; Antigravity CLI replaced Gemini CLI on 2026-06-18): all tools, `force_ask` for escalations; contract-tested, not yet live-validated.
+- [x] `owlid doctor` checks every installed agent's hook; tamper rules cover Cursor and Antigravity hook files (user and workspace).
+- `owlid run` and shims.
 - [x] Presence detection: idle time from the OS (Windows GetLastInputInfo, macOS ioreg, Linux xprintidle); `auto` mode by default with a configurable `away_after`; `owlid away`/`desk` become manual overrides; a remote request is withdrawn and moved to the desk when the user returns; presence recorded on every audit entry.
 - Attention router (waiting sessions, repeated failures, cross-session file conflicts).
 - [x] Local web UI (`owlid ui`): overview, approvals, activity, sessions, policy tester; loopback, Host/Origin checks, in-memory session token, strict CSP; no Node toolchain (plain HTML/JS embedded).
 - [x] PowerShell analyzer: cmdlets translated to the rule vocabulary; aliases, abbreviated parameters, script blocks, Invoke-Expression and -EncodedCommand analyzed; 40-case corpus and a fuzz target.
 
-**Exit:** the same policy governs Claude Code and Codex sessions; a `junior` profile cannot loosen its rules locally; at the desk Owlid stays quiet except for meaningful signals.
+**Exit:** the same policy governs Claude Code, Codex, Cursor and Antigravity sessions; a `junior` profile cannot loosen its rules locally; at the desk Owlid stays quiet except for meaningful signals.
 
 ## Phase 3: Hub, identity and supervisor approval
 - `owlid hub`, device enrollment, outbound gateway, outbox delivery.

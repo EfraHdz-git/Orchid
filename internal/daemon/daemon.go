@@ -230,7 +230,7 @@ func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 // atDesk answers an escalation while the user is at the machine: the agent's
 // native prompt, or a local park for agents that have none.
 func (d *Daemon) atDesk(dec event.Decision, tc *event.ToolCall, h policy.Hit) event.Decision {
-	if tc.Agent.NativePrompt() {
+	if tc.NativePrompt() {
 		return dec
 	}
 	return parkLocally(dec, d.approvals.Park(tc, h), h)

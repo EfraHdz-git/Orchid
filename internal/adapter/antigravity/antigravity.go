@@ -1,0 +1,123 @@
+// Package antigravity translates Google Antigravity CLI (agy) PreToolUse
+// hooks to Owlid's canonical events and back. Antigravity CLI replaced
+// Gemini CLI for many users on 2026-06-18, with a new hook schema.
+//
+// Contract (antigravity.google/docs/hooks, read 2026-11-29; contract-tested,
+// not yet live-validated): ~/.gemini/config/hooks.json holds named hook
+// groups, {"owlid": {"enabled": true, "PreToolUse": [{"matcher", "hooks":
+// [{"command", "timeout" (seconds)}]}]}}. stdin is camelCase with
+// toolCall {name, args}. Decisions: allow (no opinion: the next hook or the
+// default policy decides), auto_approve, ask, force_ask, deny. Exit codes and
+// failure behavior are not documented, so this adapter always prints an
+// explicit decision.
+package antigravity
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/EfraHdz-git/owlid/internal/event"
+)
+
+// ErrNotGated means the payload carries no tool call.
+var ErrNotGated = errors.New("not a PreToolUse payload")
+
+type hookInput struct {
+	ConversationID string   `json:"conversationId"`
+	WorkspacePaths []string `json:"workspacePaths"`
+	ToolCall       *struct {
+		Name string          `json:"name"`
+		Args json.RawMessage `json:"args"`
+	} `json:"toolCall"`
+}
+
+// Parse reads an Antigravity hook payload and returns the canonical tool call.
+func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
+	var in hookInput
+	if err := json.NewDecoder(r).Decode(&in); err != nil {
+		return nil, fmt.Errorf("decode hook input: %w", err)
+	}
+	if in.ToolCall == nil || in.ToolCall.Name == "" {
+		return nil, ErrNotGated
+	}
+	var args map[string]any
+	_ = json.Unmarshal(in.ToolCall.Args, &args)
+	str := func(k string) string { s, _ := args[k].(string); return s }
+	tc := &event.ToolCall{
+		ID: event.NewID(now), Time: now.UTC(), Agent: event.AgentAntigravity, SessionID: in.ConversationID,
+		Tool: in.ToolCall.Name, Presence: event.PresenceUnknown, Input: in.ToolCall.Args,
+	}
+	if len(in.WorkspacePaths) > 0 {
+		tc.Cwd = in.WorkspacePaths[0]
+	}
+	paths := func(keys ...string) {
+		for _, k := range keys {
+			if p := str(k); p != "" {
+				tc.Normalized.Paths = append(tc.Normalized.Paths, p)
+			}
+		}
+	}
+	switch name := in.ToolCall.Name; {
+	case name == "run_command":
+		tc.Kind, tc.Normalized.Command = event.KindShell, str("CommandLine")
+		if c := str("Cwd"); c != "" {
+			tc.Cwd = c
+		}
+		if runtime.GOOS == "windows" {
+			tc.Normalized.Shell = "powershell"
+		}
+	case name == "write_to_file" || name == "replace_file_content" || name == "multi_replace_file_content":
+		tc.Kind = event.KindFileWrite
+		paths("TargetFile")
+	case name == "view_file" || name == "list_dir" || name == "find_by_name" || name == "grep_search":
+		tc.Kind = event.KindFileRead
+		paths("AbsolutePath", "DirectoryPath", "SearchDirectory", "SearchPath")
+		if p := str("Pattern"); p != "" && len(tc.Normalized.Paths) > 0 {
+			tc.Normalized.Paths = append(tc.Normalized.Paths, strings.TrimSuffix(tc.Normalized.Paths[0], "/")+"/"+p)
+		}
+	case name == "search_web" || name == "read_url_content":
+		tc.Kind = event.KindWeb
+		if u := str("Url"); u != "" {
+			tc.Normalized.URLs = []string{u}
+		}
+	case name == "invoke_subagent" || name == "define_subagent":
+		tc.Kind = event.KindSpawnAgent
+	case name == "ask_question":
+		tc.Kind = event.KindQuestion
+	case strings.HasPrefix(name, "mcp"):
+		tc.Kind = event.KindMCP
+	default:
+		tc.Kind = event.KindOther
+	}
+	return tc, nil
+}
+
+type hookOutput struct {
+	Decision string `json:"decision"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+// Render always writes an explicit decision. Owlid's allow is auto_approve
+// (skip the prompt Owlid already decided, still honoring the user's explicit
+// rules); an escalation is force_ask (a cached "Always Allow" must not
+// answer it); no decision is allow (Antigravity's default policy decides).
+func Render(w io.Writer, tc *event.ToolCall, d *event.Decision) error {
+	out := hookOutput{Decision: "deny"}
+	switch {
+	case d == nil:
+		out.Decision = "allow"
+	case d.Outcome == event.OutcomeAllow:
+		out.Decision = "auto_approve"
+	case d.Outcome == event.OutcomeAsk && tc != nil && tc.NativePrompt():
+		out.Decision = "force_ask"
+	}
+	if d != nil && d.Outcome != event.OutcomeAllow {
+		out.Reason = d.Reason
+	}
+	return json.NewEncoder(w).Encode(out)
+}

@@ -13,7 +13,6 @@ import (
 
 	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/config"
-	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 	"github.com/EfraHdz-git/owlid/internal/policy"
@@ -41,11 +40,7 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 	}
 	cwd, _ := os.Getwd()
 	home, _ := os.UserHomeDir()
-	codexHooks, _ := agentSettings(string(event.AgentCodex), home)
-	if _, err := os.Stat(filepath.Dir(codexHooks)); err != nil {
-		codexHooks = "" // Codex is not installed: nothing to check
-	}
-	checks := doctorChecks(cwd, filepath.Join(home, ".claude", "settings.json"), codexHooks)
+	checks := doctorChecks(cwd, filepath.Join(home, ".claude", "settings.json"), installedAgentHooks(home))
 	worst := levelOK
 	for _, c := range checks {
 		label := [...]string{"ok  ", "warn", "FAIL"}[c.level]
@@ -56,7 +51,7 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 	return int(worst)
 }
 
-func doctorChecks(cwd, claudeSettings, codexHooks string) []check {
+func doctorChecks(cwd, claudeSettings string, agentHooks map[string]string) []check {
 	dir, err := paths.Dir()
 	if err != nil {
 		return []check{{levelFail, "state dir", err.Error()}}
@@ -90,9 +85,7 @@ func doctorChecks(cwd, claudeSettings, codexHooks string) []check {
 	}
 
 	add(checkHook(claudeSettings))
-	if codexHooks != "" {
-		add(checkCodexHook(codexHooks, runtime.GOOS))
-	}
+	out = append(out, agentHookChecks(agentHooks, runtime.GOOS)...)
 
 	if cfg, err := config.Load(dir); err != nil {
 		add(levelWarn, "config", "%v", err)

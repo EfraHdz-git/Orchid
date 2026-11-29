@@ -5,7 +5,7 @@
 
 ## 1. Purpose
 
-AI coding agents are most useful when they run unattended and most dangerous at the same moment. Developers now run many agents at once (Claude Code, Codex, Gemini CLI, Cursor) across several machines, and every one of them either interrupts constantly or runs with permissions nobody is watching.
+AI coding agents are most useful when they run unattended and most dangerous at the same moment. Developers now run many agents at once (Claude Code, Codex, Cursor, Antigravity) across several machines, and every one of them either interrupts constantly or runs with permissions nobody is watching.
 
 **Owlid is an open-source supervision layer for AI coding agents.** It sits on the hooks that agents already expose and decides, for every action:
 
@@ -48,7 +48,7 @@ flowchart LR
   subgraph M["Developer machine (one daemon per user)"]
     A1["Claude Code"] --> H["owlid hook &lt;agent&gt;"]
     A2["Codex CLI"] --> H
-    A3["Gemini CLI"] --> H
+    A3["Antigravity CLI"] --> H
     A4["Cursor"] --> H
     A5["other CLIs via owlid run / shims"] --> D
     H -- "local IPC" --> D["owlid daemon<br/>policy · lead agent · approvals<br/>audit (SQLite) · outbox · local UI"]
@@ -166,7 +166,7 @@ Optional server. One binary plus Postgres (SQLite for single-user). Can be **sel
 ```yaml
 ToolCall:
   id: ulid
-  agent: claude-code | codex | gemini-cli | cursor | shim
+  agent: claude-code | codex | cursor | antigravity | shim
   agent_version: string
   session_id: string            # agent's own session id
   parent_session_id: string?    # subagent lineage when the agent provides it
@@ -198,7 +198,7 @@ AuditRecord: ToolCall (minus class A fields) + Decision
   + prev_hash, signature
 ```
 
-`kind` normalization is what makes policies portable across agents (one shell rule covers Claude Code `Bash`, Codex shell, Gemini `run_shell_command`, Cursor shell execution, and `owlid run`).
+`kind` normalization is what makes policies portable across agents (one shell rule covers Claude Code `Bash`, Codex shell, Antigravity `run_command`, Cursor shell execution, and `owlid run`).
 
 ## 7. Policy model
 
@@ -277,8 +277,8 @@ Capabilities as researched in November 2026; each adapter carries contract tests
 |---|---|---|---|
 | Claude Code | `PreToolUse` (+ `PermissionRequest`, `Stop`, `Notification`, `SessionStart`) | All tools | Richest integration. `AskUserQuestion` answered through the deny reason. |
 | Codex CLI | `PreToolUse` in `~/.codex/hooks.json` (trusted once via `/hooks`) | Shell (`Bash`, including unified exec), `apply_patch` (paths parsed from the patch), MCP tools, `spawn_agent` | **No native prompt**: Codex treats an unsupported `ask` as a failed hook and runs the tool, so Owlid never sends it. Allowed calls produce no output; escalations at the desk are parked locally (`owlid approve <id>`, then the agent retries once); everything else is a deny. Verified live: on Windows Codex runs hook commands through PowerShell, so `init` writes a PowerShell-safe command. **Codex fails open**: a hook that is untrusted, missing or fails to start lets every tool run unsupervised, silently; `owlid doctor` checks the Codex hook for this reason. |
-| Gemini CLI | `BeforeTool` | All tools | |
-| Cursor | `beforeShellExecution` and related hooks | Shell, MCP, file reads | |
+| Cursor | `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile`, `preToolUse` (Write, Delete, Grep, Task) in `~/.cursor/hooks.json` | Shell, MCP, file reads, edits, deletes, searches, subagents | Native prompt for shell and MCP only; other escalations are parked locally. Installed with `failClosed`, so a crash, timeout or empty output **blocks** the action (fails safe); the adapter therefore always prints a decision. `beforeReadFile` carries the whole file, which Owlid never keeps. **Contract-tested, not yet live-validated.** |
+| Antigravity CLI (`agy`) | `PreToolUse` in a named `owlid` group of `~/.gemini/config/hooks.json` | All tools (`run_command`, file view/write tools, search, web, subagents, MCP) | Replaced Gemini CLI on 2026-06-18. Allow maps to `auto_approve`, an escalation to `force_ask` (a cached Always Allow cannot answer it). Exit codes and failure behavior are undocumented, so the adapter always prints an explicit decision. **Contract-tested, not yet live-validated.** |
 | Anything else | `owlid run` / PATH shims | Process launch only | Advisory at launch time; no visibility inside the child process. |
 
 Owlid complements, not replaces, each agent's own sandbox and permission system. When Owlid returns `ask`, the native prompt (including Claude Code Remote Control on a phone) remains fully functional.
@@ -416,7 +416,7 @@ Findings have a severity, a timeline and the audit entries as evidence. They go 
 
 Owlid controls what agents do; this layer adds what they **can use** and what they **know**, distributed by identity and profile.
 
-- **MCP gateway in the daemon.** Every agent gets a single `owlid` MCP entry. Behind it, the daemon fronts the company's MCP servers (on premises or cloud) from the hub's catalog, filtered by profile (a junior's agent sees `db.query_readonly`, a staff engineer's also sees `db.migrate`). User credentials are brokered by the daemon and hub and never written into agent configs. Every tool call passes through policy, approvals and audit like any other action. Revoking a user removes every tool from every agent at once. One integration covers Claude Code, Codex, Gemini CLI and Cursor.
+- **MCP gateway in the daemon.** Every agent gets a single `owlid` MCP entry. Behind it, the daemon fronts the company's MCP servers (on premises or cloud) from the hub's catalog, filtered by profile (a junior's agent sees `db.query_readonly`, a staff engineer's also sees `db.migrate`). User credentials are brokered by the daemon and hub and never written into agent configs. Every tool call passes through policy, approvals and audit like any other action. Revoking a user removes every tool from every agent at once. One integration covers Claude Code, Codex, Cursor and Antigravity.
 - **Tool integrity.** Approved tool schemas and descriptions are pinned by hash; a changed description (a "rug pull") or a description carrying injected instructions is escalated before the tool is exposed again.
 - **Skills and context bundles.** Signed, versioned bundles at org, team and repo level (security conventions, runbooks, architecture notes, agent skills), delivered through each agent's native mechanism: skills and plugin directories, `AGENTS.md` / `CLAUDE.md` rules, or a session-start hook that injects context. Large knowledge bases are served as an MCP tool (`company_context.search`, retrieval over ADRs, runbooks and review history).
 - **Classification.** Bundles are labeled (public, internal, confidential) and per-provider limits decide where they may flow (for example: confidential context only to models hosted in the company's cloud account).
@@ -449,7 +449,7 @@ Owlid does not train general code models; frontier models are rented for open-en
 ```
 cmd/owlid/            single binary entry point (subcommands)
 internal/
-  adapter/             claudecode, codex, gemini, cursor, shim
+  adapter/             claudecode, codex, cursor, antigravity, shim
   event/               canonical ToolCall / Decision / AuditRecord
   policy/              loader, evaluator, shell analysis, built-in pack (default.yaml)
   paths/               state directory, socket, policy file locations

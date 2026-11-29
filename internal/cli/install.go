@@ -17,8 +17,8 @@ import (
 )
 
 const installUsage = `usage:
-  owlid init <claude-code|codex>      [--settings file] [--exe path] [--timeout 600] [--dry-run]
-  owlid uninstall <claude-code|codex> [--settings file] [--dry-run]
+  owlid init <claude-code|codex|cursor|antigravity>      [--settings file] [--exe path] [--timeout 600] [--dry-run]
+  owlid uninstall <claude-code|codex|cursor|antigravity> [--settings file] [--dry-run]
 
 claude-code edits ~/.claude/settings.json; codex edits $CODEX_HOME/hooks.json
 (default ~/.codex/hooks.json). Codex asks you to trust new hooks once: run
@@ -56,8 +56,7 @@ func parseInstall(name string, args []string, stderr io.Writer) (*installOpts, b
 	return o, true
 }
 
-// agentSettings is the file holding an agent's hook configuration. Both
-// agents nest events under a top-level "hooks" object.
+// agentSettings is the file holding an agent's hook configuration.
 func agentSettings(agent, home string) (string, bool) {
 	switch agent {
 	case string(event.AgentClaudeCode):
@@ -67,6 +66,10 @@ func agentSettings(agent, home string) (string, bool) {
 			return filepath.Join(dir, "hooks.json"), true
 		}
 		return filepath.Join(home, ".codex", "hooks.json"), true
+	case string(event.AgentCursor):
+		return filepath.Join(home, ".cursor", "hooks.json"), true
+	case string(event.AgentAntigravity):
+		return filepath.Join(home, ".gemini", "config", "hooks.json"), true
 	}
 	return "", false
 }
@@ -81,6 +84,16 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 		return ExitError
 	}
 	command := hookCommand(o.agent, o.exe, o.timeout, runtime.GOOS)
+	switch o.agent {
+	case string(event.AgentCursor):
+		return installCursor(o, command, true, stdout, stderr)
+	case string(event.AgentAntigravity):
+		code := installAntigravity(o, command, true, stdout, stderr)
+		if code == ExitOK && !o.dryRun {
+			fmt.Fprintln(stdout, "next: check the hook in Antigravity CLI with /hooks")
+		}
+		return code
+	}
 	code := editSettings(o, stdout, stderr, func(groups []json.RawMessage) []json.RawMessage {
 		ours, _ := json.Marshal(map[string]any{
 			// ".*" rather than "*": older Claude Code versions treat the matcher
@@ -101,6 +114,12 @@ func runUninstall(args []string, stdout, stderr io.Writer) int {
 	o, ok := parseInstall("uninstall", args, stderr)
 	if !ok {
 		return ExitUsage
+	}
+	switch o.agent {
+	case string(event.AgentCursor):
+		return installCursor(o, "", false, stdout, stderr)
+	case string(event.AgentAntigravity):
+		return installAntigravity(o, "", false, stdout, stderr)
 	}
 	return editSettings(o, stdout, stderr, withoutOwlid(o.agent))
 }
@@ -173,7 +192,7 @@ func hookCommand(agent, exe string, timeout int, goos string) string {
 		exe = strings.ReplaceAll(exe, `\`, "/")
 	}
 	args := fmt.Sprintf("hook %s --timeout %d", agent, timeout)
-	if agent == string(event.AgentCodex) && goos == "windows" {
+	if shellFormsForPowerShell[agent] && goos == "windows" {
 		if !strings.ContainsAny(exe, " '\"&;`$()") {
 			return exe + " " + args
 		}

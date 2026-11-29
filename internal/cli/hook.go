@@ -12,8 +12,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/EfraHdz-git/owlid/internal/adapter/antigravity"
 	"github.com/EfraHdz-git/owlid/internal/adapter/claudecode"
 	"github.com/EfraHdz-git/owlid/internal/adapter/codex"
+	"github.com/EfraHdz-git/owlid/internal/adapter/cursor"
 	"github.com/EfraHdz-git/owlid/internal/approval"
 	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/config"
@@ -35,13 +37,20 @@ const defaultHookTimeout = 600 // seconds; must match the agent's hook timeout
 // hookAdapter translates one agent's hook protocol.
 type hookAdapter struct {
 	parse    func(io.Reader, time.Time) (*event.ToolCall, error)
-	render   func(io.Writer, *event.Decision) error
+	render   func(io.Writer, *event.ToolCall, *event.Decision) error
 	notGated error
 }
 
+// ignoreCall adapts renderers that do not need the tool call.
+func ignoreCall(f func(io.Writer, *event.Decision) error) func(io.Writer, *event.ToolCall, *event.Decision) error {
+	return func(w io.Writer, _ *event.ToolCall, d *event.Decision) error { return f(w, d) }
+}
+
 var hookAdapters = map[string]hookAdapter{
-	string(event.AgentClaudeCode): {claudecode.Parse, claudecode.Render, claudecode.ErrNotGated},
-	string(event.AgentCodex):      {codex.Parse, codex.Render, codex.ErrNotGated},
+	string(event.AgentClaudeCode):  {claudecode.Parse, ignoreCall(claudecode.Render), claudecode.ErrNotGated},
+	string(event.AgentCodex):       {codex.Parse, ignoreCall(codex.Render), codex.ErrNotGated},
+	string(event.AgentCursor):      {cursor.Parse, cursor.Render, cursor.ErrNotGated},
+	string(event.AgentAntigravity): {antigravity.Parse, antigravity.Render, antigravity.ErrNotGated},
 }
 
 // runHook is invoked by the agent for every tool call. It must never break
@@ -57,7 +66,7 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 		a, ok = hookAdapters[args[0]]
 	}
 	if !ok || fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
-		fmt.Fprintln(stderr, "usage: owlid hook <claude-code|codex> [--timeout seconds]")
+		fmt.Fprintln(stderr, "usage: owlid hook <claude-code|codex|cursor|antigravity> [--timeout seconds]")
 		return ExitUsage
 	}
 	tc, err := a.parse(stdin, time.Now())
@@ -73,7 +82,7 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		dec = offlineDecision(tc)
 	}
-	if err := a.render(stdout, dec); err != nil {
+	if err := a.render(stdout, tc, dec); err != nil {
 		fmt.Fprintf(stderr, "owlid hook: %v\n", err)
 	}
 	return ExitOK

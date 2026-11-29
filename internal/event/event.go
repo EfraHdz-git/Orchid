@@ -17,24 +17,31 @@ import (
 type Agent string
 
 const (
-	AgentClaudeCode Agent = "claude-code"
-	AgentCodex      Agent = "codex"
-	AgentGeminiCLI  Agent = "gemini-cli"
-	AgentCursor     Agent = "cursor"
-	AgentShim       Agent = "shim"
+	AgentClaudeCode  Agent = "claude-code"
+	AgentCodex       Agent = "codex"
+	AgentGeminiCLI   Agent = "gemini-cli"
+	AgentCursor      Agent = "cursor"
+	AgentAntigravity Agent = "antigravity"
+	AgentShim        Agent = "shim"
 )
 
 // Valid reports whether a is a known agent.
 func (a Agent) Valid() bool {
-	return oneOf(a, AgentClaudeCode, AgentCodex, AgentGeminiCLI, AgentCursor, AgentShim)
+	return oneOf(a, AgentClaudeCode, AgentCodex, AgentGeminiCLI, AgentCursor, AgentAntigravity, AgentShim)
 }
 
-// NativePrompt reports whether the agent can ask its user to confirm a tool
-// call when a hook requests it. Agents without one must never be sent "ask":
-// Codex, for example, treats an unsupported "ask" as a failed hook and runs
-// the tool anyway.
-func (a Agent) NativePrompt() bool {
-	return a == AgentClaudeCode
+// NativePrompt reports whether the agent can ask its user to confirm this
+// call when a hook requests it. Callers must never send "ask" otherwise:
+// Codex treats an unsupported "ask" as a failed hook and runs the tool, and
+// Cursor ignores it outside shell and MCP calls. Unknown agents have none.
+func (tc *ToolCall) NativePrompt() bool {
+	switch tc.Agent {
+	case AgentClaudeCode, AgentAntigravity:
+		return true
+	case AgentCursor:
+		return tc.Kind == KindShell || tc.Kind == KindMCP
+	}
+	return false
 }
 
 // Kind is the agent-independent category of a tool call. Policies match on
