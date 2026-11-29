@@ -7,7 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -140,7 +139,9 @@ func execChild(argv []string, stdout, stderr io.Writer) int {
 
 // programName is the tool's base name without a Windows executable suffix.
 func programName(p string) string {
-	base := filepath.Base(filepath.FromSlash(p))
+	// Split on both separators on every OS: a Windows path is a Windows
+	// path even when evaluated elsewhere (filepath.Base would not split it).
+	base := p[strings.LastIndexAny(p, `/\`)+1:]
 	for _, ext := range []string{".exe", ".cmd", ".bat", ".com"} {
 		if len(base) > len(ext) && strings.EqualFold(base[len(base)-len(ext):], ext) {
 			return base[:len(base)-len(ext)]
@@ -149,15 +150,15 @@ func programName(p string) string {
 	return base
 }
 
+// safeChars never need quoting in a POSIX shell word.
+const safeChars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_./=:,+@"
+
 // posixJoin quotes arguments so the policy's shell parser sees exactly the
 // argv that will run (no expansion, no operators).
 func posixJoin(argv []string) string {
 	out := make([]string, len(argv))
 	for i, a := range argv {
-		if a != "" && strings.IndexFunc(a, func(r rune) bool {
-			return !(r == '-' || r == '_' || r == '.' || r == '/' || r == '=' || r == ':' || r == ',' || r == '+' || r == '@' ||
-				(r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9'))
-		}) < 0 {
+		if a != "" && strings.Trim(a, safeChars) == "" {
 			out[i] = a
 			continue
 		}
