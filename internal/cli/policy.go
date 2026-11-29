@@ -23,6 +23,7 @@ flags for test:
   --cwd <dir>       working directory to evaluate in (default: current)
   --policy <file>   extra policy layer, applied last (repeatable)
   --json            machine-readable output
+  --pwsh            the command is PowerShell, not a POSIX shell
 `
 
 func runPolicy(args []string, stdout, stderr io.Writer) int {
@@ -56,6 +57,7 @@ func runPolicyTest(args []string, stdout, stderr io.Writer) int {
 	read := fs.String("read", "", "")
 	write := fs.String("write", "", "")
 	asJSON := fs.Bool("json", false, "")
+	pwsh := fs.Bool("pwsh", false, "")
 	if err := fs.Parse(args); err != nil {
 		fmt.Fprintf(stderr, "owlid policy test: %v\n\n%s", err, policyUsage)
 		return ExitUsage
@@ -69,6 +71,9 @@ func runPolicyTest(args []string, stdout, stderr io.Writer) int {
 		tc.Tool, tc.Kind, tc.Normalized.Paths = "Write", event.KindFileWrite, []string{*write}
 	case fs.NArg() > 0:
 		tc.Tool, tc.Kind, tc.Normalized.Command = "Bash", event.KindShell, strings.Join(fs.Args(), " ")
+		if *pwsh {
+			tc.Tool, tc.Normalized.Shell = "PowerShell", policy.ShellPowerShell
+		}
 	default:
 		fmt.Fprint(stderr, policyUsage)
 		return ExitUsage
