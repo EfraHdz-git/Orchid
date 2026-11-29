@@ -58,7 +58,9 @@
     root.textContent = "";
     var reqs = (data && data.requests) || [];
     if (!reqs.length) { root.appendChild(el("div", "empty", "Nothing is waiting for you.")); return; }
+    open = {};
     reqs.forEach(function (r) { root.appendChild(card(r)); });
+    startPolling();
     notifyHost("ui/notifications/size-changed", { height: document.documentElement.scrollHeight });
   }
 
@@ -69,7 +71,7 @@
     head.appendChild(el("strong", null, r.message || "Needs a decision"));
     box.appendChild(head);
     box.appendChild(el("div", "cmd", r.action || "(no target)"));
-    box.appendChild(el("div", "meta", r.owner + " on " + r.device + " · rule " + r.rule + " · " + r.age + " ago"));
+    box.appendChild(el("div", "meta", r.owner + " on " + r.device + " · rule " + r.rule + " · " + r.age));
     var actions = el("div", "actions"), msg = el("div", "msg");
     var deny = el("button", "danger", "Deny");
     deny.onclick = function () {
@@ -107,12 +109,35 @@
     function done(res, ok) {
       if (res && res.isError) { return fail(new Error(resultText(res))); }
       actions.textContent = ""; msg.className = "msg ok"; msg.textContent = ok + " " + resultText(res);
+      delete open[r.id];
     }
     function fail(e) { setBusy(false); msg.className = "msg err"; msg.textContent = e.message || String(e); }
     actions.appendChild(approve); actions.appendChild(deny);
     box.appendChild(actions); box.appendChild(msg);
+    // Settled shows the final state once the request is decided anywhere.
+    open[r.id] = function (st) {
+      if (!st || st.status === "open") return false;
+      actions.textContent = "";
+      var word = { approved: "Approved", denied: "Denied", closed: "Answered on the developer's machine", expired: "Expired" }[st.status] || st.status;
+      var via = { passkey: "with a passkey", whatsapp: "on WhatsApp", mcp: "through an assistant", "mcp-app": "in this card" }[st.via] || "";
+      msg.className = "msg " + (st.status === "approved" ? "ok" : st.status === "denied" ? "err" : "meta");
+      msg.textContent = word + (st.by ? " by " + st.by : "") + (via ? " " + via : "") + ".";
+      return true;
+    };
     return box;
   }
+
+  // Poll open requests so a decision made elsewhere updates the card.
+  var open = {}, polling = null;
+  function poll() {
+    var ids = Object.keys(open);
+    if (!ids.length) { clearInterval(polling); polling = null; return; }
+    rpc("tools/call", { name: "card_status", arguments: { ids: ids } }).then(function (res) {
+      var list = (res && res.structuredContent && res.structuredContent.statuses) || [];
+      list.forEach(function (st) { if (open[st.id] && open[st.id](st)) delete open[st.id]; });
+    }, function () { /* host busy or offline: try again next tick */ });
+  }
+  function startPolling() { if (!polling && Object.keys(open).length) polling = setInterval(poll, 4000); }
 
   window.addEventListener("message", function (e) {
     if (e.source !== window.parent) return;

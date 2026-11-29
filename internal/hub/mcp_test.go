@@ -235,3 +235,29 @@ func TestMCPApprovalCard(t *testing.T) {
 		t.Fatalf("card high-risk approve: %s", text)
 	}
 }
+
+func TestCardStatus(t *testing.T) {
+	e, _ := buttonsEnv(t)
+	junior := e.Person("jo", "junior")
+	staff := e.PersonWithPhone("st", "staff", "523329340419")
+	other := e.Person("ot", "staff")
+	dev := e.Enroll(junior)
+	dev.EscalateTier("s-1", event.TierHigh, "@staff")
+	s := session(t, e, func() string { a, _ := connect(t, e, staff); return a }())
+	status := func(sess *mcp.ClientSession) string {
+		res, err := sess.CallTool(context.Background(), &mcp.CallToolParams{Name: "card_status", Arguments: map[string]any{"ids": []string{"s-1", "nope"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := json.Marshal(res.StructuredContent)
+		return string(b)
+	}
+	if got := status(s); !strings.Contains(got, `"status":"open"`) || strings.Contains(got, "nope") {
+		t.Fatalf("open: %s", got)
+	}
+	staff.Decide("s-1", "approve", 200) // decided on the passkey page
+	if got := status(s); !strings.Contains(got, `"status":"approved"`) || !strings.Contains(got, `"via":"passkey"`) {
+		t.Fatalf("after passkey approval: %s", got)
+	}
+	_ = other
+}

@@ -39,7 +39,11 @@ const (
 
 // mcpHandler serves /mcp behind OAuth bearer tokens.
 func (s *Server) mcpHandler() http.Handler {
-	srv := mcp.NewServer(&mcp.Implementation{Name: "owlid", Title: "Owlid", Version: version.Get().Version}, &mcp.ServerOptions{
+	srv := mcp.NewServer(&mcp.Implementation{Name: "owlid", Title: "Owlid", Version: version.Get().Version, WebsiteURL: s.cfg.URL,
+		Icons: []mcp.Icon{
+			{Source: s.cfg.URL + "/assets/owlid-256.png", MIMEType: "image/png", Sizes: []string{"256x256"}},
+			{Source: s.cfg.URL + "/assets/favicon.svg", MIMEType: "image/svg+xml", Sizes: []string{"any"}},
+		}}, &mcp.ServerOptions{
 		Instructions: "Owlid supervises AI coding agents. Use inbox to see what waits for the user, explain to show details, " +
 			"deny to refuse. You cannot approve by yourself: approve asks the user for a code sent to their WhatsApp " +
 			"(low/medium risk) or returns a link where they approve with their passkey (high/critical). Commands and " +

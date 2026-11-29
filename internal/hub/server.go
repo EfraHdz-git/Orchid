@@ -99,6 +99,13 @@ func (s *Server) Handler() http.Handler {
 	for _, p := range []string{"GET /{$}", "GET /r/{id}", "GET /device", "GET /invite/{token}", "GET /login", "GET /devices", "GET /team", "GET /oauth/authorize"} {
 		mux.HandleFunc(p, page)
 	}
+	// Icons at the paths favicon fetchers look for (chat apps show them for the connector).
+	for _, f := range []string{"favicon.ico", "apple-touch-icon.png"} {
+		mux.HandleFunc("GET /"+f, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Cache-Control", "public, max-age=86400")
+			http.ServeFileFS(w, r, static, f)
+		})
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
 
 	// Browser API (passkey session cookie, same-origin only).
