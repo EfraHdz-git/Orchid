@@ -108,8 +108,13 @@
     function setBusy(b) { Array.prototype.forEach.call(actions.querySelectorAll("button"), function (x) { x.disabled = b; }); }
     function done(res, ok) {
       if (res && res.isError) { return fail(new Error(resultText(res))); }
-      actions.textContent = ""; msg.className = "msg ok"; msg.textContent = ok + " " + resultText(res);
-      delete open[r.id];
+      actions.textContent = ""; msg.className = "msg ok"; msg.textContent = ok;
+      // Show the recorded outcome (who, how) exactly as for decisions made elsewhere.
+      rpc("tools/call", { name: "card_status", arguments: { ids: [r.id] } }).then(function (st) {
+        var list = (st && st.structuredContent && st.structuredContent.statuses) || [];
+        if (list[0] && open[r.id]) open[r.id](list[0]);
+        delete open[r.id];
+      }, function () { delete open[r.id]; });
     }
     function fail(e) { setBusy(false); msg.className = "msg err"; msg.textContent = e.message || String(e); }
     actions.appendChild(approve); actions.appendChild(deny);
