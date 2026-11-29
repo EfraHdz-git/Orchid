@@ -1,9 +1,7 @@
 package cli
 
 import (
-	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -117,47 +115,66 @@ func TestRunOffline(t *testing.T) {
 	if code, _, _ := run("run", "--", "dd", "if=/dev/zero", "of=x"); code != ExitBlocked {
 		t.Fatal("offline critical escalation has no prompt to fall back on: it must block")
 	}
-	if code, _, _ := run("run", "--", "owlid-does-not-exist"); code != 127 {
-		t.Fatal("missing program")
+	// Regression (QA): offline, non-critical escalations used to launch.
+	// With no prompt to fall back on, only what the policy allows runs.
+	if code, _, _ := run("run", "--", "git", "push", "--force"); code != ExitBlocked {
+		t.Fatalf("offline escalation launched (exit %d)", code)
+	}
+	if code, _, _ := run("run", "--", "owlid-does-not-exist"); code != ExitBlocked {
+		t.Fatal("an unknown program falls to the policy default (escalate), which blocks offline")
 	}
 }
 
-func TestShims(t *testing.T) {
+// Regression (QA): a grant from `owlid approve` was consumed in any directory.
+func TestRunGrantIsScopedToDirectory(t *testing.T) {
 	dir := shortHome(t)
-	exe := fakeExe(t)
-	target := filepath.Join(t.TempDir(), "kubectl")
-	writeHooks(t, target, "")
-	if code, out, errOut := run("shim", "add", "kubectl", "--target", target, "--exe", exe); code != ExitOK || !strings.Contains(out, "first on PATH") {
-		t.Fatalf("add: %d %s %s", code, out, errOut)
+	startDaemon(t, dir)
+	a, b := t.TempDir(), t.TempDir()
+	t.Chdir(a)
+	_, _, errOut := run("run", "--", "git", "push", "--force")
+	m := approveCmd.FindStringSubmatch(errOut)
+	if m == nil {
+		t.Fatalf("expected a parked request: %s", errOut)
 	}
-	shims := filepath.Join(dir, "shims")
-	sh := readFile(t, filepath.Join(shims, "kubectl"))
-	if !strings.Contains(sh, " run -- '"+filepath.ToSlash(target)+"' \"$@\"") || strings.Contains(sh, "--as") {
-		t.Fatalf("sh shim:\n%s", sh)
+	if code, _, e := run("approve", m[1]); code != ExitOK {
+		t.Fatal(e)
 	}
-	if runtime.GOOS == "windows" {
-		if cmd := readFile(t, filepath.Join(shims, "kubectl.cmd")); !strings.Contains(cmd, `run -- "`+target+`" %*`) {
-			t.Fatalf("cmd shim:\n%s", cmd)
+	t.Chdir(b)
+	if code, _, _ := run("run", "--", "git", "push", "--force"); code != ExitBlocked {
+		t.Fatalf("grant from %s was used in %s (exit %d)", a, b, code)
+	}
+	t.Chdir(a)
+	if code, _, _ := run("run", "--", "git", "push", "--force"); code == ExitBlocked {
+		t.Fatal("the grant must still work in its own directory")
+	}
+}
+
+// Regression (QA): cmd.exe re-parses arguments of .cmd/.bat targets.
+func TestUnsafeBatchArgs(t *testing.T) {
+	bat := filepath.Join(t.TempDir(), "npm.cmd")
+	writeHooks(t, bat, "@echo off\r\n")
+	for _, bad := range []string{`a"&type nul > pwned.txt&"b`, "x|y", "100%", "a^b", "line\nbreak", "!x!"} {
+		if unsafeBatchArgs([]string{bat, "test", bad}, "windows") == "" {
+			t.Errorf("%q passed to a batch file", bad)
 		}
 	}
-	if out := mustRun(t, "shim", "list"); strings.TrimSpace(out) != "kubectl" {
-		t.Fatalf("list: %q", out)
+	if r := unsafeBatchArgs([]string{bat, "run", "build", "--prefix=./a-b_c"}, "windows"); r != "" {
+		t.Errorf("plain arguments refused: %s", r)
 	}
-	for _, bad := range []string{"owlid", "../x", "a b", ""} {
-		if code, _, _ := run("shim", "add", bad, "--target", target, "--exe", exe); code != ExitUsage {
-			t.Errorf("name %q accepted", bad)
-		}
+	if unsafeBatchArgs([]string{bat, "a&b"}, "linux") != "" {
+		t.Error("only Windows runs batch files through cmd.exe")
 	}
-	// remove deletes only files Owlid wrote.
-	writeHooks(t, filepath.Join(shims, "mine"), "#!/bin/sh\necho mine\n")
-	if code, _, _ := run("shim", "remove", "mine"); code != ExitError {
-		t.Fatal("removed a file Owlid did not write")
+	exe := filepath.Join(t.TempDir(), "git.exe")
+	writeHooks(t, exe, "")
+	if unsafeBatchArgs([]string{exe, "commit", "-m", "a & b"}, "windows") != "" {
+		t.Error("a real .exe receives argv intact; no restriction needed")
 	}
-	if code, _, errOut := run("shim", "remove", "kubectl"); code != ExitOK {
-		t.Fatal(errOut)
-	}
-	if _, err := os.Stat(filepath.Join(shims, "kubectl")); !os.IsNotExist(err) {
-		t.Fatal("shim still present")
+}
+
+// Regression (QA): `x=y.exe git status` read as an assignment, judged as git.
+func TestRunQuotesAssignmentLikeProgram(t *testing.T) {
+	if got := posixJoin([]string{"x=y", "git", "status"}); got != "'x=y' git status" {
+		t.Fatalf("posixJoin = %s", got)
 	}
 }
 

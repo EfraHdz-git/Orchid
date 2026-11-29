@@ -213,8 +213,8 @@ func short(session string) string {
 	if session == "" {
 		return "(no session)"
 	}
-	if len(session) > 8 {
-		return session[:8]
+	if len(session) > 14 {
+		return session[:14]
 	}
 	return session
 }

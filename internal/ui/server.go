@@ -133,7 +133,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	want := []byte("Bearer " + s.token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
-			http.Error(w, "missing or invalid session token: open the UI with `owlid ui`", http.StatusUnauthorized)
+			fail(w, http.StatusUnauthorized, "This page's session has expired or is missing. Open the UI again from a terminal with: owlid ui")
 			return
 		}
 		next.ServeHTTP(w, r)

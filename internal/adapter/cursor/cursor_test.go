@@ -35,6 +35,10 @@ func TestParse(t *testing.T) {
 		{`{"hook_event_name":"preToolUse","tool_name":"Grep","cwd":"/r","tool_input":{"pattern":"k","glob":"*.pem"}}`,
 			"Grep", event.KindFileRead, func(tc *event.ToolCall) bool { return slices.Equal(tc.Normalized.Paths, []string{"/r/*.pem"}) }},
 		{`{"hook_event_name":"preToolUse","tool_name":"Task","tool_input":{}}`, "Task", event.KindSpawnAgent, nil},
+		{`{"hook_event_name":"preToolUse","tool_name":"Delete","tool_input":{"target":"/r/.env"}}`,
+			"Delete", event.KindFileWrite, func(tc *event.ToolCall) bool { return slices.Equal(tc.Normalized.Paths, []string{"/r/.env"}) }},
+		// A target Owlid cannot read must not be allowed as a plain write.
+		{`{"hook_event_name":"preToolUse","tool_name":"Delete","tool_input":{"blob":"/r/.env"}}`, "Delete", event.KindOther, nil},
 	}
 	for _, c := range cases {
 		tc, err := Parse(strings.NewReader(c.payload), now)

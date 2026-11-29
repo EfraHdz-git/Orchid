@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -54,6 +55,18 @@ func commands() []command {
 		{name: "login", summary: "Enroll this device with an Owlid hub", phase: 3},
 		{name: "hub", summary: "Run the Owlid hub server", phase: 3},
 	}
+}
+
+// Main is the process entry point: a Windows shim (a copy of this binary
+// named after a tool, see shim.go) runs `owlid run`; otherwise argv[1:] is
+// a subcommand.
+func Main(argv []string, stdout, stderr io.Writer) int {
+	if self, err := os.Executable(); err == nil {
+		if code, ok := shimMain(self, argv[1:], stdout, stderr); ok {
+			return code
+		}
+	}
+	return Run(argv[1:], stdout, stderr)
 }
 
 // Run executes the subcommand named by args[0] and returns the exit code.

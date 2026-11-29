@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/EfraHdz-git/owlid/internal/adapter/argx"
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
@@ -95,11 +96,7 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 		_ = json.Unmarshal(in.ToolInput, &input)
 		tc.Tool, tc.Input = in.ToolName, in.ToolInput
 		tc.Kind = kindOf(in.ToolName)
-		for _, k := range []string{"file_path", "path", "target_file", "filePath", "target_directory"} {
-			if p, ok := input[k].(string); ok && p != "" {
-				tc.Normalized.Paths = append(tc.Normalized.Paths, p)
-			}
-		}
+		tc.Normalized.Paths = argx.Strings(input, argx.PathKeys...)
 		if g, ok := input["glob"].(string); ok && g != "" && tc.Kind == event.KindFileRead {
 			base := tc.Cwd
 			if len(tc.Normalized.Paths) > 0 {
@@ -107,12 +104,13 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 			}
 			tc.Normalized.Paths = append(tc.Normalized.Paths, strings.TrimSuffix(base, "/")+"/"+g)
 		}
-		if c, ok := input["command"].(string); ok && tc.Kind == event.KindShell {
-			tc.Normalized.Command = c
+		if tc.Kind == event.KindShell {
+			tc.Normalized.Command = argx.First(input, argx.CommandKeys...)
 		}
 	default:
 		return nil, ErrNotGated
 	}
+	argx.Unresolved(tc)
 	return tc, nil
 }
 

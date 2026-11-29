@@ -22,7 +22,9 @@ func TestParse(t *testing.T) {
 	}{
 		{`{"conversationId":"c1","workspacePaths":["/w"],"toolCall":{"name":"run_command","args":{"CommandLine":"git push -f","Cwd":"/w/sub"}}}`,
 			event.KindShell, func(tc *event.ToolCall) bool {
-				return tc.Normalized.Command == "git push -f" && tc.Cwd == "/w/sub" && tc.SessionID == "c1"
+				// The agent-chosen Cwd becomes an explicit cd; policy runs from the workspace.
+				return strings.HasSuffix(tc.Normalized.Command, "git push -f") && strings.Contains(tc.Normalized.Command, "'/w/sub'") &&
+					tc.Cwd == "/w" && tc.SessionID == "c1"
 			}},
 		{`{"workspacePaths":["/w"],"toolCall":{"name":"view_file","args":{"AbsolutePath":"/w/.env"}}}`,
 			event.KindFileRead, func(tc *event.ToolCall) bool {
@@ -42,6 +44,16 @@ func TestParse(t *testing.T) {
 		{`{"toolCall":{"name":"write_file","args":{"Path":"/h/.owlid/x","Content":"t"}}}`,
 			event.KindFileWrite, func(tc *event.ToolCall) bool { return slices.Equal(tc.Normalized.Paths, []string{"/h/.owlid/x"}) }},
 		{`{"toolCall":{"name":"brand_new_tool","args":{"FilePath":"/h/.env"}}}`, event.KindFileWrite, nil},
+		// Argument names are matched without case; an unreadable target is
+		// downgraded to KindOther so the policy default (escalate) decides.
+		{`{"toolCall":{"name":"write_file","args":{"path":"/w/.env"}}}`,
+			event.KindFileWrite, func(tc *event.ToolCall) bool { return slices.Equal(tc.Normalized.Paths, []string{"/w/.env"}) }},
+		{`{"toolCall":{"name":"move_file","args":{"Source":"/w/a","Destination":"/h/.owlid/b"}}}`,
+			event.KindFileWrite, func(tc *event.ToolCall) bool { return len(tc.Normalized.Paths) == 2 }},
+		{`{"toolCall":{"name":"run_command","args":{"Command":"git push --force"}}}`,
+			event.KindShell, func(tc *event.ToolCall) bool { return tc.Normalized.Command == "git push --force" }},
+		{`{"toolCall":{"name":"write_file","args":{"Blob":"/w/.env"}}}`, event.KindOther, nil},
+		{`{"toolCall":{"name":"run_command","args":{"Script":"rm -rf /"}}}`, event.KindOther, nil},
 		{`{"toolCall":{"name":"invoke_subagent","args":{}}}`, event.KindSpawnAgent, nil},
 		{`{"toolCall":{"name":"something_new","args":{}}}`, event.KindOther, nil},
 	}

@@ -9,7 +9,7 @@ const token = sessionStorage.getItem(tokenKey) || "";
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" } });
   const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(body.error || res.statusText);
+  if (!res.ok) throw Object.assign(new Error(body.error || res.statusText), { status: res.status });
   return body;
 }
 
@@ -38,9 +38,13 @@ const ago = (t) => {
 };
 
 function show(v) {
+  closeDrawer();
   view = v;
   sessionStorage.setItem("owlid-view", v);
-  document.querySelectorAll(".nav").forEach((b) => b.classList.toggle("on", b.dataset.view === v));
+  document.querySelectorAll(".nav").forEach((b) => {
+    b.classList.toggle("on", b.dataset.view === v);
+    if (b.dataset.view === v) b.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
   render();
 }
 
@@ -52,6 +56,7 @@ async function render(auto = false) {
     await views[view]();
   } catch (e) {
     main.replaceChildren(h("h1", {}, "Owlid"), h("p", { class: "err" }, e.message));
+    if (e.status === 401) return; // a stale token never recovers: stop polling
   }
   timer = setTimeout(() => render(true), view === "policy" ? 60000 : 4000);
   refreshBadge();
@@ -75,7 +80,7 @@ const views = {
     const autonomy = rows.length ? Math.round((counts.allow / rows.length) * 100) : 0;
     const why = d.setting === "auto" ? `auto: ${d.presence}, idle ${d.idle_seconds}s` : "manual override";
     const seg = h("div", { class: "seg" }, ["auto", "desk", "away"].map((mode) =>
-      h("button", { class: d.setting === mode ? "on" : "", onclick: async () => { await api("/api/mode", { method: "POST", body: JSON.stringify({ mode }) }).catch((e) => alert(e.message)); render(); } }, mode)));
+      h("button", { class: d.setting === mode ? "on" : "", onclick: async () => { clearNotice(); await api("/api/mode", { method: "POST", body: JSON.stringify({ mode }) }).catch((e) => notify(e.message)); render(); } }, mode)));
     document.getElementById("foot").textContent = `owlid ${d.version} · ${st.user}`;
     main.replaceChildren(
       h("h1", {}, "Overview"),
@@ -117,23 +122,24 @@ const views = {
     const filter = h("select", { onchange: (e) => { sessionStorage.setItem("owlid-of", e.target.value); render(); } },
       ["", "allow", "ask", "park", "deny"].map((o) => h("option", { value: o, selected: o === of }, o || "all outcomes")));
     main.replaceChildren(h("h1", {}, "Activity"), h("p", { class: "sub" }, "Every decision, newest first. Select a command for details."),
-      h("div", { class: "toolbar" }, search, filter, h("span", { class: "sub" }, `${shown.length} of ${rows.length}`)),
-      h("table", {}, h("thead", {}, h("tr", {}, ["Time", "Outcome", "Tool", "Command or path", "Rule", "Seq"].map((t, i) => h("th", { class: i === 5 ? "num" : "" }, t)))),
+      h("div", { class: "toolbar" }, search, filter, h("span", { class: "count" }, `${shown.length} of ${rows.length}`)),
+      shown.length === 0 ? h("div", { class: "empty" }, rows.length ? "No decisions match this search." : "No decisions yet.") :
+      scroll(h("table", {}, h("thead", {}, h("tr", {}, ["Time", "Outcome", "Tool", "Command or path", "Rule", "Seq"].map((t, i) => h("th", { class: (i === 5 ? "num " : "") + (i >= 4 ? "wide" : i === 2 ? "tool" : "") }, t)))),
         h("tbody", {}, shown.slice(0, 300).map((r) => h("tr", {},
-          h("td", {}, ago(r.time)), h("td", {}, pill(r.decision.outcome)), h("td", {}, r.tool),
-          h("td", {}, h("button", { class: "link mono", onclick: () => details(r) }, short(r.target, 110))),
-          h("td", {}, r.decision.rule_id || "default"), h("td", { class: "num" }, r.seq))))));
+          h("td", { class: "nowrap" }, ago(r.time)), h("td", {}, pill(r.decision.outcome)), h("td", { class: "tool" }, r.tool),
+          h("td", { class: "target" }, h("button", { class: "link mono", onclick: () => details(r) }, short(r.target, 110))),
+          h("td", { class: "wide" }, r.decision.rule_id || "default"), h("td", { class: "num wide" }, r.seq)))))));
   },
 
   async sessions() {
     const list = await api("/api/sessions");
     main.replaceChildren(h("h1", {}, "Sessions"), h("p", { class: "sub" }, "Agent sessions seen in the audit log."),
-      list.length ? h("table", {}, h("thead", {}, h("tr", {}, ["Agent", "Project", "Last seen", "Allowed", "Asked", "Parked", "Denied", "Calls"].map((t, i) => h("th", { class: i >= 3 ? "num" : "" }, t)))),
+      list.length ? scroll(h("table", {}, h("thead", {}, h("tr", {}, ["Agent", "Project", "Last seen", "Allowed", "Asked", "Parked", "Denied", "Calls"].map((t, i) => h("th", { class: i >= 2 ? "num" : "" }, t)))),
         h("tbody", {}, list.map((s) => h("tr", {},
-          h("td", {}, h("button", { class: "link", onclick: () => filterSession(s) }, s.agent || "agent")),
-          h("td", { class: "mono" }, short(s.cwd, 60)), h("td", { class: "num" }, ago(s.last)),
+          h("td", {}, h("button", { class: "link", onclick: () => filterSession(s) }, s.agent || "agent"), h("div", { class: "mono faint" }, short(s.id, 14))),
+          h("td", { class: "mono" }, short(s.cwd, 60)), h("td", { class: "num nowrap" }, ago(s.last)),
           ...["allow", "ask", "park", "deny"].map((o) => h("td", { class: "num" }, s.counts[o] || 0)),
-          h("td", { class: "num" }, s.total))))) : h("div", { class: "empty" }, "No sessions yet."));
+          h("td", { class: "num" }, s.total)))))) : h("div", { class: "empty" }, "No sessions yet."));
   },
 
   async policy() {
@@ -146,11 +152,14 @@ const views = {
       try {
         const res = await api("/api/policy/test", { method: "POST", body: JSON.stringify({ command: cmd.value, shell: shell.value, cwd: cwd.value }) });
         const v = res.verdict;
-        out.replaceChildren(
-          h("div", { class: "req" }, h("div", {}, pill(v.decision === "escalate" ? "ask" : v.decision), " ", h("strong", {}, v.decision), ` · tier ${v.tier} · rule ${v.rule_id || "policy default"}`),
+        out.replaceChildren(...[
+          h("div", { class: "req" }, h("div", {}, verdictPill(v.decision), ` tier ${v.tier} · rule ${v.rule_id || "policy default"}`),
             v.message ? h("div", { class: "meta" }, v.message) : null, res.warning ? h("div", { class: "err" }, res.warning) : null),
-          (v.commands || []).length > 1 ? h("table", {}, h("tbody", {}, v.commands.map((c) => h("tr", {},
-            h("td", {}, pill(c.decision === "escalate" ? "ask" : c.decision)), h("td", { class: "mono" }, c.command), h("td", {}, c.rule_id || "default"))))) : null);
+          (v.commands || []).length > 1 ? scroll(h("table", {},
+            h("thead", {}, h("tr", {}, h("th", {}, "Decision"), h("th", {}, "Command"), h("th", {}, "Rule"))),
+            h("tbody", {}, v.commands.map((c) => h("tr", {},
+              h("td", {}, verdictPill(c.decision)), h("td", { class: "mono" }, c.command), h("td", {}, c.rule_id || "default")))))) : null,
+        ].filter(Boolean));
       } catch (e) { out.replaceChildren(h("p", { class: "err" }, e.message)); }
     };
     main.replaceChildren(h("h1", {}, "Policy tester"), h("p", { class: "sub" }, "How would Owlid decide this command, under your current profile and policies?"),
@@ -171,7 +180,8 @@ function attentionPanel(list) {
       s.kind === "waiting"
         ? h("button", { class: "ghost", onclick: () => show("approvals") }, "Open approvals")
         : h("button", { class: "ghost", onclick: async () => {
-            await api("/api/attention/dismiss", { method: "POST", body: JSON.stringify({ id: s.id }) }).catch((e) => alert(e.message));
+            clearNotice();
+            await api("/api/attention/dismiss", { method: "POST", body: JSON.stringify({ id: s.id }) }).catch((e) => notify(e.message));
             render();
           } }, "Dismiss"))));
 }
@@ -182,9 +192,31 @@ function card(label, value, hint, extra) {
 
 function short(s, n) { s = s || ""; return s.length > n ? s.slice(0, n - 3) + "..." : s; }
 
+// The policy speaks of escalate; agents call the same thing ask.
+const verdictPill = (d) => h("span", { class: "pill " + (d === "escalate" ? "ask" : outcomeClass[d] || "") }, d || "?");
+
+// scroll lets a wide table scroll inside its own box on narrow screens.
+const scroll = (table) => h("div", { class: "scroll" }, table);
+
+// notify shows an error inline (role=alert) instead of a blocking dialog.
+let noticeTimer = null;
+function clearNotice() {
+  clearTimeout(noticeTimer);
+  document.getElementById("notice").hidden = true;
+}
+
+function notify(msg) {
+  const n = document.getElementById("notice");
+  n.textContent = String(msg).replace(/`/g, "");
+  n.hidden = false;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { n.hidden = true; }, 7000);
+}
+
 async function decide(id, action) {
+  clearNotice();
   try { await api(`/api/approvals/${encodeURIComponent(id)}/${action}`, { method: "POST" }); }
-  catch (e) { alert(e.message); }
+  catch (e) { notify(e.message); }
   render();
 }
 
@@ -195,7 +227,13 @@ function filterSession(s) {
 }
 
 const drawer = document.getElementById("drawer");
-document.getElementById("drawer-close").addEventListener("click", () => { drawer.classList.remove("open"); drawer.setAttribute("aria-hidden", "true"); });
+function closeDrawer() {
+  drawer.classList.remove("open");
+  drawer.setAttribute("aria-hidden", "true");
+}
+document.getElementById("drawer-close").addEventListener("click", closeDrawer);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+main.addEventListener("click", (e) => { if (drawer.classList.contains("open") && !e.target.closest(".link")) closeDrawer(); });
 
 function details(r) {
   document.getElementById("drawer-title").textContent = `Decision ${r.seq}`;
@@ -207,9 +245,12 @@ function details(r) {
   document.getElementById("drawer-body").replaceChildren(h("dl", {}, rows.filter(([, v]) => v !== "" && v != null).map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])));
   drawer.classList.add("open");
   drawer.setAttribute("aria-hidden", "false");
+  document.getElementById("drawer-close").focus();
 }
 
 document.querySelectorAll(".nav").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
+// `owlid ui` opened in an existing tab only changes the hash: pick up the new token.
+window.addEventListener("hashchange", () => { if (/token=/.test(location.hash)) location.reload(); });
 if (!token) {
   main.replaceChildren(h("h1", {}, "Owlid"), h("p", { class: "err" }, "No session token. Open the UI from a terminal with: owlid ui"));
 } else {

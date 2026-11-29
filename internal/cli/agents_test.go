@@ -83,6 +83,15 @@ func TestAntigravityThroughDaemon(t *testing.T) {
 	if got := call("view_file", map[string]any{"AbsolutePath": filepath.Join(cwd, ".env")}); got != "deny" {
 		t.Fatalf("secret: %q", got)
 	}
+	// Regression (QA): the agent-chosen Cwd became the policy's cwd, so a
+	// relative write there was "inside" and allowed.
+	outside := t.TempDir()
+	if got := call("run_command", map[string]any{"CommandLine": "echo hi > x.txt", "Cwd": outside}); got == "auto_approve" {
+		t.Fatalf("a write in an agent-chosen directory outside the workspace was allowed")
+	}
+	if got := call("run_command", map[string]any{"CommandLine": "go test ./...", "Cwd": cwd}); got != "auto_approve" {
+		t.Fatalf("Cwd equal to the workspace must not change the decision: %q", got)
+	}
 	// The names agy 1.5.20 actually sends.
 	if got := call("read_file", map[string]any{"Path": filepath.Join(cwd, ".env")}); got != "deny" {
 		t.Fatalf("live read_file of a secret: %q", got)

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -69,7 +70,7 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: owlid hook <claude-code|codex|cursor|antigravity> [--timeout seconds]")
 		return ExitUsage
 	}
-	tc, err := a.parse(stdin, time.Now())
+	tc, err := a.parse(skipBOM(stdin), time.Now())
 	if errors.Is(err, a.notGated) {
 		return ExitOK
 	}
@@ -86,6 +87,17 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "owlid hook: %v\n", err)
 	}
 	return ExitOK
+}
+
+// skipBOM drops a UTF-8 byte order mark, which Windows PowerShell 5.1 adds
+// when it pipes text to a program. A hook must never fail on it: a failed
+// hook runs the tool unsupervised in Codex and blocks it in Cursor.
+func skipBOM(r io.Reader) io.Reader {
+	br := bufio.NewReader(r)
+	if b, err := br.Peek(3); err == nil && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		_, _ = br.Discard(3)
+	}
+	return br
 }
 
 // askDaemon gives the daemon the agent's whole hook budget minus a margin,

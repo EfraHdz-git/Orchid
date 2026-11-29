@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/EfraHdz-git/owlid/internal/adapter/argx"
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
@@ -55,7 +56,7 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 	}
 	var args map[string]any
 	_ = json.Unmarshal(in.ToolCall.Args, &args)
-	str := func(k string) string { s, _ := args[k].(string); return s }
+	str := func(k string) string { return argx.First(args, k) }
 	tc := &event.ToolCall{
 		ID: event.NewID(now), Time: now.UTC(), Agent: event.AgentAntigravity, SessionID: in.ConversationID,
 		Tool: in.ToolCall.Name, Presence: event.PresenceUnknown, Input: in.ToolCall.Args,
@@ -63,19 +64,24 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 	if len(in.WorkspacePaths) > 0 {
 		tc.Cwd = in.WorkspacePaths[0]
 	}
-	for _, k := range pathKeys {
-		if p := str(k); p != "" {
-			tc.Normalized.Paths = append(tc.Normalized.Paths, p)
-		}
+	if in.ToolCall.Name != "run_command" {
+		tc.Normalized.Paths = argx.Strings(args, argx.PathKeys...)
 	}
 	switch name := in.ToolCall.Name; {
 	case name == "run_command":
-		tc.Kind, tc.Normalized.Command = event.KindShell, str("CommandLine")
-		if c := str("Cwd"); c != "" {
-			tc.Cwd = c
-		}
+		tc.Kind, tc.Normalized.Command = event.KindShell, argx.First(args, argx.CommandKeys...)
 		if runtime.GOOS == "windows" {
 			tc.Normalized.Shell = "powershell"
+		}
+		// The agent chooses Cwd. Policy always evaluates from the workspace
+		// (where repo policy lives and against which writes are "outside"),
+		// so a different Cwd becomes an explicit cd the analyzer follows.
+		if c := str("Cwd"); c != "" && tc.Normalized.Command != "" {
+			if tc.Cwd == "" {
+				tc.Cwd = c
+			} else if !sameDir(c, tc.Cwd) {
+				tc.Normalized.Command = cdPrefix(c, tc.Normalized.Shell) + tc.Normalized.Command
+			}
 		}
 	case writeTools[name]:
 		tc.Kind = event.KindFileWrite
@@ -100,11 +106,22 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 	default:
 		tc.Kind = event.KindOther
 	}
+	argx.Unresolved(tc)
 	return tc, nil
 }
 
-// Argument names that carry paths, documented and observed.
-var pathKeys = []string{"Path", "AbsolutePath", "TargetFile", "FilePath", "File", "DirectoryPath", "SearchDirectory", "SearchPath", "Directory"}
+func sameDir(a, b string) bool {
+	clean := func(p string) string { return strings.ToLower(strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/")) }
+	return clean(a) == clean(b)
+}
+
+// cdPrefix changes directory in the syntax of the shell the policy parses.
+func cdPrefix(dir, shell string) string {
+	if shell == "powershell" {
+		return "Set-Location -LiteralPath '" + strings.ReplaceAll(dir, "'", "''") + "'; "
+	}
+	return "cd '" + strings.ReplaceAll(dir, "'", `'\''`) + "' && "
+}
 
 var writeTools = map[string]bool{
 	"write_file": true, "edit_file": true, "delete_file": true, "move_file": true, // observed / likely live names
