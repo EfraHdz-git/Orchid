@@ -117,16 +117,18 @@ func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
 		if u.Phone == "" || MayDecide(u, req) != nil {
 			continue
 		}
-		var err error
 		if wa != nil && b != nil && b.TemplateQuick != "" && b.TemplateReview != "" {
-			err = wa.send(ctx, s.approvalTemplate(u, req, who, action))
-		} else {
-			cfg := *s.cfg.WhatsApp
-			cfg.To = []string{u.Phone}
-			summary := notify.DescribeLine(ar, device) + ". Review and decide: " + s.cfg.URL + "/r/" + req.ID
-			err = notify.NewWhatsApp(cfg, device).Message(ctx, "Owlid approval needed ("+req.Tier+")", summary)
+			err := wa.send(ctx, s.approvalTemplate(u, req, who, action))
+			if err == nil {
+				continue
+			}
+			// e.g. the button template is not approved yet: send the plain link instead.
+			s.log.Warn("whatsapp button template failed; sending the plain notification", "user", u.Name, "err", err)
 		}
-		if err != nil {
+		cfg := *s.cfg.WhatsApp
+		cfg.To = []string{u.Phone}
+		summary := notify.DescribeLine(ar, device) + ". Review and decide: " + s.cfg.URL + "/r/" + req.ID
+		if err := notify.NewWhatsApp(cfg, device).Message(ctx, "Owlid approval needed ("+req.Tier+")", summary); err != nil {
 			s.log.Error("whatsapp notify failed", "user", u.Name, "err", err)
 		}
 	}
