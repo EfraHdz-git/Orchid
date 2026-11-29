@@ -15,6 +15,12 @@ function h(tag, attrs = {}, ...kids) {
   return el;
 }
 
+// fill replaces el's children; lists are flattened and null/false skipped
+// (replaceChildren would print them as text).
+function fill(el, ...kids) {
+  el.replaceChildren(...kids.flat(Infinity).filter((k) => k != null && k !== false).map((k) => (k instanceof Node ? k : String(k))));
+}
+
 async function api(path, opts = {}) {
   const res = await fetch(path, { ...opts, headers: { "Content-Type": "application/json" } });
   const body = await res.json().catch(() => ({}));
@@ -71,8 +77,14 @@ async function usePasskey(options) {
   };
 }
 
+// In-app browsers (WhatsApp, Facebook, Instagram, LINE) cannot use passkeys.
+const inAppBrowser = /WAiOS|WhatsApp|FBAN|FBAV|Instagram|Line\//.test(navigator.userAgent);
+const inAppHelp = "This page opened inside an app's built-in browser, which cannot use passkeys. Open it in Safari or Chrome: long-press the link and choose Open in Safari (or the share icon, then Open in browser).";
+const inAppNote = () => inAppBrowser ? h("p", { class: "err" }, inAppHelp) : null;
+
 // passkeyError explains the browser's errors in plain words.
 function passkeyError(e) {
+  if (e.name === "NotAllowedError" && inAppBrowser) return inAppHelp;
   if (e.name === "NotAllowedError") return "The passkey prompt was cancelled or timed out.";
   if (e.name === "InvalidStateError") return "This device already has a passkey for you.";
   return e.message || String(e);
@@ -92,9 +104,9 @@ const pages = {
         location.replace(next.startsWith("/") ? next : "/");
       } catch (e) { notify(e.status ? e.message : passkeyError(e)); btn.disabled = false; }
     } }, "Sign in with a passkey");
-    main.replaceChildren(h("div", { class: "hero" }, h("img", { src: "/assets/favicon.svg", alt: "" }), h("h1", {}, "Owlid hub"),
-      h("p", { class: "sub" }, "Approve your team's AI agents' risky actions.")), btn,
-      h("p", { class: "meta" }, "No passkey yet? Ask your Owlid admin for an invite link."));
+    fill(main, h("div", { class: "hero" }, h("img", { src: "/assets/favicon.svg", alt: "" }), h("h1", {}, "Owlid hub"),
+      h("p", { class: "sub" }, "Approve your team's AI agents' risky actions.")), inAppNote(), btn,
+      h("p", { class: "meta" }, "No passkey yet? Open the invite link your Owlid admin sent you; it creates one. Sign in only works on a device where you already created a passkey."));
   },
 
   async invite(token) {
@@ -105,13 +117,13 @@ const pages = {
         const begin = await api("/api/register/begin", { method: "POST", body: JSON.stringify({ invite: token }) });
         const cred = await createPasskey(begin.options);
         await api(`/api/register/finish?ceremony=${begin.ceremony}&invite=${encodeURIComponent(token)}`, { method: "POST", body: JSON.stringify(cred) });
-        main.replaceChildren(h("div", { class: "hero" }, h("h1", {}, "Passkey created"),
+        fill(main, h("div", { class: "hero" }, h("h1", {}, "Passkey created"),
           h("p", { class: "sub" }, "You will confirm every approval with it. You can close this page.")),
           h("button", { class: "primary wide", onclick: () => go("/") }, "Open the inbox"));
       } catch (e) { notify(e.status ? e.message : passkeyError(e)); btn.disabled = false; }
     } }, "Create my passkey");
-    main.replaceChildren(h("div", { class: "hero" }, h("img", { src: "/assets/favicon.svg", alt: "" }), h("h1", {}, "Welcome to Owlid"),
-      h("p", { class: "sub" }, "Create a passkey on this phone or computer. It stays on your device; Owlid never sees it.")), btn);
+    fill(main, h("div", { class: "hero" }, h("img", { src: "/assets/favicon.svg", alt: "" }), h("h1", {}, "Welcome to Owlid"),
+      h("p", { class: "sub" }, "Create a passkey on this phone or computer. It stays on your device; Owlid never sees it.")), inAppNote(), btn);
   },
 
   async inbox() {
@@ -125,7 +137,7 @@ const pages = {
         h("div", { class: "cmd" }, n.command || (n.paths || []).join(" ") || tc.tool || "?"),
         h("div", { class: "meta" }, `${v.owner || "?"} on ${v.device || "a device"} · ${tc.agent || "agent"} · ${ago(v.created)}`));
     };
-    main.replaceChildren(h("h1", {}, "Inbox"), h("p", { class: "sub" }, "Requests waiting for your decision."),
+    fill(main, h("h1", {}, "Inbox"), h("p", { class: "sub" }, "Requests waiting for your decision."),
       data.open.length ? data.open.map(card) : h("div", { class: "empty" }, "Nothing is waiting for you."),
       data.recent.length ? [h("h2", {}, "Recent"), data.recent.map(card)] : null);
   },
@@ -147,7 +159,7 @@ const pages = {
     };
     const rows = [["Requested by", v.owner], ["Device", v.device], ["Agent", tc.agent], ["Tool", tc.tool + (n.shell ? ` (${n.shell})` : "")],
       ["Project", tc.cwd], ["Rule", hit.rule_id || "policy default"], ["Approvers", (v.approvers || []).join(", ") || "the owner"], ["Asked", ago(v.created)]];
-    main.replaceChildren(
+    fill(main, 
       h("div", { class: "row" }, pill(v.status === "open" ? v.tier : v.status, v.status === "open" ? `${v.tier} risk` : v.status)),
       h("h1", {}, hit.message || "Needs a decision"),
       h("div", { class: "card" },
@@ -173,21 +185,21 @@ const pages = {
         const answer = (approve) => async () => {
           try {
             await api("/api/device-codes/" + encodeURIComponent(info.code), { method: "POST", body: JSON.stringify({ approve }) });
-            out.replaceChildren(h("p", { class: approve ? "ok" : "sub" }, approve ? `${info.device} is connected. You can close this page.` : "Refused."));
+            fill(out, h("p", { class: approve ? "ok" : "sub" }, approve ? `${info.device} is connected. You can close this page.` : "Refused."));
           } catch (e) { notify(e.message); }
         };
-        out.replaceChildren(h("div", { class: "card" }, h("p", {}, "Connect ", h("strong", {}, info.device), " to your account? Its agents will send their risky actions here."),
+        fill(out, h("div", { class: "card" }, h("p", {}, "Connect ", h("strong", {}, info.device), " to your account? Its agents will send their risky actions here."),
           h("div", { class: "actions" }, h("button", { class: "danger", onclick: answer(false) }, "Refuse"), h("button", { class: "primary", onclick: answer(true) }, "Connect"))));
       } catch (e) { notify(e.message); }
     };
-    main.replaceChildren(h("h1", {}, "Connect a device"), h("p", { class: "sub" }, "Enter the code `owlid login` printed in your terminal.".replace(/`/g, "")),
+    fill(main, h("h1", {}, "Connect a device"), h("p", { class: "sub" }, "Enter the code `owlid login` printed in your terminal.".replace(/`/g, "")),
       input, h("p", {}, h("button", { class: "wide", onclick: lookup }, "Continue")), out);
     if (code) lookup();
   },
 
   async devices() {
     const list = await api("/api/devices");
-    main.replaceChildren(h("h1", {}, "Devices"), h("p", { class: "sub" }, "Machines whose agents report to you. Revoking one stops it immediately."),
+    fill(main, h("h1", {}, "Devices"), h("p", { class: "sub" }, "Machines whose agents report to you. Revoking one stops it immediately."),
       list.length ? list.map((d) => h("div", { class: "card row" }, h("div", {}, h("strong", {}, d.name), h("div", { class: "meta" }, "last seen " + (d.last_seen && new Date(d.last_seen).getFullYear() > 1971 ? ago(d.last_seen) : "never"))),
         h("button", { class: "danger small", onclick: async (e) => {
           const b = e.currentTarget;
@@ -212,7 +224,7 @@ async function route() {
     else { await pages.inbox(); timer = setTimeout(route, 10000); }
   } catch (e) {
     if (e.status === 401) { location.replace("/login?next=" + encodeURIComponent(p + location.search)); return; }
-    main.replaceChildren(h("h1", {}, "Owlid hub"), h("p", { class: "sub" }, e.message));
+    fill(main, h("h1", {}, "Owlid hub"), h("p", { class: "sub" }, e.message));
   }
 }
 
