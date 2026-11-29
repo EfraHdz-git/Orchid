@@ -77,7 +77,11 @@ func printStatus(w io.Writer, s *ipc.Status) {
 	fmt.Fprintf(w, "daemon:    running (owlid %s)\nmode:      %s (%s)\nnotifier:  %s\napprovals: %d open\n",
 		s.Version, s.Mode, why, notifier, s.Open)
 	if s.Hub != "" {
-		fmt.Fprintf(w, "hub:       %s\n", s.Hub)
+		roster := "no signed team roster pinned yet: high-risk approvals from the hub are refused"
+		if s.Roster > 0 {
+			roster = fmt.Sprintf("team roster v%d pinned", s.Roster)
+		}
+		fmt.Fprintf(w, "hub:       %s (%s)\n", s.Hub, roster)
 	}
 	for _, a := range s.Attention {
 		fmt.Fprintf(w, "attention: [%s] %s\n", a.Kind, a.Summary)

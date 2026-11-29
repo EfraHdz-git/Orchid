@@ -52,7 +52,8 @@ type Status struct {
 	Notifier         string         `json:"notifier"`      // "" when none is configured
 	Hub              string         `json:"hub,omitempty"` // "<user> at <url>" when linked
 	HubURL           string         `json:"hub_url,omitempty"`
-	Open             int            `json:"open"` // waiting or parked approvals
+	Roster           int            `json:"roster,omitempty"` // pinned team roster version (0: none)
+	Open             int            `json:"open"`             // waiting or parked approvals
 	// Attention lists signals worth a look (waiting requests, cross-session
 	// file conflicts, agents stuck retrying a blocked action).
 	Attention []attention.Signal `json:"attention,omitempty"`

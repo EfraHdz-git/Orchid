@@ -29,8 +29,9 @@ async function api(path, opts = {}) {
 }
 
 let noticeTimer = null;
-function notify(msg) {
+function notify(msg, ok = false) {
   const n = document.getElementById("notice");
+  n.classList.toggle("good", ok);
   n.textContent = String(msg).replace(/`/g, "");
   n.hidden = false;
   clearTimeout(noticeTimer);
@@ -201,10 +202,40 @@ const pages = {
       input, h("p", {}, h("button", { class: "wide", onclick: lookup }, "Continue")), out);
   },
 
+  async team() {
+    const st = await api("/api/roster");
+    const cur = st.current;
+    const sign = h("button", { class: "primary wide", onclick: async () => {
+      sign.disabled = true;
+      try {
+        const begin = await api("/api/roster/sign/begin", { method: "POST", body: "{}" });
+        const assertion = await usePasskey(begin.options);
+        await api("/api/roster/sign/finish?ceremony=" + begin.ceremony, { method: "POST", body: JSON.stringify(assertion) });
+        notify("Team roster v" + begin.version + " signed. Devices pick it up within minutes.", true);
+        route();
+      } catch (e) { notify(e.status ? e.message : passkeyError(e)); sign.disabled = false; }
+    } }, "Sign team roster with my passkey");
+    const row = (e) => h("div", { class: "card row" },
+      h("div", { class: "grow" }, h("strong", {}, e.display || e.user), h("div", { class: "meta" }, e.user + (e.groups && e.groups.length ? " · " + e.groups.join(", ") : ""))),
+      pill(e.role === "admin" || e.role === "staff" ? "approved" : "open", e.role),
+      h("span", { class: "meta" }, `${e.credentials.length} passkey${e.credentials.length === 1 ? "" : "s"}`));
+    fill(main, h("h1", {}, "Team"),
+      h("p", { class: "sub" }, "Who can approve what. Devices only trust approvals whose passkey is in a roster an admin signed, so a compromised hub cannot approve high-risk actions."),
+      h("div", { class: "card" },
+        cur ? h("div", {}, h("strong", {}, `Roster v${cur.version}`), ` signed by ${cur.signer} ${ago(cur.issued)}.`)
+          : h("div", {}, h("strong", {}, "No signed roster yet."), " High-risk approvals from this hub are refused by devices until an admin signs one."),
+        st.pending ? h("p", { class: "err" }, "People or passkeys changed since the last signature.") : h("p", { class: "ok" }, "Up to date."),
+        st.pending && st.can_sign ? sign : null,
+        st.pending && !st.can_sign ? h("p", { class: "meta" }, "Ask an admin to sign the new roster.") : null),
+      h("h2", {}, "People"),
+      (st.draft.entries || []).map(row));
+  },
+
   async devices() {
     const list = await api("/api/devices");
     fill(main, h("h1", {}, "Devices"), h("p", { class: "sub" }, "Machines whose agents report to you. Revoking one stops it immediately."),
-      list.length ? list.map((d) => h("div", { class: "card row" }, h("div", {}, h("strong", {}, d.name), h("div", { class: "meta" }, "last seen " + (d.last_seen && new Date(d.last_seen).getFullYear() > 1971 ? ago(d.last_seen) : "never"))),
+      list.length ? list.map((d) => h("div", { class: "card row" }, h("div", {}, h("strong", {}, d.name), h("div", { class: "meta" }, "last seen " + (d.last_seen && new Date(d.last_seen).getFullYear() > 1971 ? ago(d.last_seen) : "never")),
+          h("div", { class: "meta" }, d.audit && d.audit.seq ? `audit verified to entry ${d.audit.seq}, reported ${ago(d.audit.reported)}` : "audit not reported yet")),
         h("button", { class: "danger small", onclick: async (e) => {
           const b = e.currentTarget;
           if (!b.dataset.armed) { b.dataset.armed = "1"; b.textContent = "Confirm revoke"; return; } // two-step, no dialog
@@ -225,6 +256,7 @@ async function route() {
     if (p.startsWith("/r/")) await pages.request(decodeURIComponent(p.slice(3)));
     else if (p === "/device") await pages.device();
     else if (p === "/devices") await pages.devices();
+    else if (p === "/team") await pages.team();
     else { await pages.inbox(); timer = setTimeout(route, 10000); }
   } catch (e) {
     if (e.status === 401) { location.replace("/login?next=" + encodeURIComponent(p + location.search)); return; }

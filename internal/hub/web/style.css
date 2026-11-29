@@ -47,3 +47,6 @@ input { font: inherit; font-family: var(--mono); font-size: 22px; letter-spacing
 .notice { position: fixed; left: 16px; right: 16px; bottom: 20px; margin: 0 auto; width: fit-content; max-width: 560px; background: var(--panel); color: var(--deny);
   border: 1px solid var(--deny); border-radius: var(--radius); padding: 10px 14px; box-shadow: 0 6px 20px rgba(0,0,0,.12); z-index: 10; }
 @media (max-width: 520px) { dl { grid-template-columns: 1fr; gap: 2px; } dt { margin-top: 8px; } }
+.grow { flex: 1; min-width: 0; }
+.card.row { gap: 12px; }
+.notice.good { color: var(--allow); border-color: var(--allow); }

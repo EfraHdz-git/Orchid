@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -25,6 +26,10 @@ type Decision struct {
 	Via       string    `json:"via"` // how they decided: passkey or whatsapp
 	At        time.Time `json:"at"`
 	Signature string    `json:"signature"`
+	// Evidence is the approver's passkey assertion (Evidence JSON) for
+	// passkey decisions. It is not covered by the hub signature: it is
+	// self-authenticating, and the daemon verifies it against the roster.
+	Evidence json.RawMessage `json:"evidence,omitempty"`
 }
 
 // Statement is the exact byte string a decision signature covers.
@@ -48,12 +53,11 @@ func (d Decision) Verify(pub ed25519.PublicKey) error {
 }
 
 // ApprovalChallenge binds a passkey assertion to one request, one action and
-// the exact data the approver was shown, so an assertion for one request
-// can never approve another.
-func ApprovalChallenge(requestID, action string, data []byte, nonce []byte) []byte {
-	dh := sha256.Sum256(data)
+// the action the approver was shown (ActionDigest), so an assertion for one
+// request can never approve another. The daemon recomputes it.
+func ApprovalChallenge(requestID, action string, digest []byte, nonce []byte) []byte {
 	h := sha256.New()
-	fmt.Fprintf(h, "owlid-approval/v1\n%s\n%s\n%x\n", requestID, action, dh)
+	fmt.Fprintf(h, "owlid-approval/v2\n%s\n%s\n%x\n", requestID, action, digest)
 	h.Write(nonce)
 	return h.Sum(nil)
 }

@@ -17,6 +17,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/hub"
 	"github.com/EfraHdz-git/owlid/internal/hub/hubtest"
 	"github.com/EfraHdz-git/owlid/internal/paths"
+	"github.com/EfraHdz-git/owlid/internal/trust"
 )
 
 // TestJuniorForcePushApprovedByStaff is the phase 3 exit demo, in process:
@@ -33,6 +34,7 @@ func TestJuniorForcePushApprovedByStaff(t *testing.T) {
 	e := hubtest.NewEnv(t)
 	junior := e.Person("jules", "junior")
 	staff := e.Person("sam", "staff")
+	e.Person("ada", "admin").SignRoster(200) // high-risk approvals need a signed team roster
 	dev := e.Enroll(junior)
 
 	c, err := New(&Link{URL: e.Srv.URL, DeviceID: dev.ID, Token: dev.Token, User: dev.User, HubKey: e.KeyB64})
@@ -41,6 +43,14 @@ func TestJuniorForcePushApprovedByStaff(t *testing.T) {
 	}
 	tr := e.Srv.Client().Transport
 	c.http, c.poll = &http.Client{Transport: tr, Timeout: 15 * time.Second}, &http.Client{Transport: tr, Timeout: 70 * time.Second}
+	ts, err := trust.Open(home, e.Public) // passkeys are bound to the public origin
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.UseTrust(ts)
+	if v, err := c.RefreshRoster(context.Background()); err != nil || v != 1 {
+		t.Fatalf("pin roster: v%d %v", v, err)
+	}
 
 	key, _ := audit.LoadOrCreateKey(filepath.Join(home, "device.key"))
 	store, err := audit.Open(filepath.Join(home, "audit.db"), key)
@@ -116,5 +126,51 @@ func TestForgedDecisionIgnored(t *testing.T) {
 	case id := <-applied:
 		t.Fatalf("a decision with a signature from another key was applied: %s", id)
 	case <-ctx.Done():
+	}
+}
+
+// Without a pinned, admin-signed roster, a hub approval of a high-risk
+// action is refused: the hub's signature alone is not enough.
+func TestHighRiskApprovalNeedsPinnedRoster(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv(paths.EnvHome, home)
+	if err := os.WriteFile(filepath.Join(home, "config.yaml"), []byte("profile: junior\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e := hubtest.NewEnv(t)
+	junior := e.Person("jules", "junior")
+	staff := e.Person("sam", "staff")
+	dev := e.Enroll(junior) // no roster signed
+	c, err := New(&Link{URL: e.Srv.URL, DeviceID: dev.ID, Token: dev.Token, User: dev.User, HubKey: e.KeyB64})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := e.Srv.Client().Transport
+	c.http, c.poll = &http.Client{Transport: tr}, &http.Client{Transport: tr, Timeout: 70 * time.Second}
+	ts, _ := trust.Open(home, e.Public)
+	c.UseTrust(ts)
+	key, _ := audit.LoadOrCreateKey(filepath.Join(home, "device.key"))
+	store, err := audit.Open(filepath.Join(home, "audit.db"), key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	d := daemon.New(store, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	d.SetHub(c)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	go c.Run(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), d.ResolveFromHub)
+
+	now := time.Now()
+	tc := &event.ToolCall{ID: event.NewID(now), Time: now, Agent: event.AgentClaudeCode, SessionID: "s1", Cwd: t.TempDir(),
+		Tool: "Bash", Kind: event.KindShell, Normalized: event.Normalized{Command: "git push --force origin main"}}
+	decideCtx, stop := context.WithTimeout(ctx, 4*time.Second)
+	defer stop()
+	got := make(chan event.Decision, 1)
+	go func() { got <- d.Decide(decideCtx, tc) }()
+	staff.WaitForOpen(tc.ID)
+	staff.Decide(tc.ID, "approve", 200)
+	if dec := <-got; dec.Outcome == event.OutcomeAllow {
+		t.Fatal("a high-risk approval was applied without verifying the approver's passkey against a pinned roster")
 	}
 }

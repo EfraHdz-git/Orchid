@@ -49,10 +49,21 @@ func (d *Daemon) routeToHub(ctx context.Context, tc *event.ToolCall, h policy.Hi
 // requester cannot approve their own routed request; the daemon checks it
 // again, since it knows who enrolled this device.
 func (d *Daemon) ResolveFromHub(dec hub.Decision) error {
-	if dec.Approved && d.hub != nil && strings.EqualFold(dec.By, d.hub.User()) {
-		i := slices.IndexFunc(d.approvals.Open(), func(r approval.Request) bool { return r.ID == dec.RequestID })
-		if i >= 0 && len(d.approvals.Open()[i].Hit.Approvers) > 0 {
+	open := d.approvals.Open()
+	i := slices.IndexFunc(open, func(r approval.Request) bool { return r.ID == dec.RequestID })
+	if dec.Approved && i >= 0 && d.hub != nil {
+		req := open[i]
+		if strings.EqualFold(dec.By, d.hub.User()) && len(req.Hit.Approvers) > 0 {
 			return errors.New("the device owner cannot approve their own routed request")
+		}
+		// High and critical approvals must carry the approver's passkey
+		// signature, verified here against the pinned roster: a hub
+		// signature alone is not enough (the hub could be compromised).
+		if req.Hit.Tier == event.TierHigh || req.Hit.Tier == event.TierCritical {
+			if err := d.hub.VerifyPasskey(dec, req); err != nil {
+				d.log.Error("hub approval refused: passkey not verified on this device", "id", dec.RequestID, "err", err)
+				return err
+			}
 		}
 	}
 	surface := event.SurfacePasskey

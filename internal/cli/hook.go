@@ -189,7 +189,7 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	d := daemon.New(store, log)
 	d.SetPresence(presence.System(), 0)
-	enableNotifier(ctx, d, dir, log)
+	enableNotifier(ctx, d, dir, store, log)
 	startUI(ctx, d, store, dir, log)
 	log.Info("owlid daemon listening", "socket", sock, "state", dir)
 	if err := ipc.Serve(ctx, l, d.Handle); err != nil {
@@ -202,7 +202,7 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 
 // enableNotifier turns on away mode support when config.yaml configures a
 // notifier. A broken config leaves the daemon in desk-only mode.
-func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, log *slog.Logger) {
+func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, store *audit.Store, log *slog.Logger) {
 	cfg, err := config.Load(dir)
 	if err != nil {
 		log.Error("config invalid; remote approvals disabled", "err", err)
@@ -210,7 +210,7 @@ func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, log *slog
 	}
 	d.SetPresence(presence.System(), cfg.Away())
 	channels := buildChannels(cfg, d.Machine())
-	if h, ok := hubChannel(ctx, d, dir, log); ok {
+	if h, ok := hubChannel(ctx, d, dir, store, log); ok {
 		channels = append(channels, h)
 	}
 	if len(channels) == 0 {

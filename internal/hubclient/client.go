@@ -21,7 +21,7 @@ import (
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
 	"github.com/EfraHdz-git/owlid/internal/hub"
-	"github.com/EfraHdz-git/owlid/internal/notify"
+	"github.com/EfraHdz-git/owlid/internal/trust"
 )
 
 // Link is hub.json in the state directory: this device's enrollment.
@@ -60,10 +60,11 @@ func (l *Link) Save(stateDir string) error {
 
 // Client talks to the hub for one enrolled device.
 type Client struct {
-	link *Link
-	key  ed25519.PublicKey
-	http *http.Client
-	poll *http.Client
+	link  *Link
+	key   ed25519.PublicKey
+	http  *http.Client
+	poll  *http.Client
+	trust *trust.Store
 }
 
 // New returns a client for an enrolled device.
@@ -114,9 +115,7 @@ func (c *Client) call(ctx context.Context, hc *http.Client, method, path string,
 // Notify sends an escalation to the hub (approval.Notifier). Only the
 // shareable, redacted request leaves the machine.
 func (c *Client) Notify(ctx context.Context, r approval.Request) error {
-	r.ToolCall = r.ToolCall.Shareable()
-	r.ToolCall.Normalized.Command = notify.Redact(r.ToolCall.Normalized.Command)
-	return c.call(ctx, c.http, http.MethodPost, "/device/v1/requests", r, nil)
+	return c.call(ctx, c.http, http.MethodPost, "/device/v1/requests", outbound(r), nil)
 }
 
 // Test checks that the hub accepts this device's token.
@@ -133,6 +132,7 @@ func (c *Client) Close(ctx context.Context, id string) error {
 // against the pinned hub key before resolve sees it; resolved and refused
 // decisions are both acknowledged (a refused one will not become valid).
 func (c *Client) Run(ctx context.Context, log *slog.Logger, resolve func(hub.Decision) error) {
+	go c.keepRosterFresh(ctx, log)
 	backoff := time.Second
 	for ctx.Err() == nil {
 		var out struct {

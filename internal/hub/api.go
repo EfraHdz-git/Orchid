@@ -3,12 +3,16 @@ package hub
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
 	"io"
 	"net/http"
 	"time"
 
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
+
+	"github.com/EfraHdz-git/owlid/internal/approval"
 )
 
 // requestView is a request as the browser sees it.
@@ -108,7 +112,12 @@ func (s *Server) decideBegin(w http.ResponseWriter, r *http.Request) {
 	}
 	nonce := make([]byte, 16)
 	_, _ = rand.Read(nonce)
-	challenge := ApprovalChallenge(req.ID, body.Action, req.Data, nonce)
+	var shown approval.Request
+	if err := json.Unmarshal(req.Data, &shown); err != nil {
+		fail(w, http.StatusInternalServerError, "unreadable request")
+		return
+	}
+	challenge := ApprovalChallenge(req.ID, body.Action, ActionDigest(shown), nonce)
 	assertion, session, err := s.wa.BeginLogin(u, webauthn.WithChallenge(challenge),
 		webauthn.WithUserVerification(protocol.VerificationRequired))
 	if err != nil {
@@ -151,6 +160,12 @@ func (s *Server) decideFinish(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusUnauthorized, err.Error())
 		return
 	}
+	a, err := AssertionFromBrowser(evidence)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	evidence, _ = json.Marshal(Evidence{Assertion: a, Nonce: base64.RawURLEncoding.EncodeToString(cer.nonce)})
 	d := Decision{RequestID: req.ID, DeviceID: req.DeviceID, Approved: action == "approve", By: u.Name, Via: ViaPasskey, At: time.Now().UTC().Truncate(time.Second)}
 	s.signer.Sign(&d)
 	if err := s.store.Decide(r.Context(), req.ID, d.Approved, u.Name, ViaPasskey, d.At, evidence, d.Signature); err != nil {
@@ -208,10 +223,16 @@ func (s *Server) devices(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if ds == nil {
-		ds = []Device{}
+	type deviceView struct {
+		Device
+		Audit AuditState `json:"audit"`
 	}
-	writeJSON(w, ds)
+	out := []deviceView{}
+	for _, d := range ds {
+		st, _ := s.store.AuditHead(r.Context(), d.ID)
+		out = append(out, deviceView{Device: d, Audit: st})
+	}
+	writeJSON(w, out)
 }
 
 func (s *Server) revokeDevice(w http.ResponseWriter, r *http.Request) {

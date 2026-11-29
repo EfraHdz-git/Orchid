@@ -212,11 +212,31 @@ func (d *Device) Escalate(id string, approvers ...string) {
 
 // EscalateTier sends a request at a given risk tier.
 func (d *Device) EscalateTier(id string, tier event.Tier, approvers ...string) {
-	r := approval.Request{ID: id, Created: time.Now(),
+	d.Call(http.MethodPost, "/device/v1/requests", ForcePush(id, tier, approvers...), 200)
+}
+
+// ForcePush is the request Escalate sends (tests rebuild it to verify).
+func ForcePush(id string, tier event.Tier, approvers ...string) approval.Request {
+	return approval.Request{ID: id, Created: time.Now(),
 		ToolCall: event.ToolCall{ID: id, Agent: event.AgentClaudeCode, Tool: "Bash", Kind: event.KindShell, Cwd: "/repo",
 			Normalized: event.Normalized{Command: "git push --force origin main"}},
 		Hit: policy.Hit{RuleID: "git.force_push", Tier: tier, Message: "Force-pushing rewrites shared history.", Approvers: approvers}}
-	d.Call(http.MethodPost, "/device/v1/requests", r, 200)
+}
+
+// SignAs makes p's passkey sign an arbitrary challenge (to simulate a
+// forged roster or approval), returning the assertion in transport form.
+func (p *Person) SignAs(challenge []byte) hub.Assertion {
+	p.E.T.Helper()
+	opts, _ := json.Marshal(map[string]any{"publicKey": map[string]string{"challenge": base64.RawURLEncoding.EncodeToString(challenge)}})
+	raw, err := p.Auth.Get(opts)
+	if err != nil {
+		p.E.T.Fatal(err)
+	}
+	a, err := hub.AssertionFromBrowser(raw)
+	if err != nil {
+		p.E.T.Fatal(err)
+	}
+	return a
 }
 
 // Decisions fetches undelivered decisions without waiting.
@@ -226,4 +246,19 @@ func (d *Device) Decisions() []hub.Decision {
 	}
 	_ = json.Unmarshal(d.Call(http.MethodGet, "/device/v1/events?wait=0", nil, 200), &out)
 	return out.Decisions
+}
+
+// SignRoster has p (an admin) sign the current team roster with their
+// passkey, as on the hub's Team page. want is the begin step's status.
+func (p *Person) SignRoster(want int) {
+	p.E.T.Helper()
+	begin := p.Post("/api/roster/sign/begin", map[string]string{}, want)
+	if want != 200 {
+		return
+	}
+	assertion, err := p.Auth.Get(begin["options"])
+	if err != nil {
+		p.E.T.Fatal(err)
+	}
+	p.PostRaw("/api/roster/sign/finish?ceremony="+Str(begin["ceremony"]), assertion, 200)
 }

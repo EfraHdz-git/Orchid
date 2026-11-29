@@ -20,6 +20,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/hub"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/policy"
 	"github.com/EfraHdz-git/owlid/internal/presence"
@@ -64,6 +65,11 @@ type Hub interface {
 	Close(ctx context.Context, id string) error
 	User() string
 	URL() string
+	// VerifyPasskey checks an approval against the approver's passkey and
+	// the pinned team roster, without trusting the hub.
+	VerifyPasskey(dec hub.Decision, req approval.Request) error
+	// RosterVersion is the pinned team roster version (0: none yet).
+	RosterVersion() int
 }
 
 // SetHub enrolls the daemon with a hub.
@@ -150,7 +156,7 @@ func (d *Daemon) status() *ipc.Status {
 		s.IdleSeconds = int(eff.idle.Seconds())
 	}
 	if d.hub != nil {
-		s.Hub, s.HubURL = d.hub.User()+" at "+d.hub.URL(), d.hub.URL()
+		s.Hub, s.HubURL, s.Roster = d.hub.User()+" at "+d.hub.URL(), d.hub.URL(), d.hub.RosterVersion()
 	}
 	open := d.approvals.Open()
 	s.Open = len(open)

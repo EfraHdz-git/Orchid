@@ -8,11 +8,14 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 
+	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/daemon"
 	"github.com/EfraHdz-git/owlid/internal/hubclient"
 	"github.com/EfraHdz-git/owlid/internal/notify"
 	"github.com/EfraHdz-git/owlid/internal/paths"
+	"github.com/EfraHdz-git/owlid/internal/trust"
 )
 
 // runLogin enrolls this machine with a hub: owlid login https://hub.example.com
@@ -41,6 +44,22 @@ func runLogin(args []string, stdout, stderr io.Writer) int {
 	if err := link.Save(dir); err != nil {
 		fmt.Fprintf(stderr, "owlid login: %v\n", err)
 		return ExitError
+	}
+	// Pin the team roster now, at the moment of trust (as with the hub key).
+	// A new hub link starts a new chain of trust.
+	_ = os.Remove(filepath.Join(dir, "roster.json"))
+	if c, err := hubclient.New(link); err == nil {
+		if t, err := trust.Open(dir, link.URL); err == nil {
+			c.UseTrust(t)
+			switch v, err := c.RefreshRoster(ctx); {
+			case err != nil:
+				fmt.Fprintf(stdout, "warning: the hub's team roster was not accepted: %v\n", err)
+			case v == 0:
+				fmt.Fprintln(stdout, "note: no signed team roster on the hub yet; high-risk approvals need one (an admin signs it under Team)")
+			default:
+				fmt.Fprintf(stdout, "pinned team roster v%d\n", v)
+			}
+		}
 	}
 	fmt.Fprintf(stdout, "linked to %s as %s (device %s)\nrestart the daemon to connect: owlid service install\n", link.URL, link.User, link.DeviceID)
 	return ExitOK
@@ -72,7 +91,7 @@ func runLogout(args []string, stdout, stderr io.Writer) int {
 
 // hubChannel connects the daemon to its hub, if this device is enrolled:
 // routed escalations go there, and so do away-mode notifications.
-func hubChannel(ctx context.Context, d *daemon.Daemon, dir string, log *slog.Logger) (notify.Named, bool) {
+func hubChannel(ctx context.Context, d *daemon.Daemon, dir string, store *audit.Store, log *slog.Logger) (notify.Named, bool) {
 	link, err := hubclient.Load(dir)
 	if err != nil {
 		log.Error("hub link", "err", err)
@@ -86,8 +105,15 @@ func hubChannel(ctx context.Context, d *daemon.Daemon, dir string, log *slog.Log
 		log.Error("hub link", "err", err)
 		return notify.Named{}, false
 	}
+	t, err := trust.Open(dir, link.URL)
+	if err != nil {
+		log.Error("pinned team roster", "err", err)
+		return notify.Named{}, false
+	}
+	c.UseTrust(t)
 	d.SetHub(c)
 	go c.Run(ctx, log, d.ResolveFromHub)
+	c.ReportAudit(ctx, store, log)
 	log.Info("connected to hub", "url", link.URL, "user", link.User, "device", link.DeviceID)
 	return notify.Named{Name: "hub", Channel: c}, true
 }

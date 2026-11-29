@@ -132,8 +132,12 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 		if len(pending) > 0 || wait == 0 {
 			out := make([]Decision, 0, len(pending))
 			for _, q := range pending {
-				out = append(out, Decision{RequestID: q.ID, DeviceID: q.DeviceID, Approved: q.Status == StatusApproved,
-					By: q.DecidedBy, Via: q.Via, At: q.DecidedAt.UTC(), Signature: q.Signature})
+				d := Decision{RequestID: q.ID, DeviceID: q.DeviceID, Approved: q.Status == StatusApproved,
+					By: q.DecidedBy, Via: q.Via, At: q.DecidedAt.UTC(), Signature: q.Signature}
+				if q.Via == ViaPasskey {
+					d.Evidence = q.Evidence
+				}
+				out = append(out, d)
 			}
 			writeJSON(w, map[string]any{"decisions": out})
 			return

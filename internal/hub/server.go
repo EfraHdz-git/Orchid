@@ -96,7 +96,7 @@ func (s *Server) Handler() http.Handler {
 		files.ServeHTTP(w, r2)
 	}
 	mux.Handle("GET /assets/", http.StripPrefix("/assets/", files))
-	for _, p := range []string{"GET /{$}", "GET /r/{id}", "GET /device", "GET /invite/{token}", "GET /login", "GET /devices"} {
+	for _, p := range []string{"GET /{$}", "GET /r/{id}", "GET /device", "GET /invite/{token}", "GET /login", "GET /devices", "GET /team"} {
 		mux.HandleFunc(p, page)
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, map[string]string{"status": "ok"}) })
@@ -116,6 +116,9 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("GET /api/device-codes/{code}", s.deviceCodeInfo)
 	web.HandleFunc("POST /api/device-codes/{code}", s.deviceCodeAnswer)
 	web.HandleFunc("GET /api/devices", s.devices)
+	web.HandleFunc("GET /api/roster", s.rosterStatus)
+	web.HandleFunc("POST /api/roster/sign/begin", s.rosterSignBegin)
+	web.HandleFunc("POST /api/roster/sign/finish", s.rosterSignFinish)
 	web.HandleFunc("DELETE /api/devices/{id}", s.revokeDevice)
 	mux.Handle("/api/", s.sameOrigin(web))
 
@@ -126,6 +129,10 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /device/v1/requests/{id}/close", s.deviceAuth(s.deviceClose))
 	mux.Handle("GET /device/v1/events", s.deviceAuth(s.deviceEvents))
 	mux.Handle("POST /device/v1/ack", s.deviceAuth(s.deviceAck))
+	mux.Handle("GET /device/v1/roster", s.deviceAuth(s.deviceRoster))
+	mux.Handle("POST /device/v1/audit/key", s.deviceAuth(s.deviceAuditKey))
+	mux.Handle("GET /device/v1/audit/head", s.deviceAuth(s.deviceAuditHead))
+	mux.Handle("POST /device/v1/audit", s.deviceAuth(s.deviceAuditAppend))
 
 	// WhatsApp button taps, forwarded by the number's webhook (HMAC-signed).
 	mux.HandleFunc("POST /whatsapp/v1/relay", s.whatsappRelay)
