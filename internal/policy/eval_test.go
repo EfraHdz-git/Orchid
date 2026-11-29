@@ -60,6 +60,9 @@ func TestShellCorpus(t *testing.T) {
 		{"env GIT_TRACE=1 git push --force", Escalate, "git.force_push"},
 		{"timeout 30 git push -f", Escalate, "git.force_push"},
 		{"nohup rm -rf dist &", Escalate, "fs.rm_recursive"},
+		{"owlid run -- git push --force", Escalate, "git.force_push"},
+		{"owlid run --wait -- cat .env", Deny, "secrets.shell_read"},
+		{"owlid shim remove git", Escalate, "owlid.self_control"},
 		{"sudo apt-get install foo", Escalate, "shell.privilege"},
 		{"find . -name '*.tmp' | xargs rm -r", Escalate, "fs.rm_recursive"},
 

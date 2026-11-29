@@ -26,6 +26,9 @@ func (d *Daemon) SetMode(m config.Mode) error {
 	return nil
 }
 
+// DismissSignal hides an attention signal until it is raised again.
+func (d *Daemon) DismissSignal(id string) bool { return d.attention.Dismiss(id) }
+
 // User is the OS user the daemon runs as.
 func (d *Daemon) User() string { return d.user }
 

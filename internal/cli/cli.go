@@ -49,8 +49,8 @@ func commands() []command {
 		{name: "doctor", summary: "Check health (exit 0 healthy, 1 degraded, 2 unhealthy)", run: runDoctor},
 		{name: "policy", summary: "Test and validate policies: owlid policy test \"<cmd>\"", run: runPolicy},
 		{name: "replay", summary: "Re-run recorded tool calls through the current policy", run: runReplay},
-		{name: "run", summary: "Launch a command under launch-time policy", phase: 2},
-		{name: "shim", summary: "Manage PATH shims for tools without hooks", phase: 2},
+		{name: "run", summary: "Launch a command under launch-time policy: owlid run [--wait] -- <cmd>", run: runRun},
+		{name: "shim", summary: "Manage PATH shims for tools without hooks: add, remove, list, dir", run: runShim},
 		{name: "login", summary: "Enroll this device with an Owlid hub", phase: 3},
 		{name: "hub", summary: "Run the Owlid hub server", phase: 3},
 	}

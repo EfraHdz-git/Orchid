@@ -190,6 +190,11 @@ func (a *analyzer) expand(text string, args []Arg) []Command {
 	if flags, ok := transparentWrappers[prog]; ok {
 		return a.unwrap(cmd, args[1:], flags, prog, false)
 	}
+	if prog == "owlid" && len(args) > 1 && args[1].exact() && args[1].Value == "run" {
+		// `owlid run -- git push` is judged as `git push` (its own check
+		// applies the same policy again at launch).
+		return a.unwrap(cmd, args[2:], flagSet(), "owlid run", false)
+	}
 	if flags, ok := privilegeWrappers[prog]; ok {
 		return a.unwrap(cmd, args[1:], flags, prog, true)
 	}

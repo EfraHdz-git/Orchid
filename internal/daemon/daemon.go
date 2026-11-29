@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
+	"github.com/EfraHdz-git/owlid/internal/attention"
 	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/event"
@@ -49,6 +50,8 @@ type Daemon struct {
 	awayAfter time.Duration
 
 	uiURL string // the local web UI, with its session token (see api.go)
+
+	attention *attention.Router
 }
 
 // New returns a daemon that records to store, in desk mode, with no notifier.
@@ -69,6 +72,7 @@ func New(store *audit.Store, log *slog.Logger) *Daemon {
 		mode:      config.ModeAuto,
 		awayAfter: config.DefaultAwayAfter,
 		approvals: approval.NewManager(nil),
+		attention: attention.New(),
 	}
 }
 
@@ -130,7 +134,9 @@ func (d *Daemon) status() *ipc.Status {
 	if eff.known {
 		s.IdleSeconds = int(eff.idle.Seconds())
 	}
-	s.Open = len(d.approvals.Open())
+	open := d.approvals.Open()
+	s.Open = len(open)
+	s.Attention = d.attention.Signals(open)
 	return s
 }
 
@@ -177,6 +183,9 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 	if _, err := d.audit.Append(ctx, audit.Entry{Time: start, ToolCall: *tc, Decision: dec}); err != nil {
 		// Never block the agent on bookkeeping, but make the gap visible.
 		d.log.Error("audit append failed", "err", err, "tool_call", tc.ID)
+	}
+	for _, s := range d.attention.Observe(tc, dec) {
+		d.log.Info("attention", "kind", s.Kind, "summary", s.Summary)
 	}
 	return dec
 }

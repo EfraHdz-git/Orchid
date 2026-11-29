@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
+	"github.com/EfraHdz-git/owlid/internal/attention"
 	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
@@ -50,6 +51,9 @@ type Status struct {
 	AwayAfterSeconds int            `json:"away_after_seconds"`
 	Notifier         string         `json:"notifier"` // "" when none is configured
 	Open             int            `json:"open"`     // waiting or parked approvals
+	// Attention lists signals worth a look (waiting requests, cross-session
+	// file conflicts, agents stuck retrying a blocked action).
+	Attention []attention.Signal `json:"attention,omitempty"`
 }
 
 // Response is the daemon's answer.

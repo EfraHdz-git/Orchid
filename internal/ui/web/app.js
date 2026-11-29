@@ -80,6 +80,7 @@ const views = {
     main.replaceChildren(
       h("h1", {}, "Overview"),
       h("p", { class: "sub" }, "What your agents did, and what is waiting for you."),
+      ...[attentionPanel(d.attention || [])].filter(Boolean),
       h("div", { class: "cards" },
         card("Mode", d.mode, why, seg),
         card("Open approvals", d.open, d.open ? "waiting or parked" : "nothing waiting"),
@@ -156,6 +157,24 @@ const views = {
       cmd, h("div", { class: "toolbar" }, shell, cwd, h("button", { class: "primary", onclick: run }, "Test")), out);
   },
 };
+
+// attentionPanel lists signals worth a look; waiting requests are answered
+// in Approvals, the others can be dismissed.
+function attentionPanel(list) {
+  if (!list.length) return null;
+  const label = { waiting: "Waiting", conflict: "File conflict", loop: "Stuck agent" };
+  return h("section", { class: "attention" },
+    h("h2", {}, "Needs attention"),
+    list.map((s) => h("div", { class: "signal " + s.kind },
+      h("div", {}, h("strong", {}, label[s.kind] || s.kind), " ", h("span", { class: "meta" }, ago(s.since))),
+      h("div", {}, s.summary),
+      s.kind === "waiting"
+        ? h("button", { class: "ghost", onclick: () => show("approvals") }, "Open approvals")
+        : h("button", { class: "ghost", onclick: async () => {
+            await api("/api/attention/dismiss", { method: "POST", body: JSON.stringify({ id: s.id }) }).catch((e) => alert(e.message));
+            render();
+          } }, "Dismiss"))));
+}
 
 function card(label, value, hint, extra) {
   return h("div", { class: "card" }, h("div", { class: "label" }, label), h("div", { class: "value" }, value), h("div", { class: "hint" }, hint), extra || null);

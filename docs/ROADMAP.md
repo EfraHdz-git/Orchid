@@ -43,9 +43,9 @@ Known policy gaps (from adversarial review), scheduled for phase 2:
 - [x] Cursor adapter (`owlid init cursor`): shell, MCP, file reads, edits, deletes, searches and subagents; installed `failClosed`; contract-tested, not yet live-validated.
 - [x] Antigravity CLI adapter (`owlid init antigravity`; Antigravity CLI replaced Gemini CLI on 2026-06-18): all tools, `force_ask` for escalations; contract-tested, not yet live-validated.
 - [x] `owlid doctor` checks every installed agent's hook; tamper rules cover Cursor and Antigravity hook files (user and workspace).
-- `owlid run` and shims.
+- [x] `owlid run [--wait] -- <cmd>`: launch-time policy for tools without hooks (the program name comes from the real target, so it cannot be disguised; `--wait` blocks until a parked request is answered; with no prompt to fall back on, anything short of allow exits 126). `owlid shim add|remove|list|dir` writes PATH shims (POSIX script, plus `.cmd` on Windows); `owlid shim` is a critical self-control command; `owlid run -- X` is judged as `X` in agents' hooks.
 - [x] Presence detection: idle time from the OS (Windows GetLastInputInfo, macOS ioreg, Linux xprintidle); `auto` mode by default with a configurable `away_after`; `owlid away`/`desk` become manual overrides; a remote request is withdrawn and moved to the desk when the user returns; presence recorded on every audit entry.
-- Attention router (waiting sessions, repeated failures, cross-session file conflicts).
+- [x] Attention router, from pre-action hooks only: parked requests waiting 5 min or more, two sessions writing the same file within 30 min, a session retrying the same blocked action 3 times in 10 min. Shown in `owlid status` and the UI overview (dismissable). Failure patterns (a test failing N times) need post-action hooks: later.
 - [x] Local web UI (`owlid ui`): overview, approvals, activity, sessions, policy tester; loopback, Host/Origin checks, in-memory session token, strict CSP; no Node toolchain (plain HTML/JS embedded).
 - [x] PowerShell analyzer: cmdlets translated to the rule vocabulary; aliases, abbreviated parameters, script blocks, Invoke-Expression and -EncodedCommand analyzed; 40-case corpus and a fuzz target.
 

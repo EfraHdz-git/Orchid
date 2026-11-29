@@ -44,6 +44,7 @@ type Backend interface {
 	OpenApprovals() []approval.Request
 	Resolve(id string, approved bool, by string, surface event.Surface) error
 	SetMode(config.Mode) error
+	DismissSignal(id string) bool
 	User() string
 }
 
@@ -101,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/approvals", s.approvals)
 	api.HandleFunc("POST /api/approvals/{id}/{action}", s.resolve)
 	api.HandleFunc("POST /api/mode", s.mode)
+	api.HandleFunc("POST /api/attention/dismiss", s.dismiss)
 	api.HandleFunc("GET /api/audit", s.auditRows)
 	api.HandleFunc("GET /api/audit/verify", s.verify)
 	api.HandleFunc("GET /api/sessions", s.sessions)

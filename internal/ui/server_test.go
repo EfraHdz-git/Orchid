@@ -48,6 +48,8 @@ func (f *fakeBackend) SetMode(m config.Mode) error {
 }
 func (f *fakeBackend) User() string { return "dev" }
 
+func (f *fakeBackend) DismissSignal(id string) bool { return id == "loop:x" }
+
 func newServer(t *testing.T) (*Server, *fakeBackend) {
 	t.Helper()
 	dir := t.TempDir()
@@ -165,5 +167,18 @@ func TestAPI(t *testing.T) {
 	}
 	if w := do(s, "POST", "/api/policy/test", `{}`, nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("empty policy test: %d", w.Code)
+	}
+}
+
+func TestDismissSignal(t *testing.T) {
+	s, _ := newServer(t)
+	if w := do(s, "POST", "/api/attention/dismiss", `{"id":"loop:x"}`, nil); w.Code != 200 {
+		t.Fatalf("dismiss: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "POST", "/api/attention/dismiss", `{"id":"nope"}`, nil); w.Code != 404 {
+		t.Fatalf("unknown: %d", w.Code)
+	}
+	if w := do(s, "POST", "/api/attention/dismiss", `not json`, nil); w.Code != 400 {
+		t.Fatalf("bad body: %d", w.Code)
 	}
 }

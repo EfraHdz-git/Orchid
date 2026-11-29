@@ -74,6 +74,9 @@ func printStatus(w io.Writer, s *ipc.Status) {
 	}
 	fmt.Fprintf(w, "daemon:    running (owlid %s)\nmode:      %s (%s)\nnotifier:  %s\napprovals: %d open\n",
 		s.Version, s.Mode, why, notifier, s.Open)
+	for _, a := range s.Attention {
+		fmt.Fprintf(w, "attention: [%s] %s\n", a.Kind, a.Summary)
+	}
 }
 
 func runApprovals(args []string, stdout, stderr io.Writer) int {

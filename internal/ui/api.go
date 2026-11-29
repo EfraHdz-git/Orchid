@@ -39,6 +39,21 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, v)
 }
 
+func (s *Server) dismiss(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&body); err != nil || body.ID == "" {
+		fail(w, http.StatusBadRequest, "body must be {\"id\": \"...\"}")
+		return
+	}
+	if !s.backend.DismissSignal(body.ID) {
+		fail(w, http.StatusNotFound, "no such signal (waiting requests clear when they are answered)")
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
 func (s *Server) approvals(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, s.backend.OpenApprovals())
 }
