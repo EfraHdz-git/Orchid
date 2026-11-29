@@ -88,7 +88,7 @@ rules:
     decision: escalate
     message: The agent wants to control Owlid itself (install, approve, change mode or notifications).
     match:
-      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "auto", "notify", "service", "profile", "ui"] }
+      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "auto", "notify", "service", "profile", "ui", "shim", "login", "logout", "hub"] }
 
   # ── Persistence: files that make later commands run code (high) ─────────
   - id: persistence.startup_files

@@ -2,7 +2,7 @@
 
 **An open-source supervision layer for AI coding agents.** Rules settle the obvious, a lead agent triages the ambiguous, and humans are asked only about what is actually risky, wherever they are: the terminal, a phone, Slack, or their AI assistant (Claude, ChatGPT, Gemini).
 
-> **Status: early development (v1 rewrite in Go).** Nothing here is usable yet. The design is complete and the build is starting; follow along in [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: v1 rewrite in Go, phase 3 in progress.** Local supervision works today for Claude Code, Codex, Cursor and Antigravity CLI on Windows, macOS and Linux, live-validated on Windows. The hub (`owlid hub`) routes risky actions to the right approvers, who decide with a passkey from their phone; a demo runs at https://owlid.codetrend.com. MCP and chat-native approvals come next. See [docs/ROADMAP.md](docs/ROADMAP.md).
 >
 > Owlid was previously developed as *Orchid*, a Python prototype for Claude Code only. That code is preserved under the [`v0-python`](https://github.com/EfraHdz-git/owlid/tree/v0-python) tag.
 
@@ -10,11 +10,11 @@
 
 Developers now run many agents at once (Claude Code, Codex, Cursor, Antigravity) across several machines. Each one either interrupts constantly or runs with permissions nobody is watching. Owlid sits on the hooks those agents already expose and makes one decision per action:
 
-1. **Rules** decide the obvious cases instantly and explainably. Shell commands are parsed into a syntax tree, so `ls; git push --force` cannot hide behind `ls`.
-2. **A lead agent** (optional, bring your own model) explains, triages and answers routine questions.
+1. **Rules** decide the obvious cases instantly and explainably. Shell and PowerShell commands are parsed into a syntax tree, so `ls; git push --force` cannot hide behind `ls`.
+2. **A lead agent** (optional, bring your own model; phase 5) explains, triages and answers routine questions.
 3. **A human** approves what is risky, on whatever surface they already use. Unanswered requests park safely instead of failing open.
 
-Every decision lands in a tamper-evident audit log. In team mode, risky actions route to whoever owns that risk, which makes Owlid change management for AI agents.
+Every decision lands in a tamper-evident audit log (hash chain plus Ed25519 signatures). In team mode, risky actions route to whoever owns that risk, which makes Owlid change management for AI agents.
 
 ## Principles
 
@@ -23,19 +23,59 @@ Every decision lands in a tamper-evident audit log. In team mode, risky actions 
 - **Local-first.** Session content never leaves the machine.
 - **Fail safe, not open.** If anything is down, critical rules still hold.
 
-## Documentation
+## What works today
 
-- [Architecture](docs/ARCHITECTURE.md): components, policy model, decision routing, threat model
-- [Roadmap](docs/ROADMAP.md): phases and the demo that closes each one
+| Agent | Hook | Escalations go to | Validated |
+|---|---|---|---|
+| Claude Code | `PreToolUse` | the agent's own prompt (held even in bypass-permissions mode) | live |
+| Codex CLI | `PreToolUse` | parked: `owlid approve <id>`, the local UI, or your phone | live |
+| Cursor (agent CLI and editor) | shell, MCP, read and tool hooks, fail-closed | parked (Cursor's `--force` mode runs a hook's "ask") | live |
+| Antigravity CLI | `PreToolUse` | parked (skip-permissions mode runs a hook's "ask") | live |
+| Anything else | `owlid run -- <cmd>` or PATH shims | parked; `--wait` blocks until answered | tests |
 
-## Building
+- **Policy:** a built-in pack (secrets, destructive commands, force pushes, infrastructure, self-protection), YAML layers per user and per repo, and locked **profiles** (`admin`, `staff`, `senior`, `junior`) that local files can tighten but never loosen.
+- **Presence:** at your desk, escalations use the agent's prompt; when you are idle they go to your phone (ntfy or WhatsApp) and park if unanswered.
+- **Attention router:** flags requests waiting too long, two sessions editing the same file, and agents stuck retrying a blocked action.
+- **Local web UI** (`owlid ui`): overview, approvals, activity with a details drawer, sessions, and a policy tester. Loopback only, session token, strict CSP.
+
+## Quick start
 
 Requires Go 1.26 or newer.
 
 ```sh
-go build ./cmd/owlid
-./owlid version
+go install github.com/EfraHdz-git/owlid/cmd/owlid@rewrite/go
+
+owlid service install        # start the daemon now and at every logon
+owlid init claude-code       # also: codex, cursor, antigravity
+owlid doctor                 # every installed agent should report ok
+
+owlid policy test "ls; git push --force"     # see how a command would be decided
+owlid ui                                     # open the local web UI
 ```
+
+Codex and Antigravity ask you to trust a new hook once (`/hooks` inside each agent).
+
+## Commands
+
+| Command | Purpose |
+|---|---|
+| `owlid init <agent>` / `owlid uninstall <agent>` | Install or remove hooks, keeping every other hook |
+| `owlid doctor` | Health check (exit 0 healthy, 1 degraded, 2 unhealthy) |
+| `owlid status` / `owlid ui` | Mode, presence, open approvals, attention signals |
+| `owlid approvals` / `approve <id>` / `deny <id>` | Answer parked requests |
+| `owlid auto` / `desk` / `away` | Follow presence, or override it |
+| `owlid profile list\|show\|use\|clear` | Choose a policy profile |
+| `owlid policy test "<cmd>"` (`--pwsh`, `--read`, `--write`) | Explain a decision |
+| `owlid run [--wait] -- <cmd>` / `owlid shim add <tool>` | Supervise tools without hooks |
+| `owlid notify setup` | Phone notifications (ntfy, WhatsApp) |
+| `owlid audit verify\|tail` / `owlid replay` | Audit integrity and policy evaluation |
+| `owlid login <hub>` / `owlid logout` | Link this machine to a hub (routed approvals, passkeys) |
+| `owlid hub serve` / `owlid hub user add` | Run and administer a hub |
+
+## Documentation
+
+- [Architecture](docs/ARCHITECTURE.md): components, policy model, decision routing, agent adapters, threat model
+- [Roadmap](docs/ROADMAP.md): phases and the demo that closes each one
 
 ## License
 

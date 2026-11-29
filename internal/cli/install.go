@@ -237,7 +237,8 @@ type orderedObject struct {
 
 func parseOrdered(data []byte) (*orderedObject, error) {
 	o := &orderedObject{vals: map[string]json.RawMessage{}}
-	if len(bytes.TrimSpace(data)) == 0 {
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")) // editors on Windows add a BOM
+	if t := bytes.TrimSpace(data); len(t) == 0 || bytes.Equal(t, []byte("null")) {
 		return o, nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))

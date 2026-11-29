@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 
@@ -49,11 +50,24 @@ func commands() []command {
 		{name: "doctor", summary: "Check health (exit 0 healthy, 1 degraded, 2 unhealthy)", run: runDoctor},
 		{name: "policy", summary: "Test and validate policies: owlid policy test \"<cmd>\"", run: runPolicy},
 		{name: "replay", summary: "Re-run recorded tool calls through the current policy", run: runReplay},
-		{name: "run", summary: "Launch a command under launch-time policy", phase: 2},
-		{name: "shim", summary: "Manage PATH shims for tools without hooks", phase: 2},
-		{name: "login", summary: "Enroll this device with an Owlid hub", phase: 3},
-		{name: "hub", summary: "Run the Owlid hub server", phase: 3},
+		{name: "run", summary: "Launch a command under launch-time policy: owlid run [--wait] -- <cmd>", run: runRun},
+		{name: "shim", summary: "Manage PATH shims for tools without hooks: add, remove, list, dir", run: runShim},
+		{name: "login", summary: "Link this machine to an Owlid hub: owlid login https://hub.example.com", run: runLogin},
+		{name: "logout", summary: "Unlink this machine from its hub", run: runLogout},
+		{name: "hub", summary: "Run and administer an Owlid hub server: owlid hub serve", run: runHub},
 	}
+}
+
+// Main is the process entry point: a Windows shim (a copy of this binary
+// named after a tool, see shim.go) runs `owlid run`; otherwise argv[1:] is
+// a subcommand.
+func Main(argv []string, stdout, stderr io.Writer) int {
+	if self, err := os.Executable(); err == nil {
+		if code, ok := shimMain(self, argv[1:], stdout, stderr); ok {
+			return code
+		}
+	}
+	return Run(argv[1:], stdout, stderr)
 }
 
 // Run executes the subcommand named by args[0] and returns the exit code.

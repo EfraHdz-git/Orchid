@@ -99,3 +99,13 @@ func TestAuditTailShowsDecisions(t *testing.T) {
 		t.Fatalf("newlines not flattened or long target not truncated:\n%s", out)
 	}
 }
+
+func TestHookSkipsByteOrderMark(t *testing.T) {
+	shortHome(t) // no daemon: critical rules still apply
+	stdin = strings.NewReader("\xef\xbb\xbf" + `{"hook_event_name":"PreToolUse","session_id":"s","cwd":"/r","tool_name":"Bash","tool_input":{"command":"cat .env"}}`)
+	t.Cleanup(func() { stdin = os.Stdin })
+	code, out, errOut := run("hook", "codex")
+	if code != ExitOK || !strings.Contains(out, "deny") || errOut != "" {
+		t.Fatalf("BOM-prefixed input: %d %q %q", code, out, errOut)
+	}
+}

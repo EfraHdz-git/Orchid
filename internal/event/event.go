@@ -36,10 +36,8 @@ func (a Agent) Valid() bool {
 // Cursor ignores it outside shell and MCP calls. Unknown agents have none.
 func (tc *ToolCall) NativePrompt() bool {
 	switch tc.Agent {
-	case AgentClaudeCode, AgentAntigravity:
+	case AgentClaudeCode:
 		return true
-	case AgentCursor:
-		return tc.Kind == KindShell || tc.Kind == KindMCP
 	}
 	return false
 }
@@ -197,14 +195,15 @@ func DecidedByHuman(id string) DecidedBy { return DecidedBy("human:" + id) }
 type Surface string
 
 const (
-	SurfaceHook    Surface = "hook"
-	SurfaceLocalUI Surface = "local-ui"
-	SurfacePasskey Surface = "passkey"
-	SurfaceMCPApp  Surface = "mcp-app"
-	SurfaceMCPCode Surface = "mcp-code"
-	SurfaceSlack   Surface = "slack"
-	SurfaceNtfy    Surface = "ntfy"
-	SurfaceNative  Surface = "native"
+	SurfaceHook     Surface = "hook"
+	SurfaceLocalUI  Surface = "local-ui"
+	SurfacePasskey  Surface = "passkey"
+	SurfaceWhatsApp Surface = "whatsapp"
+	SurfaceMCPApp   Surface = "mcp-app"
+	SurfaceMCPCode  Surface = "mcp-code"
+	SurfaceSlack    Surface = "slack"
+	SurfaceNtfy     Surface = "ntfy"
+	SurfaceNative   Surface = "native"
 )
 
 // Decision is the verdict for one ToolCall.

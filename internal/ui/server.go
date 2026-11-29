@@ -44,6 +44,7 @@ type Backend interface {
 	OpenApprovals() []approval.Request
 	Resolve(id string, approved bool, by string, surface event.Surface) error
 	SetMode(config.Mode) error
+	DismissSignal(id string) bool
 	User() string
 }
 
@@ -101,6 +102,8 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/approvals", s.approvals)
 	api.HandleFunc("POST /api/approvals/{id}/{action}", s.resolve)
 	api.HandleFunc("POST /api/mode", s.mode)
+	api.HandleFunc("POST /api/attention/dismiss", s.dismiss)
+	api.HandleFunc("GET /api/approvals/{id}/walkup", s.walkup)
 	api.HandleFunc("GET /api/audit", s.auditRows)
 	api.HandleFunc("GET /api/audit/verify", s.verify)
 	api.HandleFunc("GET /api/sessions", s.sessions)
@@ -131,7 +134,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	want := []byte("Bearer " + s.token)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
-			http.Error(w, "missing or invalid session token: open the UI with `owlid ui`", http.StatusUnauthorized)
+			fail(w, http.StatusUnauthorized, "This page's session has expired or is missing. Open the UI again from a terminal with: owlid ui")
 			return
 		}
 		next.ServeHTTP(w, r)

@@ -1,0 +1,205 @@
+package cli
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/EfraHdz-git/owlid/internal/hub"
+)
+
+const hubUsage = `usage (run on the hub server; --data defaults to $OWLID_HUB_DIR or /var/lib/owlid-hub):
+  owlid hub serve                                   run the hub (reads hub.yaml)
+  owlid hub user add <name> --role <junior|senior|staff|admin> [--display "Full Name"] [--phone 5215512345678] [--groups security,ops]
+  owlid hub user invite <name>                      print a new passkey invite link
+  owlid hub user list
+  owlid hub device list
+  owlid hub device revoke <device-id>
+  owlid hub backup [--keep 7]                       snapshot hub.db into backups/ (keeps the newest N)`
+
+// inviteTTL is how long a passkey invite link works.
+const inviteTTL = 72 * time.Hour
+
+func runHub(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("hub", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	data := fs.String("data", hubDataDir(), "")
+	role := fs.String("role", "", "")
+	display := fs.String("display", "", "")
+	phone := fs.String("phone", "", "")
+	groups := fs.String("groups", "", "")
+	keep := fs.Int("keep", 7, "")
+	usage := func() int { fmt.Fprintln(stderr, hubUsage); return ExitUsage }
+	if len(args) == 0 {
+		return usage()
+	}
+	// Flags may follow positional words: split them out.
+	var words, flags []string
+	for i := 0; i < len(args); i++ {
+		if strings.HasPrefix(args[i], "--") {
+			flags = append(flags, args[i])
+			if !strings.Contains(args[i], "=") && i+1 < len(args) {
+				flags = append(flags, args[i+1])
+				i++
+			}
+			continue
+		}
+		words = append(words, args[i])
+	}
+	if fs.Parse(flags) != nil {
+		return usage()
+	}
+	cmd := strings.Join(words[:min(2, len(words))], " ")
+	if words[0] == "serve" {
+		return hubServe(*data, stderr)
+	}
+	if err := os.MkdirAll(*data, 0o700); err != nil {
+		fmt.Fprintf(stderr, "owlid hub: %v\n", err)
+		return ExitError
+	}
+	cfg, err := hub.LoadConfig(*data)
+	if err != nil {
+		fmt.Fprintf(stderr, "owlid hub: %v\n", err)
+		return ExitError
+	}
+	store, err := hub.OpenStore(*data)
+	if err != nil {
+		fmt.Fprintf(stderr, "owlid hub: %v\n", err)
+		return ExitError
+	}
+	defer func() { _ = store.Close() }()
+	ctx := context.Background()
+	arg := func(i int) string {
+		if len(words) > i {
+			return words[i]
+		}
+		return ""
+	}
+	switch {
+	case cmd == "user add" && arg(2) != "" && *role != "":
+		var gs []string
+		if *groups != "" {
+			gs = strings.Split(*groups, ",")
+		}
+		u, tok, err := store.AddUser(ctx, arg(2), *display, *role, *phone, gs, inviteTTL)
+		if err != nil {
+			fmt.Fprintf(stderr, "owlid hub: %v\n", err)
+			return ExitError
+		}
+		fmt.Fprintf(stdout, "added %s (%s)\npasskey invite (valid %s, single use):\n%s/invite/%s\n", u.Name, u.Role, inviteTTL, cfg.URL, tok)
+	case cmd == "user invite" && arg(2) != "":
+		u, err := store.UserByName(ctx, arg(2))
+		if err != nil {
+			fmt.Fprintf(stderr, "owlid hub: no user %s\n", arg(2))
+			return ExitError
+		}
+		tok, err := store.Invite(ctx, u.ID, inviteTTL)
+		if err != nil {
+			fmt.Fprintf(stderr, "owlid hub: %v\n", err)
+			return ExitError
+		}
+		fmt.Fprintf(stdout, "%s/invite/%s\n", cfg.URL, tok)
+	case cmd == "user list":
+		us, _ := store.Users(ctx)
+		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "NAME\tROLE\tGROUPS\tPASSKEYS\tPHONE")
+		for _, u := range us {
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%d\t%s\n", u.Name, u.Role, strings.Join(u.Groups, ","), len(u.WebAuthnCredentials()), u.Phone)
+		}
+		_ = tw.Flush()
+	case cmd == "device list":
+		ds, _ := store.Devices(ctx, "")
+		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tNAME\tOWNER\tLAST SEEN")
+		for _, d := range ds {
+			owner := d.UserID
+			if u, err := store.User(ctx, d.UserID); err == nil {
+				owner = u.Name
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", d.ID, d.Name, owner, d.LastSeen.Format(time.DateTime))
+		}
+		_ = tw.Flush()
+	case words[0] == "backup":
+		return hubBackup(ctx, store, *data, *keep, stdout, stderr)
+	case cmd == "device revoke" && arg(2) != "":
+		if err := store.RevokeDevice(ctx, arg(2)); err != nil {
+			fmt.Fprintf(stderr, "owlid hub: %v\n", err)
+			return ExitError
+		}
+		fmt.Fprintf(stdout, "revoked %s\n", arg(2))
+	default:
+		return usage()
+	}
+	return ExitOK
+}
+
+func hubDataDir() string {
+	if d := os.Getenv("OWLID_HUB_DIR"); d != "" {
+		return d
+	}
+	return filepath.FromSlash("/var/lib/owlid-hub")
+}
+
+func hubServe(dir string, stderr io.Writer) int {
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	cfg, err := hub.LoadConfig(dir)
+	if err != nil {
+		log.Error("config", "err", err)
+		return ExitError
+	}
+	store, err := hub.OpenStore(dir)
+	if err != nil {
+		log.Error("store", "err", err)
+		return ExitError
+	}
+	defer func() { _ = store.Close() }()
+	signer, err := hub.LoadOrCreateSigner(filepath.Join(dir, "hub.key"))
+	if err != nil {
+		log.Error("signing key", "err", err)
+		return ExitError
+	}
+	srv, err := hub.New(cfg, store, signer, log)
+	if err != nil {
+		log.Error("hub", "err", err)
+		return ExitError
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := srv.Serve(ctx); err != nil {
+		log.Error("serve", "err", err)
+		return ExitError
+	}
+	return ExitOK
+}
+
+// hubBackup snapshots the database and prunes old snapshots.
+func hubBackup(ctx context.Context, store *hub.Store, dir string, keep int, stdout, stderr io.Writer) int {
+	bdir := filepath.Join(dir, "backups")
+	if err := os.MkdirAll(bdir, 0o700); err != nil {
+		fmt.Fprintf(stderr, "owlid hub backup: %v\n", err)
+		return ExitError
+	}
+	dst := filepath.Join(bdir, "hub-"+time.Now().UTC().Format("20060102-150405")+".db")
+	if err := store.Backup(ctx, dst); err != nil {
+		fmt.Fprintf(stderr, "owlid hub backup: %v\n", err)
+		return ExitError
+	}
+	_ = os.Chmod(dst, 0o600)
+	old, _ := filepath.Glob(filepath.Join(bdir, "hub-*.db"))
+	sort.Strings(old) // timestamped names sort oldest first
+	for i := 0; i < len(old)-max(keep, 1); i++ {
+		_ = os.Remove(old[i])
+	}
+	fmt.Fprintf(stdout, "backed up to %s\n", dst)
+	return ExitOK
+}

@@ -22,7 +22,9 @@ func TestParse(t *testing.T) {
 	}{
 		{`{"conversationId":"c1","workspacePaths":["/w"],"toolCall":{"name":"run_command","args":{"CommandLine":"git push -f","Cwd":"/w/sub"}}}`,
 			event.KindShell, func(tc *event.ToolCall) bool {
-				return tc.Normalized.Command == "git push -f" && tc.Cwd == "/w/sub" && tc.SessionID == "c1"
+				// The agent-chosen Cwd becomes an explicit cd; policy runs from the workspace.
+				return strings.HasSuffix(tc.Normalized.Command, "git push -f") && strings.Contains(tc.Normalized.Command, "'/w/sub'") &&
+					tc.Cwd == "/w" && tc.SessionID == "c1"
 			}},
 		{`{"workspacePaths":["/w"],"toolCall":{"name":"view_file","args":{"AbsolutePath":"/w/.env"}}}`,
 			event.KindFileRead, func(tc *event.ToolCall) bool {
@@ -36,6 +38,22 @@ func TestParse(t *testing.T) {
 			}},
 		{`{"toolCall":{"name":"read_url_content","args":{"Url":"https://x.test"}}}`,
 			event.KindWeb, func(tc *event.ToolCall) bool { return slices.Equal(tc.Normalized.URLs, []string{"https://x.test"}) }},
+		// Live names (agy 1.5.20), which differ from the docs.
+		{`{"toolCall":{"name":"read_file","args":{"Path":"C:\\tmp\\.env"}}}`,
+			event.KindFileRead, func(tc *event.ToolCall) bool { return slices.Equal(tc.Normalized.Paths, []string{`C:\tmp\.env`}) }},
+		{`{"toolCall":{"name":"write_file","args":{"Path":"/h/.owlid/x","Content":"t"}}}`,
+			event.KindFileWrite, func(tc *event.ToolCall) bool { return slices.Equal(tc.Normalized.Paths, []string{"/h/.owlid/x"}) }},
+		{`{"toolCall":{"name":"brand_new_tool","args":{"FilePath":"/h/.env"}}}`, event.KindFileWrite, nil},
+		// Argument names are matched without case; an unreadable target is
+		// downgraded to KindOther so the policy default (escalate) decides.
+		{`{"toolCall":{"name":"write_file","args":{"path":"/w/.env"}}}`,
+			event.KindFileWrite, func(tc *event.ToolCall) bool { return slices.Equal(tc.Normalized.Paths, []string{"/w/.env"}) }},
+		{`{"toolCall":{"name":"move_file","args":{"Source":"/w/a","Destination":"/h/.owlid/b"}}}`,
+			event.KindFileWrite, func(tc *event.ToolCall) bool { return len(tc.Normalized.Paths) == 2 }},
+		{`{"toolCall":{"name":"run_command","args":{"Command":"git push --force"}}}`,
+			event.KindShell, func(tc *event.ToolCall) bool { return tc.Normalized.Command == "git push --force" }},
+		{`{"toolCall":{"name":"write_file","args":{"Blob":"/w/.env"}}}`, event.KindOther, nil},
+		{`{"toolCall":{"name":"run_command","args":{"Script":"rm -rf /"}}}`, event.KindOther, nil},
 		{`{"toolCall":{"name":"invoke_subagent","args":{}}}`, event.KindSpawnAgent, nil},
 		{`{"toolCall":{"name":"something_new","args":{}}}`, event.KindOther, nil},
 	}
@@ -61,7 +79,7 @@ func TestRender(t *testing.T) {
 	}{
 		{nil, "allow"},
 		{&event.Decision{Outcome: event.OutcomeAllow}, "auto_approve"},
-		{&event.Decision{Outcome: event.OutcomeAsk, Reason: "why"}, "force_ask"},
+		{&event.Decision{Outcome: event.OutcomeAsk, Reason: "why"}, "deny"}, // skip-permissions mode runs a force_ask
 		{&event.Decision{Outcome: event.OutcomeDeny, Reason: "why"}, "deny"},
 	}
 	for _, c := range cases {

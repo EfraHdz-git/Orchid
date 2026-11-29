@@ -67,7 +67,7 @@ func checkJSONHook(agent, file string) (checkLevel, string, string) {
 		if _, err := os.Stat(exe); err != nil {
 			return levelFail, name, "installed, but " + exe + " does not exist: rerun `owlid init " + agent + "`"
 		}
-		detail := "installed (" + exe + "); contract-tested, not yet live-validated"
+		detail := "installed (" + exe + ")"
 		if agent == string(event.AgentAntigravity) {
 			detail += "; check it is enabled with /hooks"
 		}

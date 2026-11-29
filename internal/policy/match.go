@@ -73,7 +73,11 @@ func (r *Rule) matchesCommand(tc *event.ToolCall, c *Command, e *env) (ok, uncer
 	if m.Recursive {
 		return e.scopeHits(m, c, restrictive)
 	}
-	if len(m.Path) == 0 || slices.ContainsFunc(c.Paths, func(p string) bool { return e.pathMatches(m, p) }) {
+	paths := c.Paths
+	if m.Command == nil { // a credential is still a path the command uses
+		paths = append(slices.Clip(paths), c.Credentials...)
+	}
+	if len(m.Path) == 0 || slices.ContainsFunc(paths, func(p string) bool { return e.pathMatches(m, p) }) {
 		return true, false
 	}
 	if r.Decision != Allow && slices.ContainsFunc(c.Globs, func(g PathGlob) bool { return e.globMayMatch(m, g) }) {

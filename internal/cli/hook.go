@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -69,7 +70,7 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "usage: owlid hook <claude-code|codex|cursor|antigravity> [--timeout seconds]")
 		return ExitUsage
 	}
-	tc, err := a.parse(stdin, time.Now())
+	tc, err := a.parse(skipBOM(stdin), time.Now())
 	if errors.Is(err, a.notGated) {
 		return ExitOK
 	}
@@ -86,6 +87,17 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "owlid hook: %v\n", err)
 	}
 	return ExitOK
+}
+
+// skipBOM drops a UTF-8 byte order mark, which Windows PowerShell 5.1 adds
+// when it pipes text to a program. A hook must never fail on it: a failed
+// hook runs the tool unsupervised in Codex and blocks it in Cursor.
+func skipBOM(r io.Reader) io.Reader {
+	br := bufio.NewReader(r)
+	if b, err := br.Peek(3); err == nil && b[0] == 0xEF && b[1] == 0xBB && b[2] == 0xBF {
+		_, _ = br.Discard(3)
+	}
+	return br
 }
 
 // askDaemon gives the daemon the agent's whole hook budget minus a margin,
@@ -177,7 +189,7 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	d := daemon.New(store, log)
 	d.SetPresence(presence.System(), 0)
-	enableNotifier(ctx, d, dir, log)
+	enableNotifier(ctx, d, dir, store, log)
 	startUI(ctx, d, store, dir, log)
 	log.Info("owlid daemon listening", "socket", sock, "state", dir)
 	if err := ipc.Serve(ctx, l, d.Handle); err != nil {
@@ -190,7 +202,7 @@ func runDaemon(args []string, stdout, stderr io.Writer) int {
 
 // enableNotifier turns on away mode support when config.yaml configures a
 // notifier. A broken config leaves the daemon in desk-only mode.
-func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, log *slog.Logger) {
+func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, store *audit.Store, log *slog.Logger) {
 	cfg, err := config.Load(dir)
 	if err != nil {
 		log.Error("config invalid; remote approvals disabled", "err", err)
@@ -198,6 +210,9 @@ func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, log *slog
 	}
 	d.SetPresence(presence.System(), cfg.Away())
 	channels := buildChannels(cfg, d.Machine())
+	if h, ok := hubChannel(ctx, d, dir, store, log); ok {
+		channels = append(channels, h)
+	}
 	if len(channels) == 0 {
 		log.Info("no notifier configured; escalations use the agent's prompt (see `owlid notify setup`)")
 		return

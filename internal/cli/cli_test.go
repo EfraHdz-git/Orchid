@@ -29,13 +29,6 @@ func TestUnknownCommand(t *testing.T) {
 	}
 }
 
-func TestPlannedCommandReportsPhase(t *testing.T) {
-	code, _, errOut := run("shim", "add", "aider")
-	if code != ExitError || !strings.Contains(errOut, "phase 2") {
-		t.Fatalf("code=%d stderr=%q", code, errOut)
-	}
-}
-
 func TestVersion(t *testing.T) {
 	code, out, _ := run("version")
 	if code != ExitOK || !strings.HasPrefix(out, "owlid ") {

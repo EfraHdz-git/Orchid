@@ -143,6 +143,12 @@ func (m *Manager) TakeGrant(tc *event.ToolCall) (by string, ok bool) {
 // answers, the request is parked and Outcome.Parked is set. A notifier error
 // is returned so the caller can fall back to the agent's native prompt.
 func (m *Manager) Escalate(ctx context.Context, tc *event.ToolCall, hit policy.Hit, hold time.Duration) (Request, Outcome, error) {
+	return m.EscalateVia(ctx, tc, hit, hold, m.notifier)
+}
+
+// EscalateVia is Escalate through a specific notifier (for example only the
+// hub, for requests routed to a group of approvers).
+func (m *Manager) EscalateVia(ctx context.Context, tc *event.ToolCall, hit policy.Hit, hold time.Duration, n Notifier) (Request, Outcome, error) {
 	e := &entry{
 		req:     Request{ID: tc.ID, Created: m.now(), ToolCall: tc.Shareable(), Hit: hit, Requester: tc.User},
 		key:     GrantKey(tc),
@@ -154,13 +160,13 @@ func (m *Manager) Escalate(ctx context.Context, tc *event.ToolCall, hit policy.H
 	m.open[e.req.ID] = e
 	m.mu.Unlock()
 
-	if m.notifier == nil {
+	if n == nil {
 		m.mu.Lock()
 		delete(m.open, e.req.ID)
 		m.mu.Unlock()
 		return e.req, Outcome{}, errors.New("no notifier configured")
 	}
-	if err := m.notifier.Notify(ctx, e.req); err != nil {
+	if err := n.Notify(ctx, e.req); err != nil {
 		m.mu.Lock()
 		delete(m.open, e.req.ID)
 		m.mu.Unlock()

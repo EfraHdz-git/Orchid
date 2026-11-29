@@ -37,8 +37,9 @@ func TestCursorThroughDaemon(t *testing.T) {
 	if r := cursorShell(t, "go test ./...", cwd); r["permission"] != "allow" {
 		t.Fatalf("safe shell: %v", r)
 	}
-	if r := cursorShell(t, "git push --force", cwd); r["permission"] != "ask" {
-		t.Fatalf("shell escalation at the desk goes to Cursor's prompt: %v", r)
+	// Cursor's --force mode runs an "ask", so escalations are parked.
+	if r := cursorShell(t, "git push --force", cwd); r["permission"] != "deny" || !strings.Contains(r["agent_message"], "owlid approve") {
+		t.Fatalf("shell escalation must be parked, never sent as ask: %v", r)
 	}
 	// Reads have no native prompt: a secret is denied outright.
 	r := agentHook(t, "cursor", map[string]any{
@@ -56,7 +57,10 @@ func TestCursorOffline(t *testing.T) {
 		t.Fatalf("critical deny offline: %v", r)
 	}
 	if r := cursorShell(t, "git push --force", cwd); r["permission"] != "ask" {
-		t.Fatalf("offline shell falls back to Cursor's prompt: %v", r)
+		t.Fatalf("offline non-critical shell falls back to Cursor's own flow: %v", r)
+	}
+	if r := cursorShell(t, "dd if=/dev/zero of=x", cwd); r["permission"] != "deny" {
+		t.Fatalf("offline critical escalation must deny, never ask: %v", r)
 	}
 }
 
@@ -72,11 +76,29 @@ func TestAntigravityThroughDaemon(t *testing.T) {
 	if got := call("run_command", map[string]any{"CommandLine": "go test ./..."}); got != "auto_approve" {
 		t.Fatalf("safe: %q", got)
 	}
-	if got := call("run_command", map[string]any{"CommandLine": "git push --force"}); got != "force_ask" {
+	// Skip-permissions mode runs a force_ask, so escalations are parked.
+	if got := call("run_command", map[string]any{"CommandLine": "git push --force"}); got != "deny" {
 		t.Fatalf("escalation: %q", got)
 	}
 	if got := call("view_file", map[string]any{"AbsolutePath": filepath.Join(cwd, ".env")}); got != "deny" {
 		t.Fatalf("secret: %q", got)
+	}
+	// Regression (QA): the agent-chosen Cwd became the policy's cwd, so a
+	// relative write there was "inside" and allowed.
+	// Not a temp directory: those are exempt from shell.write_outside_cwd.
+	outside := filepath.Join(filepath.VolumeName(cwd)+string(filepath.Separator), "srv", "owlid-qa-outside")
+	if got := call("run_command", map[string]any{"CommandLine": "echo hi > x.txt", "Cwd": outside}); got == "auto_approve" {
+		t.Fatalf("a write in an agent-chosen directory outside the workspace was allowed")
+	}
+	if got := call("run_command", map[string]any{"CommandLine": "go test ./...", "Cwd": cwd}); got != "auto_approve" {
+		t.Fatalf("Cwd equal to the workspace must not change the decision: %q", got)
+	}
+	// The names agy 1.5.20 actually sends.
+	if got := call("read_file", map[string]any{"Path": filepath.Join(cwd, ".env")}); got != "deny" {
+		t.Fatalf("live read_file of a secret: %q", got)
+	}
+	if got := call("write_file", map[string]any{"Path": filepath.Join(dir, "x.txt"), "Content": "t"}); got != "deny" {
+		t.Fatalf("live write_file into the Owlid state dir: %q", got)
 	}
 }
 

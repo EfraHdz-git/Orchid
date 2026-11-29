@@ -1,0 +1,73 @@
+import { useState } from "react";
+import { useLoad } from "../App";
+import { ago, api, type DeviceRow } from "../api";
+import { Drawer, Empty, ErrorNote, Fields, Pill } from "../ui";
+
+function health(d: DeviceRow): [string, string] {
+  const seen = Date.now() - new Date(d.last_seen).getTime();
+  if (!d.audit.seq) return ["park", "audit not reported"];
+  if (seen > 24 * 3600 * 1000) return ["deny", "silent for 24 h"];
+  return ["allow", "reporting"];
+}
+
+export function DevicesPage() {
+  const { data, error, reload } = useLoad<DeviceRow[]>("/api/console/devices", 15000);
+  const [sel, setSel] = useState<DeviceRow | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [err, setErr] = useState<unknown>();
+  const revoke = async () => {
+    if (!sel) return;
+    if (!armed) { setArmed(true); return; } // two-step, no dialog
+    try {
+      await api(`/api/console/devices/${sel.id}`, { method: "DELETE" });
+      setSel(null); setArmed(false); reload();
+    } catch (e) { setErr(e); }
+  };
+  const rows = data ?? [];
+  return (
+    <>
+      <h1>Devices</h1>
+      <p className="sub">Machines whose agents report to this hub. Audit escrow proves each one's log is complete and unedited up to its last report.</p>
+      <ErrorNote error={error} />
+      {!data ? <Empty>Loading...</Empty> : rows.length === 0 ? <Empty>No devices yet. Run owlid login on a machine.</Empty> : (
+        <div className="tablewrap">
+          <table>
+            <thead><tr><th>Device</th><th>Owner</th><th>Health</th><th>Last seen</th><th className="num">Audit verified to</th></tr></thead>
+            <tbody>
+              {rows.map((d) => {
+                const [tone, label] = health(d);
+                return (
+                  <tr key={d.id}>
+                    <td><button className="link" onClick={() => { setSel(d); setArmed(false); setErr(undefined); }}>{d.name}</button></td>
+                    <td>{d.owner}</td>
+                    <td><Pill tone={tone}>{label}</Pill></td>
+                    <td className="nowrap">{ago(d.last_seen)}</td>
+                    <td className="num">{d.audit.seq ? `entry ${d.audit.seq}` : "-"}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <Drawer title={sel?.name ?? "Device"} open={!!sel} onClose={() => setSel(null)}>
+        {sel && (
+          <>
+            <Fields rows={[
+              ["Owner", sel.owner],
+              ["Enrolled", new Date(sel.created).toLocaleString()],
+              ["Last seen", ago(sel.last_seen)],
+              ["Audit", sel.audit.seq ? `verified to entry ${sel.audit.seq}, reported ${ago(sel.audit.reported)}` : "not reported yet"],
+              ["Chain head", sel.audit.hash ? <span className="mono">{sel.audit.hash}</span> : ""],
+              ["Device id", <span className="mono">{sel.id}</span>],
+            ]} />
+            <h2>Revoke</h2>
+            <p className="sub">Revoking stops this device's token at once. Its agents fall back to local decisions until it is enrolled again with owlid login.</p>
+            <button className="danger" onClick={revoke}>{armed ? "Confirm revoke" : "Revoke device"}</button>
+            <ErrorNote error={err} />
+          </>
+        )}
+      </Drawer>
+    </>
+  );
+}

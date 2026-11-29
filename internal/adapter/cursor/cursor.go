@@ -1,14 +1,21 @@
 // Package cursor translates Cursor agent hooks to Owlid's canonical events
 // and back.
 //
-// Contract (cursor.com/docs/agent/hooks, read 2026-11-29; contract-tested,
-// not yet live-validated): hooks.json is {"version": 1, "hooks": {event:
+// Contract (cursor.com/docs/agent/hooks, read 2026-11-29; live-validated with
+// the agent CLI the same day): hooks.json is {"version": 1, "hooks": {event:
 // [{command, timeout (seconds), failClosed, matcher}]}}. Owlid registers
 // beforeShellExecution, beforeMCPExecution, beforeReadFile and preToolUse
 // (Write|Delete|Grep|Task), always with failClosed, under which a crash,
 // timeout or empty output blocks the action. So this adapter ALWAYS prints a
-// decision. "ask" is honored for shell and MCP only; elsewhere it is ignored
-// or treated as deny, so it is never sent there.
+// decision.
+//
+// Verified live (2026-11-29, Cursor agent CLI): in --force ("run
+// everything") mode Cursor treats a hook's "ask" as approval and runs the
+// command, and the hook input does not say which mode is active. So an
+// escalation is never sent as "ask": the daemon parks it for `owlid approve`
+// or the UI, and the agent is told to stop. "ask" is used only when Owlid has
+// no opinion (daemon down, no critical rule), which is exactly Cursor's
+// behavior without Owlid.
 package cursor
 
 import (
@@ -20,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/EfraHdz-git/owlid/internal/adapter/argx"
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
@@ -88,11 +96,7 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 		_ = json.Unmarshal(in.ToolInput, &input)
 		tc.Tool, tc.Input = in.ToolName, in.ToolInput
 		tc.Kind = kindOf(in.ToolName)
-		for _, k := range []string{"file_path", "path", "target_file", "filePath", "target_directory"} {
-			if p, ok := input[k].(string); ok && p != "" {
-				tc.Normalized.Paths = append(tc.Normalized.Paths, p)
-			}
-		}
+		tc.Normalized.Paths = argx.Strings(input, argx.PathKeys...)
 		if g, ok := input["glob"].(string); ok && g != "" && tc.Kind == event.KindFileRead {
 			base := tc.Cwd
 			if len(tc.Normalized.Paths) > 0 {
@@ -100,12 +104,13 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 			}
 			tc.Normalized.Paths = append(tc.Normalized.Paths, strings.TrimSuffix(base, "/")+"/"+g)
 		}
-		if c, ok := input["command"].(string); ok && tc.Kind == event.KindShell {
-			tc.Normalized.Command = c
+		if tc.Kind == event.KindShell {
+			tc.Normalized.Command = argx.First(input, argx.CommandKeys...)
 		}
 	default:
 		return nil, ErrNotGated
 	}
+	argx.Unresolved(tc)
 	return tc, nil
 }
 
@@ -133,17 +138,16 @@ type hookOutput struct {
 
 // Render always writes a decision (failClosed blocks on empty output).
 // With no decision (the daemon is down and no critical rule applies), shell
-// and MCP calls ask the user and other calls proceed, as without Owlid.
+// and MCP calls go to Cursor's own permission flow and other calls proceed,
+// as without Owlid. Every escalation is a deny (see the package comment).
 func Render(w io.Writer, tc *event.ToolCall, d *event.Decision) error {
-	askable := tc != nil && tc.NativePrompt()
+	ownFlow := tc != nil && (tc.Kind == event.KindShell || tc.Kind == event.KindMCP)
 	out := hookOutput{Permission: "deny"}
 	switch {
-	case d == nil && askable:
-		out.Permission, out.UserMessage = "ask", "Owlid is not running, so Cursor asks you instead."
+	case d == nil && ownFlow:
+		out.Permission, out.UserMessage = "ask", "Owlid is not running, so Cursor's own permissions apply."
 	case d == nil || d.Outcome == event.OutcomeAllow:
 		out.Permission = "allow"
-	case d.Outcome == event.OutcomeAsk && askable:
-		out.Permission = "ask"
 	}
 	if d != nil && out.Permission != "allow" {
 		out.UserMessage, out.AgentMessage = d.Reason, d.Reason

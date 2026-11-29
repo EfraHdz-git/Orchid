@@ -19,18 +19,23 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/paths"
+	"github.com/EfraHdz-git/owlid/internal/policy"
 )
 
 type fakeBackend struct {
 	resolved []string
 	mode     config.Mode
+	hubURL   string
 }
 
 func (f *fakeBackend) Status() *ipc.Status {
-	return &ipc.Status{Version: "test", Mode: "desk", Setting: f.mode}
+	return &ipc.Status{Version: "test", Mode: "desk", Setting: f.mode, HubURL: f.hubURL}
 }
 func (f *fakeBackend) OpenApprovals() []approval.Request {
-	return []approval.Request{{ID: "r1", ToolCall: event.ToolCall{Tool: "Bash", Normalized: event.Normalized{Command: "git push --force"}}}}
+	return []approval.Request{
+		{ID: "r1", ToolCall: event.ToolCall{Tool: "Bash", Normalized: event.Normalized{Command: "git push --force"}}},
+		{ID: "r2", Hit: policy.Hit{Approvers: []string{"@staff"}}},
+	}
 }
 func (f *fakeBackend) Resolve(id string, ok bool, by string, s event.Surface) error {
 	if id != "r1" {
@@ -47,6 +52,8 @@ func (f *fakeBackend) SetMode(m config.Mode) error {
 	return nil
 }
 func (f *fakeBackend) User() string { return "dev" }
+
+func (f *fakeBackend) DismissSignal(id string) bool { return id == "loop:x" }
 
 func newServer(t *testing.T) (*Server, *fakeBackend) {
 	t.Helper()
@@ -165,5 +172,36 @@ func TestAPI(t *testing.T) {
 	}
 	if w := do(s, "POST", "/api/policy/test", `{}`, nil); w.Code != http.StatusBadRequest {
 		t.Fatalf("empty policy test: %d", w.Code)
+	}
+}
+
+func TestDismissSignal(t *testing.T) {
+	s, _ := newServer(t)
+	if w := do(s, "POST", "/api/attention/dismiss", `{"id":"loop:x"}`, nil); w.Code != 200 {
+		t.Fatalf("dismiss: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "POST", "/api/attention/dismiss", `{"id":"nope"}`, nil); w.Code != 404 {
+		t.Fatalf("unknown: %d", w.Code)
+	}
+	if w := do(s, "POST", "/api/attention/dismiss", `not json`, nil); w.Code != 400 {
+		t.Fatalf("bad body: %d", w.Code)
+	}
+}
+
+func TestWalkupQR(t *testing.T) {
+	s, b := newServer(t)
+	if w := do(s, "GET", "/api/approvals/r2/walkup", "", nil); w.Code != 409 {
+		t.Fatalf("not linked to a hub: %d", w.Code)
+	}
+	b.hubURL = "https://hub.example"
+	w := do(s, "GET", "/api/approvals/r2/walkup", "", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"url":"https://hub.example/r/r2"`) || !strings.Contains(w.Body.String(), `"rows":["`) {
+		t.Fatalf("routed request: %d %s", w.Code, w.Body)
+	}
+	if w := do(s, "GET", "/api/approvals/r1/walkup", "", nil); w.Code != 409 {
+		t.Fatalf("a request without approvers has no walk-up override: %d", w.Code)
+	}
+	if w := do(s, "GET", "/api/approvals/nope/walkup", "", nil); w.Code != 404 {
+		t.Fatalf("unknown: %d", w.Code)
 	}
 }

@@ -2,14 +2,22 @@
 // hooks to Owlid's canonical events and back. Antigravity CLI replaced
 // Gemini CLI for many users on 2026-06-18, with a new hook schema.
 //
-// Contract (antigravity.google/docs/hooks, read 2026-11-29; contract-tested,
-// not yet live-validated): ~/.gemini/config/hooks.json holds named hook
+// Contract (antigravity.google/docs/hooks, read 2026-11-29; live-validated
+// with agy 1.5.20 the same day): ~/.gemini/config/hooks.json holds named hook
 // groups, {"owlid": {"enabled": true, "PreToolUse": [{"matcher", "hooks":
 // [{"command", "timeout" (seconds)}]}]}}. stdin is camelCase with
 // toolCall {name, args}. Decisions: allow (no opinion: the next hook or the
 // default policy decides), auto_approve, ask, force_ask, deny. Exit codes and
 // failure behavior are not documented, so this adapter always prints an
 // explicit decision.
+//
+// Verified live, and different from the docs: agy 1.5.20 calls read_file
+// {Path} and write_file {Path, Content}, not view_file {AbsolutePath} and
+// write_to_file {TargetFile}. So paths are taken from any path-like argument,
+// and an unrecognized tool that names a path is treated as a write (the
+// strictest reading). Also verified live: with --dangerously-skip-permissions
+// agy runs a tool its hook answered with force_ask, so escalations are parked
+// (deny plus `owlid approve`), never sent as an ask.
 package antigravity
 
 import (
@@ -21,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/EfraHdz-git/owlid/internal/adapter/argx"
 	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
@@ -47,7 +56,7 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 	}
 	var args map[string]any
 	_ = json.Unmarshal(in.ToolCall.Args, &args)
-	str := func(k string) string { s, _ := args[k].(string); return s }
+	str := func(k string) string { return argx.First(args, k) }
 	tc := &event.ToolCall{
 		ID: event.NewID(now), Time: now.UTC(), Agent: event.AgentAntigravity, SessionID: in.ConversationID,
 		Tool: in.ToolCall.Name, Presence: event.PresenceUnknown, Input: in.ToolCall.Args,
@@ -55,28 +64,29 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 	if len(in.WorkspacePaths) > 0 {
 		tc.Cwd = in.WorkspacePaths[0]
 	}
-	paths := func(keys ...string) {
-		for _, k := range keys {
-			if p := str(k); p != "" {
-				tc.Normalized.Paths = append(tc.Normalized.Paths, p)
-			}
-		}
+	if in.ToolCall.Name != "run_command" {
+		tc.Normalized.Paths = argx.Strings(args, argx.PathKeys...)
 	}
 	switch name := in.ToolCall.Name; {
 	case name == "run_command":
-		tc.Kind, tc.Normalized.Command = event.KindShell, str("CommandLine")
-		if c := str("Cwd"); c != "" {
-			tc.Cwd = c
-		}
+		tc.Kind, tc.Normalized.Command = event.KindShell, argx.First(args, argx.CommandKeys...)
 		if runtime.GOOS == "windows" {
 			tc.Normalized.Shell = "powershell"
 		}
-	case name == "write_to_file" || name == "replace_file_content" || name == "multi_replace_file_content":
+		// The agent chooses Cwd. Policy always evaluates from the workspace
+		// (where repo policy lives and against which writes are "outside"),
+		// so a different Cwd becomes an explicit cd the analyzer follows.
+		if c := str("Cwd"); c != "" && tc.Normalized.Command != "" {
+			if tc.Cwd == "" {
+				tc.Cwd = c
+			} else if !sameDir(c, tc.Cwd) {
+				tc.Normalized.Command = cdPrefix(c, tc.Normalized.Shell) + tc.Normalized.Command
+			}
+		}
+	case writeTools[name]:
 		tc.Kind = event.KindFileWrite
-		paths("TargetFile")
-	case name == "view_file" || name == "list_dir" || name == "find_by_name" || name == "grep_search":
+	case readTools[name]:
 		tc.Kind = event.KindFileRead
-		paths("AbsolutePath", "DirectoryPath", "SearchDirectory", "SearchPath")
 		if p := str("Pattern"); p != "" && len(tc.Normalized.Paths) > 0 {
 			tc.Normalized.Paths = append(tc.Normalized.Paths, strings.TrimSuffix(tc.Normalized.Paths[0], "/")+"/"+p)
 		}
@@ -91,10 +101,36 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 		tc.Kind = event.KindQuestion
 	case strings.HasPrefix(name, "mcp"):
 		tc.Kind = event.KindMCP
+	case len(tc.Normalized.Paths) > 0:
+		tc.Kind = event.KindFileWrite // unknown tool naming a path: strictest reading
 	default:
 		tc.Kind = event.KindOther
 	}
+	argx.Unresolved(tc)
 	return tc, nil
+}
+
+func sameDir(a, b string) bool {
+	clean := func(p string) string { return strings.ToLower(strings.TrimRight(strings.ReplaceAll(p, `\`, "/"), "/")) }
+	return clean(a) == clean(b)
+}
+
+// cdPrefix changes directory in the syntax of the shell the policy parses.
+func cdPrefix(dir, shell string) string {
+	if shell == "powershell" {
+		return "Set-Location -LiteralPath '" + strings.ReplaceAll(dir, "'", "''") + "'; "
+	}
+	return "cd '" + strings.ReplaceAll(dir, "'", `'\''`) + "' && "
+}
+
+var writeTools = map[string]bool{
+	"write_file": true, "edit_file": true, "delete_file": true, "move_file": true, // observed / likely live names
+	"write_to_file": true, "replace_file_content": true, "multi_replace_file_content": true, // documented
+}
+
+var readTools = map[string]bool{
+	"read_file": true, "list_files": true, // observed / likely live names
+	"view_file": true, "list_dir": true, "find_by_name": true, "grep_search": true, // documented
 }
 
 type hookOutput struct {
@@ -103,18 +139,16 @@ type hookOutput struct {
 }
 
 // Render always writes an explicit decision. Owlid's allow is auto_approve
-// (skip the prompt Owlid already decided, still honoring the user's explicit
-// rules); an escalation is force_ask (a cached "Always Allow" must not
-// answer it); no decision is allow (Antigravity's default policy decides).
-func Render(w io.Writer, tc *event.ToolCall, d *event.Decision) error {
+// (skip the prompt Owlid already decided); no decision is allow
+// (Antigravity's own policy decides); everything else, escalations included,
+// is deny (see the package comment).
+func Render(w io.Writer, _ *event.ToolCall, d *event.Decision) error {
 	out := hookOutput{Decision: "deny"}
 	switch {
 	case d == nil:
 		out.Decision = "allow"
 	case d.Outcome == event.OutcomeAllow:
 		out.Decision = "auto_approve"
-	case d.Outcome == event.OutcomeAsk && tc != nil && tc.NativePrompt():
-		out.Decision = "force_ask"
 	}
 	if d != nil && d.Outcome != event.OutcomeAllow {
 		out.Reason = d.Reason
