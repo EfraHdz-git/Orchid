@@ -58,13 +58,28 @@ func (s *Server) mcpHandler() http.Handler {
 		Limit int `json:"limit,omitempty" jsonschema:"how many recent decisions (default 10)"`
 	}
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
-	mcp.AddTool(srv, &mcp.Tool{Name: "inbox", Description: "List the approval requests waiting for this user's decision.", Annotations: readOnly},
+	mcp.AddTool(srv, &mcp.Tool{Name: "inbox", Description: "List the approval requests waiting for this user's decision (shows an approval card where supported).",
+		Annotations: readOnly, Meta: cardMeta()},
 		func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
-			return s.mcpRun(ctx, req, func(u *User) (string, error) { return s.mcpInbox(ctx, u) })
+			res, out, err := s.mcpRun(ctx, req, func(u *User) (string, error) { return s.mcpInbox(ctx, u) })
+			if res != nil && !res.IsError {
+				if u, uerr := s.store.User(ctx, req.Extra.TokenInfo.UserID); uerr == nil {
+					open, _ := s.store.Inbox(ctx, u)
+					res.StructuredContent = s.cardItems(ctx, open)
+				}
+			}
+			return res, out, err
 		})
-	mcp.AddTool(srv, &mcp.Tool{Name: "explain", Description: "Show one request in full: who asked, the exact action, the rule and the risk.", Annotations: readOnly},
+	mcp.AddTool(srv, &mcp.Tool{Name: "explain", Description: "Show one request in full: who asked, the exact action, the rule and the risk.",
+		Annotations: readOnly, Meta: cardMeta()},
 		func(ctx context.Context, req *mcp.CallToolRequest, in idIn) (*mcp.CallToolResult, any, error) {
-			return s.mcpRun(ctx, req, func(u *User) (string, error) { return s.mcpExplain(ctx, u, in.ID) })
+			res, out, err := s.mcpRun(ctx, req, func(u *User) (string, error) { return s.mcpExplain(ctx, u, in.ID) })
+			if res != nil && !res.IsError {
+				if r, rerr := s.store.Request(ctx, in.ID); rerr == nil && r.Status == StatusOpen {
+					res.StructuredContent = s.cardItems(ctx, []*Request{r})
+				}
+			}
+			return res, out, err
 		})
 	mcp.AddTool(srv, &mcp.Tool{Name: "history", Description: "Show this user's recent decided requests.", Annotations: readOnly},
 		func(ctx context.Context, req *mcp.CallToolRequest, in historyIn) (*mcp.CallToolResult, any, error) {
@@ -80,6 +95,7 @@ func (s *Server) mcpHandler() http.Handler {
 			return s.mcpRun(ctx, req, func(u *User) (string, error) { return s.mcpDecide(ctx, u, in.ID, true, in.Code, "") })
 		})
 
+	s.addCard(srv)
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv }, &mcp.StreamableHTTPOptions{Stateless: true})
 	verify := func(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		uid, _, exp, err := s.store.TokenUser(ctx, token, "access")
@@ -178,6 +194,11 @@ func (s *Server) mcpHistory(ctx context.Context, u *User, limit int) (string, er
 
 // mcpDecide applies the authority rules for assistants.
 func (s *Server) mcpDecide(ctx context.Context, u *User, id string, approve bool, code, reason string) (string, error) {
+	return s.mcpDecideVia(ctx, u, id, approve, code, reason, ViaMCP)
+}
+
+// mcpDecideVia is mcpDecide recorded as made through via (mcp or mcp-app).
+func (s *Server) mcpDecideVia(ctx context.Context, u *User, id string, approve bool, code, reason, via string) (string, error) {
 	r, err := s.store.Request(ctx, id)
 	if err != nil {
 		return "", errors.New("no such request")
@@ -202,8 +223,8 @@ func (s *Server) mcpDecide(ctx context.Context, u *User, id string, approve bool
 			return "", err
 		}
 	}
-	ev, _ := json.Marshal(map[string]string{"surface": "mcp", "reason": reason})
-	if err := s.record(ctx, r, approve, u, ViaMCP, ev); err != nil {
+	ev, _ := json.Marshal(map[string]string{"surface": via, "reason": reason})
+	if err := s.record(ctx, r, approve, u, via, ev); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("%s. The agent on %s has been told.", map[bool]string{true: "Approved", false: "Denied"}[approve], s.deviceName(ctx, r)), nil

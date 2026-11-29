@@ -181,3 +181,57 @@ func waCode(t *testing.T, wa *fakeWA) string {
 	}
 	return m[1]
 }
+
+func TestMCPApprovalCard(t *testing.T) {
+	e, wa := buttonsEnv(t)
+	junior := e.Person("jo", "junior")
+	staff := e.PersonWithPhone("st", "staff", "523329340419")
+	dev := e.Enroll(junior)
+	access, _ := connect(t, e, staff)
+	s := session(t, e, access)
+	ctx := context.Background()
+	dev.EscalateTier("c-hi", event.TierHigh, "@staff")
+	dev.EscalateTier("c-md", event.TierMedium, "@staff")
+
+	rr, err := s.ReadResource(ctx, &mcp.ReadResourceParams{URI: "ui://owlid/approval-card.html"})
+	if err != nil || len(rr.Contents) != 1 || rr.Contents[0].MIMEType != "text/html;profile=mcp-app" || !strings.Contains(rr.Contents[0].Text, "card_decide") {
+		t.Fatalf("card resource: %v %+v", err, rr)
+	}
+	tools, err := s.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := map[string]string{}
+	for _, tl := range tools.Tools {
+		b, _ := json.Marshal(tl.Meta)
+		meta[tl.Name] = string(b)
+	}
+	if !strings.Contains(meta["inbox"], "ui://owlid/approval-card.html") || !strings.Contains(meta["inbox"], "openai/outputTemplate") {
+		t.Fatalf("inbox meta: %s", meta["inbox"])
+	}
+	if !strings.Contains(meta["card_decide"], `"visibility":["app"]`) {
+		t.Fatalf("card_decide must be app-only: %s", meta["card_decide"])
+	}
+	res, err := s.CallTool(ctx, &mcp.CallToolParams{Name: "inbox", Arguments: map[string]any{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, _ := json.Marshal(res.StructuredContent)
+	if !strings.Contains(string(sc), `"id":"c-hi"`) || !strings.Contains(string(sc), `"passkey":true`) {
+		t.Fatalf("structured content: %s", sc)
+	}
+	// A card click alone never approves: it sends the WhatsApp code.
+	if text, _ := call(t, s, "card_decide", map[string]any{"id": "c-md", "action": "approve"}); !strings.Contains(text, "code was sent") || len(dev.Decisions()) != 0 {
+		t.Fatalf("card approve without code: %s", text)
+	}
+	if text, isErr := call(t, s, "card_decide", map[string]any{"id": "c-md", "action": "approve", "code": waCode(t, wa)}); isErr || !strings.Contains(text, "Approved") {
+		t.Fatalf("card approve with code: %s", text)
+	}
+	if ds := dev.Decisions(); len(ds) != 1 || ds[0].Via != "mcp-app" {
+		t.Fatalf("decision: %+v", ds)
+	}
+	// High risk stays passkey-only, even from the card.
+	if text, _ := call(t, s, "card_decide", map[string]any{"id": "c-hi", "action": "approve"}); !strings.Contains(text, "/r/c-hi") || len(dev.Decisions()) != 1 {
+		t.Fatalf("card high-risk approve: %s", text)
+	}
+}

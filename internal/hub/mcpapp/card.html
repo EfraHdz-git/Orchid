@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Owlid approvals</title>
+<style>
+  :root { color-scheme: light dark; --bg: #ffffff; --panel: #f7f6f3; --line: #e4e1da; --text: #1f1d1a; --muted: #6f6a61;
+    --accent: #c96a2b; --allow: #2f7a4f; --deny: #b3362c; --ask: #a46a0a; --park: #5b5bb0; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #1d1c19; --panel: #151412; --line: #2f2d29; --text: #ece9e3; --muted: #9a958b;
+    --allow: #5bb282; --deny: #e06a5e; --ask: #d9a23c; --park: #9a9ae6; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 12px; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .req { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill { padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
+  .critical, .high { color: var(--deny); } .medium { color: var(--ask); } .low { color: var(--park); }
+  .cmd { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; background: var(--bg); border-radius: 6px; padding: 8px 10px; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .meta { color: var(--muted); font-size: 12.5px; }
+  .actions { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 600; cursor: pointer; border-radius: 8px; padding: 7px 14px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.danger { color: var(--deny); border-color: var(--deny); }
+  button:disabled { opacity: .55; cursor: default; }
+  input { font: inherit; font-family: ui-monospace, Consolas, monospace; letter-spacing: .2em; width: 9em; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+  .msg { margin-top: 8px; font-size: 13px; } .ok { color: var(--allow); } .err { color: var(--deny); }
+  .empty { color: var(--muted); padding: 8px 2px; }
+</style>
+</head>
+<body>
+<div id="root"><div class="empty">Loading Owlid requests...</div></div>
+<script>
+// MCP Apps view (io.modelcontextprotocol/ui). It talks to the host over
+// postMessage JSON-RPC. Decisions go through the app-only tool card_decide,
+// which the model cannot see. Approving never succeeds on a click alone:
+// low/medium risk needs the WhatsApp code typed here (it never passes
+// through the model); high/critical opens the passkey page.
+// Agent-produced text is only ever inserted as text.
+(function () {
+  "use strict";
+  var nextId = 1, pending = {};
+  function rpc(method, params) {
+    var id = nextId++;
+    window.parent.postMessage({ jsonrpc: "2.0", id: id, method: method, params: params || {} }, "*");
+    return new Promise(function (resolve, reject) {
+      pending[id] = { resolve: resolve, reject: reject };
+      setTimeout(function () { if (pending[id]) { delete pending[id]; reject(new Error("timeout")); } }, 30000);
+    });
+  }
+  function notifyHost(method, params) { window.parent.postMessage({ jsonrpc: "2.0", method: method, params: params || {} }, "*"); }
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+  function resultText(r) { return (r && r.content || []).map(function (c) { return c.text || ""; }).join("\n"); }
+  function callDecide(args) { return rpc("tools/call", { name: "card_decide", arguments: args }); }
+
+  function render(data) {
+    var root = document.getElementById("root");
+    root.textContent = "";
+    var reqs = (data && data.requests) || [];
+    if (!reqs.length) { root.appendChild(el("div", "empty", "Nothing is waiting for you.")); return; }
+    reqs.forEach(function (r) { root.appendChild(card(r)); });
+    notifyHost("ui/notifications/size-changed", { height: document.documentElement.scrollHeight });
+  }
+
+  function card(r) {
+    var box = el("div", "req");
+    var head = el("div", "row");
+    head.appendChild(el("span", "pill " + r.tier, r.tier + " risk"));
+    head.appendChild(el("strong", null, r.message || "Needs a decision"));
+    box.appendChild(head);
+    box.appendChild(el("div", "cmd", r.action || "(no target)"));
+    box.appendChild(el("div", "meta", r.owner + " on " + r.device + " · rule " + r.rule + " · " + r.age + " ago"));
+    var actions = el("div", "actions"), msg = el("div", "msg");
+    var deny = el("button", "danger", "Deny");
+    deny.onclick = function () {
+      setBusy(true);
+      callDecide({ id: r.id, action: "deny" }).then(function (res) { done(res, "Denied."); }, fail);
+    };
+    var approve;
+    if (r.passkey) {
+      approve = el("button", "primary", "Approve with passkey");
+      approve.onclick = function () { rpc("ui/open-link", { url: r.url }).catch(function () { msg.textContent = r.url; }); };
+    } else {
+      approve = el("button", "primary", "Approve");
+      approve.onclick = function () {
+        setBusy(true);
+        callDecide({ id: r.id, action: "approve" }).then(function (res) {
+          setBusy(false);
+          if (res && res.isError) { return fail(new Error(resultText(res))); }
+          askCode();
+        }, fail);
+      };
+    }
+    function askCode() {
+      actions.textContent = "";
+      var input = el("input"); input.inputMode = "numeric"; input.maxLength = 6; input.placeholder = "000000"; input.setAttribute("aria-label", "WhatsApp code");
+      var confirm = el("button", "primary", "Confirm");
+      confirm.onclick = function () {
+        setBusy(true);
+        callDecide({ id: r.id, action: "approve", code: input.value.trim() }).then(function (res) { done(res, "Approved."); }, fail);
+      };
+      msg.className = "msg meta"; msg.textContent = "Enter the 6-digit code sent to your WhatsApp. It stays in this card; the assistant never sees it.";
+      actions.appendChild(input); actions.appendChild(confirm);
+      input.focus();
+    }
+    function setBusy(b) { Array.prototype.forEach.call(actions.querySelectorAll("button"), function (x) { x.disabled = b; }); }
+    function done(res, ok) {
+      if (res && res.isError) { return fail(new Error(resultText(res))); }
+      actions.textContent = ""; msg.className = "msg ok"; msg.textContent = ok + " " + resultText(res);
+    }
+    function fail(e) { setBusy(false); msg.className = "msg err"; msg.textContent = e.message || String(e); }
+    actions.appendChild(approve); actions.appendChild(deny);
+    box.appendChild(actions); box.appendChild(msg);
+    return box;
+  }
+
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent) return;
+    var m = e.data;
+    if (!m || m.jsonrpc !== "2.0") return;
+    if (m.id != null && pending[m.id] && (m.result !== undefined || m.error !== undefined)) {
+      var p = pending[m.id]; delete pending[m.id];
+      if (m.error) p.reject(new Error(m.error.message || "error")); else p.resolve(m.result);
+      return;
+    }
+    if (m.method === "ui/notifications/tool-result") { render(m.params && m.params.structuredContent); }
+  });
+
+  rpc("ui/initialize", { protocolVersion: "2026-01-26", appInfo: { name: "owlid-approval-card", version: "1" }, appCapabilities: {} })
+    .then(function () { notifyHost("ui/notifications/initialized"); })
+    .catch(function () { notifyHost("ui/notifications/initialized"); });
+})();
+</script>
+</body>
+</html>

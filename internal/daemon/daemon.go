@@ -188,7 +188,7 @@ func (d *Daemon) Resolve(id string, approved bool, by string, surface event.Surf
 	err := d.approvals.Resolve(id, approval.Resolution{Approved: approved, By: by, Surface: surface})
 	if err == nil {
 		d.log.Info("approval resolved", "id", id, "approved", approved, "by", by)
-		if d.hub != nil && surface != event.SurfacePasskey && surface != event.SurfaceWhatsApp && surface != event.SurfaceMCPCode {
+		if d.hub != nil && surface != event.SurfacePasskey && surface != event.SurfaceWhatsApp && surface != event.SurfaceMCPCode && surface != event.SurfaceMCPApp {
 			go func() { _ = d.hub.Close(context.Background(), id) }() // answered here: withdraw it from the hub
 		}
 	}
