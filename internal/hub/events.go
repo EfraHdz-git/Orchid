@@ -153,7 +153,7 @@ func (s *Server) withEvents(next http.Handler) http.Handler {
 		switch {
 		case strings.HasPrefix(req.Method, "events/"):
 			s.handleEvents(w, r, req)
-		case req.Method == "initialize":
+		case req.Method == "initialize", req.Method == "server/discover": // discover = SEP-2575 stateless handshake (ChatGPT)
 			s.initializeWithEvents(w, r, next)
 		default:
 			next.ServeHTTP(w, r)
@@ -161,7 +161,8 @@ func (s *Server) withEvents(next http.Handler) http.Handler {
 	})
 }
 
-// initializeWithEvents adds "events": {} to the server capabilities.
+// initializeWithEvents adds "events": {} to the server capabilities of an
+// initialize or server/discover result.
 func (s *Server) initializeWithEvents(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	rec := &captured{header: http.Header{}, code: http.StatusOK}
 	next.ServeHTTP(rec, r)

@@ -69,6 +69,10 @@ func rpc(t *testing.T, e *hubtest.Env, access, method string, params any) map[st
 	req.Header.Set("Authorization", "Bearer "+access)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	if method == "server/discover" {
+		req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+		req.Header.Set("Mcp-Method", method)
+	}
 	res, err := e.Srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +105,14 @@ func TestMCPEventsForChatGPT(t *testing.T) {
 		"clientInfo": map[string]any{"name": "chatgpt-test", "version": "1"}})
 	if !strings.Contains(string(init["result"]), `"events":{}`) || !strings.Contains(string(init["result"]), `"tools"`) {
 		t.Fatalf("initialize must advertise events next to tools: %s", init["result"])
+	}
+	// ChatGPT uses the stateless SEP-2575 handshake instead of initialize.
+	disc := rpc(t, e, access, "server/discover", map[string]any{"_meta": map[string]any{
+		"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
+		"io.modelcontextprotocol/clientCapabilities": map[string]any{},
+		"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "chatgpt-test", "version": "1"}}})
+	if !strings.Contains(string(disc["result"]), `"events":{}`) || !strings.Contains(string(disc["result"]), `"tools"`) {
+		t.Fatalf("server/discover must advertise events next to tools: %s", disc)
 	}
 	if list := rpc(t, e, access, "events/list", map[string]any{}); !strings.Contains(string(list["result"]), "approval.requested") {
 		t.Fatalf("events/list: %s", list["result"])
