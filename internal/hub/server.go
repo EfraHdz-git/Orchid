@@ -174,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /device/v1/token", s.deviceToken)
 	mux.Handle("POST /device/v1/requests", s.deviceAuth(s.deviceRequest))
 	mux.Handle("POST /device/v1/requests/{id}/close", s.deviceAuth(s.deviceClose))
+	mux.Handle("POST /device/v1/requests/{id}/park", s.deviceAuth(s.devicePark))
 	mux.Handle("GET /device/v1/events", s.deviceAuth(s.deviceEvents))
 	mux.Handle("POST /device/v1/ack", s.deviceAuth(s.deviceAck))
 	mux.Handle("GET /device/v1/roster", s.deviceAuth(s.deviceRoster))

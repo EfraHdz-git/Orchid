@@ -220,19 +220,21 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision {
 	v := policy.NewEvaluator(d.policies.get(tc.Cwd)).Evaluate(tc)
 	dec := toDecision(tc.ID, v)
-	if v.Decision == policy.Escalate && len(v.Approvers) > 0 {
-		if d.hub != nil {
-			return d.routeToHub(ctx, tc, v.Hit, dec)
-		}
-		return needsApprover(dec, v.Hit)
-	}
 	if v.Decision != policy.Escalate {
 		return dec // grants only answer escalations: a deny always wins
 	}
+	// A grant answers the retry of a parked request that was approved
+	// later, whether it was routed to approvers or asked of the user.
 	if by, ok := d.approvals.TakeGrant(tc); ok {
 		dec.Outcome, dec.DecidedBy, dec.Surface = event.OutcomeAllow, event.DecidedByGrant, ""
 		dec.Reason = "Owlid: approved earlier by " + by + " (one-time grant)"
 		return dec
+	}
+	if len(v.Approvers) > 0 {
+		if d.hub != nil {
+			return d.routeToHub(ctx, tc, v.Hit, dec)
+		}
+		return needsApprover(dec, v.Hit)
 	}
 	if !d.remote || d.effective().mode != config.ModeAway {
 		return d.atDesk(dec, tc, v.Hit)

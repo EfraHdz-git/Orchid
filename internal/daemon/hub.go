@@ -28,6 +28,11 @@ func (d *Daemon) routeToHub(ctx context.Context, tc *event.ToolCall, h policy.Hi
 		dec = needsApprover(dec, h)
 		dec.Reason += " (The Owlid hub could not be reached.)"
 	case out.Parked:
+		if p, ok := d.hub.(interface {
+			Park(context.Context, string) error
+		}); ok {
+			go func() { _ = p.Park(context.WithoutCancel(ctx), req.ID) }() // the requester is told when it is decided
+		}
 		dec.Outcome = event.OutcomePark
 		dec.Reason = fmt.Sprintf("Owlid: %s This needs approval from %s, and it was sent to them on the Owlid hub as request %s (%s/r/%s). "+
 			"Stop and tell the user; once it is approved, retry exactly the same action once.", message(h), groups, req.ID, d.hub.URL(), req.ID)

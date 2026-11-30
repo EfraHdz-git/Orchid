@@ -173,7 +173,7 @@ func (s *Server) decideFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("request decided", "id", req.ID, "approved", d.Approved, "by", u.Name, "device", req.DeviceID)
-	s.wake(req.DeviceID)
+	s.decided(r.Context(), req)
 	writeJSON(w, map[string]any{"status": map[bool]string{true: StatusApproved, false: StatusDenied}[d.Approved]})
 }
 

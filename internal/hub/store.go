@@ -105,7 +105,7 @@ func OpenStore(dir string) (*Store, error) {
 	// Migrations for databases created by earlier versions (errors mean the
 	// column already exists).
 	_, _ = db.Exec(`ALTER TABLE requests ADD COLUMN via TEXT NOT NULL DEFAULT 'passkey'`)
-	for _, m := range append(claudeMigrations, reminderMigrations...) {
+	for _, m := range append(append(claudeMigrations, reminderMigrations...), requesterMigrations...) {
 		_, _ = db.Exec(m)
 	}
 	_, _ = db.Exec(`ALTER TABLE devices ADD COLUMN audit_key TEXT NOT NULL DEFAULT ''`)

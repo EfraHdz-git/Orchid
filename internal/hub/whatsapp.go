@@ -261,7 +261,7 @@ func (s *Server) applyButton(ctx context.Context, rep relayed) (string, error) {
 		return "", err
 	}
 	s.log.Info("request decided", "id", req.ID, "approved", d.Approved, "by", who.Name, "via", ViaWhatsApp)
-	s.wake(req.DeviceID)
+	s.decided(ctx, req)
 	verb := map[bool]string{true: "Approved", false: "Denied"}[d.Approved]
 	return fmt.Sprintf("Owlid: %s. The agent on %s will be told now.", verb, s.deviceName(ctx, req)), nil
 }
