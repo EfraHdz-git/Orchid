@@ -60,7 +60,8 @@ Delivered in five slices; demo hub live at https://owlid.codetrend.com, validate
 - [x] **3c** A compromised hub cannot approve high or critical actions: devices verify the approver's passkey against an admin-signed team roster (pinned at login, chained by admin signatures). Audit escrow of chain heads with gap, rewrite and replay detection.
 - [x] **3d** MCP server with the hub as its own OAuth 2.1 server; tools inbox (with `since_minutes`), explain, history, deny, approve; the model never approves alone (WhatsApp code or passkey); MCP Apps approval card with app-only tools and live status. Validated in claude.ai.
 - [x] **3e** Team console (`/console`, React + Vite): Overview, Requests, Devices, Team, Policy, with server-side visibility and admin-only people management.
-- Remaining: Python sidecar for ChatGPT MCP Events and Claude routine triggers (researched; no documented phone push from either), OIDC SSO, Slack, Postgres for multi-instance hubs.
+- [x] Real-time Claude alerts: the hub fires each approver's Claude routine per request; Claude pushes a one-line summary with the passkey link (verified live, about 1 s after WhatsApp). An hourly scheduled task with `inbox since_minutes` also works as a backup.
+- Remaining: Python sidecar for ChatGPT MCP Events (Work chats; no documented push), OIDC SSO, Slack, Postgres for multi-instance hubs.
 
 **Exit (met):** a junior developer's agent wanted to force-push; the admin got a WhatsApp notification, reviewed the request, and approved with a passkey from their phone; the device verified the passkey itself and the action ran once; the audit shows who approved and how. Also validated: walk-up QR, WhatsApp button and in-chat card approvals.
 
