@@ -92,9 +92,6 @@ func samePhone(a, b string) bool { return a != "" && normPhone(a) == normPhone(b
 // link for high and critical. Without button templates it falls back to
 // the plain notification template with a link.
 func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
-	if s.cfg.WhatsApp == nil {
-		return
-	}
 	users, err := s.store.Users(ctx)
 	if err != nil {
 		return
@@ -114,7 +111,12 @@ func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
 	who := owner + " on " + device
 	wa, b := s.whatsAppClient(), s.cfg.Buttons
 	for _, u := range users {
-		if u.Phone == "" || MayDecide(u, req) != nil {
+		if MayDecide(u, req) != nil {
+			continue
+		}
+		s.fireClaude(ctx, u, req, who, action)
+		s.publishApproval(ctx, u, req, owner, device)
+		if u.Phone == "" || s.cfg.WhatsApp == nil {
 			continue
 		}
 		if wa != nil && b != nil && b.TemplateQuick != "" && b.TemplateReview != "" {

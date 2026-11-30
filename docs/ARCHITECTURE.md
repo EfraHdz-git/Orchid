@@ -128,11 +128,11 @@ Remote humans can be slower than any hook timeout. Instead of holding forever or
 
 No session is resumed or written to externally (no `--resume` races). For background sessions that Owlid itself launched headless, the daemon may resume them automatically.
 
-#### 5.2.4 Audit store and outbox
+#### 5.2.4 Audit store and hub link
 
-- SQLite (pure-Go driver, no cgo). Append-only `audit` table plus an `outbox` for events bound for the hub.
+- SQLite (pure-Go driver, no cgo). Append-only `audit` table.
 - Each record is **hash-chained** (`prev_hash`) and **signed** with a per-device Ed25519 key, so it is tamper-evident.
-- Outbox delivery is idempotent (event ids) with a checkpoint that advances only on acknowledgment, and exponential backoff when the hub is down.
+- When the machine is linked to a hub (`owlid login`), the daemon sends escalations to it directly (redacted, class B) and long-polls for decisions; every 5 minutes it escrows its audit chain heads (sequence, hashes, signatures, never content) with the hub (section 5.3). A general-purpose outbox for metadata telemetry (class C) is planned.
 
 #### 5.2.5 Local UI
 
@@ -142,15 +142,18 @@ Security: loopback only; requests with a foreign `Host` (DNS rebinding) or `Orig
 
 ### 5.3 Hub: `owlid hub`
 
-Optional server. One binary plus Postgres (SQLite for single-user). Can be **self-hosted** (in a company network, behind its SSO) or used as **Owlid Cloud** (hosted, multi-tenant).
+Optional server, the same binary: `owlid hub serve`. Storage is SQLite today (one file, nightly snapshots with `owlid hub backup`); Postgres is planned for multi-instance and hosted (Owlid Cloud) deployments, behind the same store interface. Self-hosted or hosted. Demo: https://owlid.codetrend.com.
 
-- **Daemon gateway**: authenticated outbound websocket per device. The hub never connects to developer machines.
-- **Inbox and routing**: pending escalations, approver groups, the two-person rule, fallback chains.
-- **Identity**: device enrollment (`owlid login`, device-code flow), OIDC SSO for people, passkeys (WebAuthn) for approvals.
-- **MCP server**: Streamable HTTP with OAuth 2.1, plus an MCP Apps approval card (section 10).
-- **Notifiers**: Slack, ntfy, email, webhook, ChatGPT MCP Events, Claude scheduled-task API trigger, Gemini scheduled digest.
-- **Exports**: OpenTelemetry logs, signed webhooks, SIEM-friendly JSON, signed audit export for auditors.
-- **Dashboard** (5 screens): Inbox, Audit, Reports, Policy (read-only, from repos), Team.
+Implemented (phase 3):
+- **Daemon link**: device-code enrollment (`owlid login`), a bearer token per device, and the hub's Ed25519 key pinned on the device. Daemons call out and **long-poll** for decisions; the hub never connects to developer machines. Decisions are signed by the hub (statement v2 covers request, device, outcome, approver, channel and time) and delivered exactly once.
+- **People and identity**: people with roles (junior < senior < staff < admin) and groups; **passkeys** (WebAuthn, user verification required) registered from single-use invite links; passkey sessions (`__Host-` cookie, SameSite=Strict, Origin check). OIDC SSO is planned.
+- **Routing and separation of duties**: escalations routed to approver groups; a role satisfies its own group and those below it; the requester can never approve their own routed request (checked by hub and daemon).
+- **Team roster**: people, roles and passkey public keys, signed by an admin's passkey. Devices pin it at login and accept a newer version only when an admin of the pinned roster signed it; they verify high and critical approvals against it themselves (section 12).
+- **Audit escrow**: devices report chain heads; the hub verifies signatures with each device's audit key (registered once) and refuses gaps, rewritten history and replayed entries.
+- **Surfaces**: mobile passkey approval page; WhatsApp notifications with Approve/Deny buttons (low/medium) or a passkey review link (high/critical), with taps relayed by the number's webhook owner; walk-up QR; MCP server with the hub as its own OAuth 2.1 authorization server, and an MCP Apps approval card (section 10).
+- **Console** (`/console`, React + Vite, embedded): Overview, Requests, Devices, Team (people, roles, invites, roster status), Policy (each profile as enforced). Admins see the team; others see their own requests and those they may decide.
+
+Planned: OIDC SSO, Slack and email notifiers, the two-person rule and fallback chains, exports (OpenTelemetry logs, signed webhooks, SIEM JSON, signed audit export), a Python sidecar for ChatGPT MCP Events and Claude routine triggers (section 10).
 
 ### 5.4 CLI
 
@@ -293,19 +296,23 @@ Routing inputs: tier, policy `escalate` rules, mode, presence, approver availabi
 
 | Surface | Notify | Explain | Decide normal | Decide high / critical |
 |---|---|---|---|---|
-| Agent's native prompt (at desk) | yes | no | yes | yes (solo) |
+| Agent's native prompt (at desk; Claude Code only, see section 8) | yes | no | yes | yes (solo) |
 | Local UI (`localhost`) | yes | yes | yes | yes (solo) |
 | Passkey approval page (hub) | no | yes | yes | yes |
-| MCP Apps card, user click | no | yes | yes | no (links to passkey page) |
-| MCP tool call + one-time code | no | yes | yes | no |
-| Slack button (SSO-bound user) | yes | short | yes | configurable |
-| ntfy action (HMAC-signed) | yes | short | yes | no |
-| WhatsApp (template message; quick-reply buttons via the hub webhook) | yes | short | yes, once the hub receives replies | no |
 | Walk-up override: QR on the developer's screen, approver's passkey on their phone | no | yes | yes | yes |
-| ChatGPT Events automation / Claude scheduled task / Gemini digest | yes | yes | **no** | **no** |
-| Lead agent | yes | yes | low tier only | no |
+| WhatsApp: Approve/Deny quick replies (payload MAC bound to the approver's phone) | yes | short | yes | no (Review link to the passkey page) |
+| MCP Apps card in a chat client | no | yes | yes, with the WhatsApp code typed into the card | no (opens the passkey page) |
+| MCP tool call by an assistant | no | yes | yes, with the WhatsApp code | no (returns the passkey link) |
+| ntfy action (HMAC-signed) | yes | short | yes | no |
+| Slack button (SSO-bound user, planned) | yes | short | yes | configurable |
+| ChatGPT Events / Claude scheduled task or routine (planned) | yes | yes | **no** | **no** |
+| Lead agent (planned) | yes | yes | low tier only | no |
 
-The one-time code for the MCP tool path is delivered only through a channel the model cannot read (push text, Slack DM, WhatsApp) and never appears in any MCP tool output.
+Deny is always allowed on every surface where the person may decide: a wrongful deny only delays work.
+
+The one-time code for assistants is sent only through a channel the model cannot read (WhatsApp) and never appears in any MCP tool output; in the approval card it is typed into the card and goes to the hub without passing through the model, so even a client that ignores app-only tool visibility cannot approve without the person.
+
+**High and critical approvals are verified by the device itself**: the decision must carry the approver's passkey assertion (challenge bound to the request, action and content shown), checked against the pinned, admin-signed team roster. A hub signature alone is not enough, so a compromised hub cannot approve them.
 
 ### 9.1 Profiles and supervisor override
 
@@ -342,27 +349,30 @@ In solo mode none of this applies: the developer is their own supervisor.
 
 Owlid has no mobile app. AI assistants the user already has are the interface.
 
-**MCP tools** exposed by the hub:
+**MCP tools** exposed by the hub (`/mcp`, Streamable HTTP, OAuth 2.1 with dynamic client registration and PKCE):
 
 | Tool | Type |
 |---|---|
-| `inbox`, `explain`, `sessions`, `audit`, `report` | read-only |
-| `decide`, `answer`, `stop_session` | gated (section 9) |
-| `propose_rule`, `apply_rule` | `propose` is read-only and returns a policy diff; `apply` is gated |
+| `inbox` (optional `since_minutes`), `explain`, `history` | read-only |
+| `deny` | decides directly |
+| `approve` | low/medium: sends a WhatsApp code, then approves with it; high/critical: returns the passkey link |
+| `card_decide`, `card_status` | app-only (`_meta.ui.visibility: ["app"]`), used by the approval card |
+| `answer`, `stop_session`, `propose_rule`, `apply_rule` | planned |
 
-**MCP Apps**: `decide` and `inbox` declare a `ui://owlid/approval-card` resource, so clients that support MCP Apps (Claude, ChatGPT, VS Code, Cursor and others) render an interactive approval card with buttons.
+Results label agent-produced text (commands, paths) as untrusted data.
 
-**Chat-native notifications**: MCP is pull-based in chat clients, so Owlid uses each platform's own way to start work and notify:
+**MCP Apps**: `inbox` and `explain` declare `ui://owlid/approval-card.html` (`text/html;profile=mcp-app`, plus ChatGPT's `openai/outputTemplate` alias), rendered as an interactive card by clients that support MCP Apps (validated in claude.ai). The card has no network access of its own (empty CSP domains), decides through the app-only tools, and updates itself when a request is decided anywhere.
 
-| Platform | Mechanism | Latency | Role |
+**Chat-native notifications**: MCP is pull-based in chat clients, so Owlid uses each platform's own way to start work. Researched 2026-11-29 and tested live 2026-11-30: Claude routines and scheduled tasks can push a one-line summary to the phone when a run finishes (an option in the task's Notifications settings). The hub fires a routine per request, so the Claude alert arrives within seconds of the WhatsApp one; the routine only explains, it never decides. ChatGPT documents no push.
+
+| Platform | Mechanism | Latency | Status |
 |---|---|---|---|
-| ChatGPT | MCP Events (webhook delivery, Standard Webhooks signatures, protocol 2026-07-28) | near real time | User-defined automation explains and notifies |
-| ChatGPT | Scheduled Tasks with connectors (about hourly) | hourly | Digest |
-| Claude | Scheduled task API trigger (`/v1/claude_code/routines/{id}/fire`) | seconds to minutes | Cloud session investigates via MCP and pushes a notification |
-| Gemini | Scheduled actions (custom MCP in Spark tasks) | timer | Digest |
-| Any | ntfy, WhatsApp, Slack, email, webhook | instant | Baseline, no AI vendor dependency |
+| Claude | Scheduled task (claude.ai "Scheduled") calling `inbox` with `since_minutes: 60` | hourly at most | works today with the connector, no code; **phone push verified 2026-11-30** |
+| Claude | Routine fired by the hub (`POST /v1/claude_code/routines/{id}/fire`, per-approver routine and token set with `owlid hub user claude`); the run calls `explain` and Claude pushes its one-line result | about 1 s after WhatsApp (measured) | **live, verified 2026-11-30** |
+| ChatGPT | MCP Events (`events/subscribe`, webhook delivery, Standard Webhooks signatures, protocol 2026-07-28; Work chats) | near real time | planned (Python sidecar: the Go SDK lacks 2026-07-28) |
+| Any | WhatsApp (live), ntfy (daemon), Slack, email, webhook (planned) | instant | baseline, no AI vendor dependency |
 
-**WhatsApp** uses the WhatsApp Business Cloud API. Business-initiated messages must use a pre-approved template, and template parameters cannot contain line breaks, so Owlid sends a one-line, redacted summary through a configurable template. Quick-reply button taps are delivered only to the number's webhook, so two-way WhatsApp approvals arrive with the hub (phase 3), which owns that webhook; until then WhatsApp notifies and the decision is made on another surface.
+**WhatsApp** uses the WhatsApp Business Cloud API with pre-approved templates (`owlid_request_quick`, `owlid_request_review`). Button taps reach only the number's webhook; its owner relays `owlid:` payloads to the hub (`POST /whatsapp/v1/relay`, HMAC-signed), and the hub checks the relay signature, its own payload MAC (bound to the approver's phone), the sender, the separation of duties and the tier.
 
 Events carry only a request id, machine, one-line summary and tier; assistants pull details through `explain`. The hub coalesces bursts and enforces per-surface rate limits and daily caps (an AI-triggered run consumes the user's plan quota).
 
@@ -440,9 +450,11 @@ Owlid does not train general code models; frontier models are rented for open-en
 | Language | Go | Single static binary per platform, fast startup for hooks, easy cross-compilation |
 | Shell parsing | `mvdan.cc/sh/v3` | Mature Bash/POSIX parser with a full syntax tree |
 | Storage | SQLite (`modernc.org/sqlite`, no cgo); Postgres for multi-user hubs | Zero-install local store; standard server DB |
-| HTTP / websocket | `net/http` + a small router; `coder/websocket` | Standard library first |
-| MCP | Official Go MCP SDK (Streamable HTTP) | Spec compliance |
-| UI | React + Vite, embedded with `go:embed` | One binary serves local UI and hub dashboard |
+| HTTP | `net/http` (Go 1.22+ routing); daemons long-poll the hub | Standard library first; works through any proxy |
+| Passkeys | `go-webauthn/webauthn` (server), `webauthncose` (device-side verification) | Maintained, spec-complete |
+| MCP | Official Go MCP SDK (Streamable HTTP, stateless) | Spec compliance |
+| QR codes | `rsc.io/qr` | Tiny, no dependencies |
+| UI | Local UI and hub approval pages: plain HTML/JS (no build step, strict CSP); hub console: React + Vite + TypeScript, built output committed and embedded with `go:embed` | Smallest attack surface where approvals happen; a real framework where the UI is rich; `go install` never needs Node |
 | Telemetry export | OpenTelemetry | Companies keep data in their existing tools |
 | Release | goreleaser, cosign signatures, SBOM; Homebrew, Scoop, `go install` | Trustworthy distribution |
 
@@ -451,24 +463,30 @@ Owlid does not train general code models; frontier models are rented for open-en
 ```
 cmd/owlid/            single binary entry point (subcommands)
 internal/
-  adapter/             claudecode, codex, cursor, antigravity, shim
-  event/               canonical ToolCall / Decision / AuditRecord
-  policy/              loader, evaluator, shell analysis, built-in pack (default.yaml)
+  adapter/             claudecode, codex, cursor, antigravity; argx (defensive argument reading)
+  event/               canonical ToolCall / Decision / Normalized
+  policy/              loader, evaluator, shell and PowerShell analysis, built-in pack and profiles
   paths/               state directory, socket, policy file locations
-  daemon/              pipeline, approvals, parking, grants, presence
-  lead/                lead agent, providers (anthropic, bedrock, openai, ollama)
-  audit/               SQLite store, hash chain, signing, outbox
-  ipc/                 local socket / pipe transport
-  notify/              ntfy, whatsapp, slack, email, webhook, chatgpt, claude, gemini
+  daemon/              pipeline, parking, presence, hub routing
   approval/            waiting, parking, one-time grants
+  attention/           attention router (waiting, conflicts, loops)
+  audit/               SQLite store, hash chain, signing, chain heads
+  ipc/                 local socket transport
+  notify/              ntfy, WhatsApp
   config/              config.yaml and persisted state
-  hub/                 gateway, inbox, routing, identity, exports
-  mcp/                 MCP server, tools, MCP Apps resources
-web/                   React app (local UI + hub dashboard), embedded at build
-policies/              built-in policy packs
-eval/                  dataset tools and evaluation harness
-docs/                  this file, ROADMAP.md, protocol docs, paper drafts
+  ui/                  local web UI (plain HTML/JS)
+  hub/                 hub server: store, passkeys, devices, routing, roster, audit escrow,
+                       WhatsApp buttons, OAuth 2.1, MCP server and approval card, console API
+  hub/hubtest/         software passkey and hub test harness
+  hubclient/           daemon side of the hub link (login, requests, decisions, audit upload)
+  trust/               device-side roster pinning and passkey verification
+  qrcode/              walk-up QR rendering
+  cli/                 subcommands
+web/console/           hub console source (React + Vite); builds into internal/hub/console/dist
+docs/                  this file, ROADMAP.md
 ```
+
+Planned: `lead/` (lead agent providers), `eval/` (dataset tools), a Python sidecar for chat-native notifications.
 
 ## 16. Non-goals
 

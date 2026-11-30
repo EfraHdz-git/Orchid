@@ -22,6 +22,7 @@ const hubUsage = `usage (run on the hub server; --data defaults to $OWLID_HUB_DI
   owlid hub serve                                   run the hub (reads hub.yaml)
   owlid hub user add <name> --role <junior|senior|staff|admin> [--display "Full Name"] [--phone 5215512345678] [--groups security,ops]
   owlid hub user invite <name>                      print a new passkey invite link
+  owlid hub user claude <name> --routine trig_... --token-file <file>   real-time Claude alerts (or --clear)
   owlid hub user list
   owlid hub device list
   owlid hub device revoke <device-id>
@@ -39,6 +40,9 @@ func runHub(args []string, stdout, stderr io.Writer) int {
 	phone := fs.String("phone", "", "")
 	groups := fs.String("groups", "", "")
 	keep := fs.Int("keep", 7, "")
+	routine := fs.String("routine", "", "")
+	tokenFile := fs.String("token-file", "", "")
+	clearRoutine := fs.Bool("clear", false, "")
 	usage := func() int { fmt.Fprintln(stderr, hubUsage); return ExitUsage }
 	if len(args) == 0 {
 		return usage()
@@ -109,6 +113,32 @@ func runHub(args []string, stdout, stderr io.Writer) int {
 			return ExitError
 		}
 		fmt.Fprintf(stdout, "%s/invite/%s\n", cfg.URL, tok)
+	case cmd == "user claude" && arg(2) != "":
+		u, err := store.UserByName(ctx, arg(2))
+		if err != nil {
+			fmt.Fprintf(stderr, "owlid hub: no user %s\n", arg(2))
+			return ExitError
+		}
+		if *clearRoutine {
+			if err := store.SetClaudeRoutine(ctx, u.ID, "", ""); err != nil {
+				fmt.Fprintf(stderr, "owlid hub: %v\n", err)
+				return ExitError
+			}
+			fmt.Fprintf(stdout, "cleared the Claude routine of %s\n", u.Name)
+			break
+		}
+		// The token is read from a file, never from the command line (shell
+		// history, process lists).
+		tok, err := os.ReadFile(*tokenFile)
+		if err != nil || !strings.HasPrefix(*routine, "trig_") || !strings.HasPrefix(strings.TrimSpace(string(tok)), "sk-ant-") {
+			fmt.Fprintln(stderr, "owlid hub: --routine must be a trig_ id and --token-file a file holding the sk-ant- token")
+			return ExitUsage
+		}
+		if err := store.SetClaudeRoutine(ctx, u.ID, *routine, strings.TrimSpace(string(tok))); err != nil {
+			fmt.Fprintf(stderr, "owlid hub: %v\n", err)
+			return ExitError
+		}
+		fmt.Fprintf(stdout, "%s: Claude routine %s set (token stored, not shown)\n", u.Name, *routine)
 	case cmd == "user list":
 		us, _ := store.Users(ctx)
 		tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
