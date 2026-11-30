@@ -121,12 +121,14 @@ Implemented today from pre-action hooks alone, which every supported agent has: 
 
 Remote humans can be slower than any hook timeout. Instead of holding forever or allowing after a timeout:
 
-1. After `hold_timeout`, the hook returns deny: `Parked as request <id>; awaiting approval. End your turn.`
-2. The request stays open in the inbox.
-3. When a human approves later, Owlid creates a **one-time grant**: `sha256(session_id, tool_name, canonical(tool_input))`, single use, with an expiry (default 24 h).
-4. When the user tells the agent to continue, the agent retries the same call, the grant matches, and the action proceeds.
+1. The hook waits up to `hold_timeout` (default 5 min). A decision within the hold reaches the waiting agent directly: the call is allowed or denied and the agent carries on, with nothing to retry.
+2. After the hold, the hook returns deny with "needs approval ... stop and tell the user; once it is approved, retry exactly the same action once". The agent stops that piece of work; the developer and their other sessions are not blocked.
+3. The request stays open. With a hub, the daemon reports the park (`POST /device/v1/requests/{id}/park`), and the hub keeps reminding approvers on the company's channels until someone decides or the request expires (24 h).
+4. When a human approves later, Owlid creates a **one-time grant**: `sha256(session_id, kind, tool, normalized target)`, single use, expiring after 24 h. Grants are checked before routing, so they answer retries of requests routed to approvers as well as the user's own.
+5. The hub tells the requester on their own channels (WhatsApp, Claude routine, company webhook `request.decided`): approved means "tell your agent to continue"; denied means do not retry.
+6. The developer tells the agent to continue; the retry matches the grant and runs once.
 
-No session is resumed or written to externally (no `--resume` races). For background sessions that Owlid itself launched headless, the daemon may resume them automatically.
+Parked requests and grants are saved in `approvals.json` (private to the user, shareable tool calls only), so an approval that arrives after a daemon restart, for example the next morning, still lets the retry through. No session is resumed or written to externally (no `--resume` races): the requester alert is a nudge to the human. For background sessions that Owlid itself launched headless, the daemon may resume them automatically.
 
 #### 5.2.4 Audit store and hub link
 
@@ -151,9 +153,12 @@ Implemented (phase 3):
 - **Team roster**: people, roles and passkey public keys, signed by an admin's passkey. Devices pin it at login and accept a newer version only when an admin of the pinned roster signed it; they verify high and critical approvals against it themselves (section 12).
 - **Audit escrow**: devices report chain heads; the hub verifies signatures with each device's audit key (registered once) and refuses gaps, rewritten history and replayed entries.
 - **Surfaces**: mobile passkey approval page; WhatsApp notifications with Approve/Deny buttons (low/medium) or a passkey review link (high/critical), with taps relayed by the number's webhook owner; walk-up QR; MCP server with the hub as its own OAuth 2.1 authorization server, and an MCP Apps approval card (section 10).
-- **Console** (`/console`, React + Vite, embedded): Overview, Requests, Devices, Team (people, roles, invites, roster status), Policy (each profile as enforced). Admins see the team; others see their own requests and those they may decide.
+- **Console** (`/console`, React + Vite, embedded): Overview, Requests, Devices, Team (people, roles, invites, roster status), Notifications, Policy (each profile as enforced). Admins see the team; others see their own requests and those they may decide.
+- **Notification channels, chosen by the company** (console Notifications, admins): any combination of WhatsApp, each approver's Claude routine, MCP Events (ChatGPT and other assistants that subscribe) and a **company webhook** (every request once, Standard Webhooks signature, minimum risk, secret shown once, test and rotation; https and public addresses only). People connect, test and remove their own Claude routine in the console. Channels only announce: deciding works the same whichever are on.
+- **Reminders**: an undecided request is announced again on the same channels every N minutes, at most M times (default hourly, 3), until decided or expired; reminders carry the waiting time and distinct event ids.
+- **Requester alerts**: when a parked request is decided, the developer who asked is told (section 5.2.3).
 
-Planned: OIDC SSO, Slack and email notifiers, the two-person rule and fallback chains, exports (OpenTelemetry logs, signed webhooks, SIEM JSON, signed audit export), a Python sidecar for ChatGPT MCP Events and Claude routine triggers (section 10).
+Planned: OIDC SSO, Slack and email notifiers, the two-person rule and fallback chains, `request.decided` as an MCP Event for the requester's assistant, a desktop notification from the local daemon, per-surface rate limits and daily caps, exports (OpenTelemetry logs, SIEM JSON, signed audit export).
 
 ### 5.4 CLI
 
@@ -305,7 +310,8 @@ Routing inputs: tier, policy `escalate` rules, mode, presence, approver availabi
 | MCP tool call by an assistant | no | yes | yes, with the WhatsApp code | no (returns the passkey link) |
 | ntfy action (HMAC-signed) | yes | short | yes | no |
 | Slack button (SSO-bound user, planned) | yes | short | yes | configurable |
-| ChatGPT Events / Claude scheduled task or routine (planned) | yes | yes | **no** | **no** |
+| ChatGPT MCP Events / Claude routine or scheduled task | yes | yes | **no** | **no** |
+| Company webhook (signed) | yes | short | no | no |
 | Lead agent (planned) | yes | yes | low tier only | no |
 
 Deny is always allowed on every surface where the person may decide: a wrongful deny only delays work.
@@ -363,18 +369,20 @@ Results label agent-produced text (commands, paths) as untrusted data.
 
 **MCP Apps**: `inbox` and `explain` declare `ui://owlid/approval-card.html` (`text/html;profile=mcp-app`, plus ChatGPT's `openai/outputTemplate` alias), rendered as an interactive card by clients that support MCP Apps (validated in claude.ai). The card has no network access of its own (empty CSP domains), decides through the app-only tools, and updates itself when a request is decided anywhere.
 
-**Chat-native notifications**: MCP is pull-based in chat clients, so Owlid uses each platform's own way to start work. Researched 2026-11-29 and tested live 2026-11-30: Claude routines and scheduled tasks can push a one-line summary to the phone when a run finishes (an option in the task's Notifications settings). The hub fires a routine per request, so the Claude alert arrives within seconds of the WhatsApp one; the routine only explains, it never decides. ChatGPT documents no push.
+**Chat-native notifications**: MCP is pull-based in chat clients, so Owlid uses each platform's own way to start work. Claude routines and scheduled tasks can push a one-line summary to the phone when a run finishes (an option in the task's Notifications settings); the hub fires a routine per request, so the Claude alert arrives within seconds of the WhatsApp one, and the routine only explains, it never decides. ChatGPT Work plans support MCP Events: the user asks ChatGPT to monitor Owlid, ChatGPT subscribes through the connector, and each delivery starts an automation that reports the request in the chat. Both verified live on 2026-11-30.
+
+MCP Events are implemented in Go as a thin layer in front of the MCP SDK on `/mcp`. It advertises `"events": {}` in both handshakes (`initialize`, and `server/discover` from the 2026-07-28 stateless protocol, which ChatGPT and claude.ai use), answers `events/list|subscribe|unsubscribe`, verifies each new callback with a signed challenge, and delivers `approval.requested` (optional `min_risk`) with Standard Webhooks signatures, bounded retries and an SSRF guard (https, public addresses checked at dial time, no redirects). Subscriptions are per person and expire after 7 days unless refreshed.
 
 | Platform | Mechanism | Latency | Status |
 |---|---|---|---|
 | Claude | Scheduled task (claude.ai "Scheduled") calling `inbox` with `since_minutes: 60` | hourly at most | works today with the connector, no code; **phone push verified 2026-11-30** |
-| Claude | Routine fired by the hub (`POST /v1/claude_code/routines/{id}/fire`, per-approver routine and token set with `owlid hub user claude`); the run calls `explain` and Claude pushes its one-line result | about 1 s after WhatsApp (measured) | **live, verified 2026-11-30** |
-| ChatGPT | MCP Events (`events/subscribe`, webhook delivery, Standard Webhooks signatures, protocol 2026-07-28; Work chats) | near real time | planned (Python sidecar: the Go SDK lacks 2026-07-28) |
-| Any | WhatsApp (live), ntfy (daemon), Slack, email, webhook (planned) | instant | baseline, no AI vendor dependency |
+| Claude | Routine fired by the hub (`POST /v1/claude_code/routines/{id}/fire`); each person connects their routine and token in the console (or `owlid hub user claude`); the run calls `explain` and Claude pushes its one-line result | about 1 s after WhatsApp (measured) | **live, verified 2026-11-30** |
+| ChatGPT | MCP Events (`approval.requested`, webhook delivery, Standard Webhooks signatures; Work plans) | about 1 s (measured) | **live, verified 2026-11-30** |
+| Any | WhatsApp (live), company webhook (live), ntfy (daemon), Slack and email (planned) | instant | baseline, no AI vendor dependency |
 
 **WhatsApp** uses the WhatsApp Business Cloud API with pre-approved templates (`owlid_request_quick`, `owlid_request_review`). Button taps reach only the number's webhook; its owner relays `owlid:` payloads to the hub (`POST /whatsapp/v1/relay`, HMAC-signed), and the hub checks the relay signature, its own payload MAC (bound to the approver's phone), the sender, the separation of duties and the tier.
 
-Events carry only a request id, machine, one-line summary and tier; assistants pull details through `explain`. The hub coalesces bursts and enforces per-surface rate limits and daily caps (an AI-triggered run consumes the user's plan quota).
+Events carry the request id, requester, device, the redacted action (marked untrusted: it comes from an agent), risk, rule, decision link and reminder count; assistants pull more through `explain`. Every AI-triggered run consumes the user's plan quota, so reminders are capped by the company schedule; coalescing bursts and per-surface daily caps are planned.
 
 ## 11. Data classes and transport
 
@@ -486,7 +494,7 @@ web/console/           hub console source (React + Vite); builds into internal/h
 docs/                  this file, ROADMAP.md
 ```
 
-Planned: `lead/` (lead agent providers), `eval/` (dataset tools), a Python sidecar for chat-native notifications.
+Planned: `lead/` (lead agent providers), `eval/` (dataset tools).
 
 ## 16. Non-goals
 
