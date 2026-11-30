@@ -1,0 +1,75 @@
+package hub
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// Real-time Claude alerts: each approver can register a Claude routine
+// (claude.ai/code/routines, API trigger, push notification on finish).
+// When a request reaches them, the hub fires it with the request id; the
+// routine uses the Owlid connector to explain the request and Claude pushes
+// a one-line summary to the person's phone. The routine never decides:
+// approving still needs the WhatsApp code or the passkey.
+
+// DefaultClaudeAPI is the Anthropic API base (hub.yaml claude_api overrides it, for tests).
+const DefaultClaudeAPI = "https://api.anthropic.com"
+
+// claudeMigrations add the routine columns (errors mean they exist).
+var claudeMigrations = []string{
+	`ALTER TABLE users ADD COLUMN claude_routine TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE users ADD COLUMN claude_token TEXT NOT NULL DEFAULT ''`,
+}
+
+// SetClaudeRoutine stores (or clears, with empty values) a person's routine.
+func (s *Store) SetClaudeRoutine(ctx context.Context, userID, routineID, token string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE users SET claude_routine=?, claude_token=? WHERE id=?`, routineID, token, userID)
+	return err
+}
+
+func (s *Store) claudeRoutine(ctx context.Context, userID string) (routineID, token string) {
+	_ = s.db.QueryRowContext(ctx, `SELECT claude_routine, claude_token FROM users WHERE id=?`, userID).Scan(&routineID, &token)
+	return routineID, token
+}
+
+// fireClaude fires an approver's routine for a request, if they have one.
+func (s *Server) fireClaude(ctx context.Context, u *User, req *Request, who, action string) {
+	routine, token := s.store.claudeRoutine(ctx, u.ID)
+	if routine == "" || token == "" {
+		return
+	}
+	base := s.cfg.ClaudeAPI
+	if base == "" {
+		base = DefaultClaudeAPI
+	}
+	text := fmt.Sprintf("Owlid request %s: %s wants: %s. Review: %s/r/%s", req.ID, who, action, s.cfg.URL, req.ID)
+	body, _ := json.Marshal(map[string]string{"text": text})
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/v1/claude_code/routines/"+routine+"/fire", bytes.NewReader(body))
+	if err != nil {
+		s.log.Error("claude routine", "user", u.Name, "err", err)
+		return
+	}
+	r.Header.Set("Authorization", "Bearer "+token)
+	// As in the routine page's example request (the endpoint is experimental).
+	r.Header.Set("anthropic-version", "2023-06-01")
+	r.Header.Set("anthropic-beta", "experimental-cc-routine-2026-04-01")
+	r.Header.Set("Content-Type", "application/json")
+	res, err := (&http.Client{Timeout: 20 * time.Second}).Do(r)
+	if err != nil {
+		s.log.Error("claude routine fire failed", "user", u.Name, "err", err)
+		return
+	}
+	defer func() { _ = res.Body.Close() }()
+	if res.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
+		s.log.Error("claude routine fire refused", "user", u.Name, "status", res.StatusCode, "body", string(msg))
+		return
+	}
+	s.log.Info("claude routine fired", "user", u.Name, "request", req.ID)
+}

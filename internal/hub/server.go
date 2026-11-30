@@ -42,6 +42,8 @@ type Config struct {
 	WhatsApp *config.WhatsApp `yaml:"whatsapp,omitempty"`
 	// Buttons enables Approve/Deny buttons in WhatsApp (see whatsapp.go).
 	Buttons *Buttons `yaml:"whatsapp_buttons,omitempty"`
+	// ClaudeAPI overrides the Anthropic API base for routine triggers (tests).
+	ClaudeAPI string `yaml:"claude_api,omitempty"`
 }
 
 // LoadConfig reads hub.yaml from dir.
