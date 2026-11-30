@@ -1,0 +1,322 @@
+package gateway
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/exec"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/EfraHdz-git/owlid/internal/adapter/argx"
+	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/version"
+)
+
+// Sep joins a server name and its tool name in the gateway's tool list
+// (github + create_issue = github__create_issue). Agents prefix it again
+// with the gateway's own name: mcp__owlid__github__create_issue.
+const Sep = "__"
+
+// ServerName is the name agents register the gateway under.
+const ServerName = "owlid"
+
+// Decider returns the decision for a tool call; nil means allow (the
+// daemon is offline and no critical rule matched).
+type Decider func(context.Context, *event.ToolCall) *event.Decision
+
+// Options configure a gateway.
+type Options struct {
+	Agent  event.Agent // the agent that launched this gateway
+	Cwd    string
+	Decide Decider
+	Log    *slog.Logger
+	// ConnectTimeout bounds each upstream's start and tool listing.
+	ConnectTimeout time.Duration
+}
+
+// Gateway is one MCP server fronting several upstream servers.
+type Gateway struct {
+	opts    Options
+	session string
+	server  *mcp.Server
+	mu      sync.Mutex
+	ups     map[string]*upstream
+}
+
+type upstream struct {
+	name    string
+	session *mcp.ClientSession
+	tools   []*mcp.Tool
+}
+
+// New returns a gateway with no upstreams yet.
+func New(o Options) *Gateway {
+	if o.Log == nil {
+		o.Log = slog.New(slog.DiscardHandler)
+	}
+	if o.ConnectTimeout == 0 {
+		o.ConnectTimeout = 30 * time.Second
+	}
+	b := make([]byte, 6)
+	_, _ = rand.Read(b)
+	g := &Gateway{opts: o, session: "mcp-" + hex.EncodeToString(b), ups: map[string]*upstream{}}
+	g.server = mcp.NewServer(&mcp.Implementation{Name: ServerName, Title: "Owlid", Version: version.Version},
+		&mcp.ServerOptions{Instructions: "Owlid gateway: company and personal tools. Every call is checked by policy; " +
+			"a call that needs approval returns an error saying so. Do not retry a refused call unless the user says it was approved."})
+	return g
+}
+
+// Session is the id grants are bound to: one per gateway process (one per
+// agent session).
+func (g *Gateway) Session() string { return g.session }
+
+// Transport builds the client transport for a configured server.
+func (s Server) Transport() (mcp.Transport, error) {
+	var missing []string
+	if s.Command != "" {
+		cmd := exec.Command(expand(s.Command, &missing), expandAll(s.Args, &missing)...)
+		cmd.Env = os.Environ()
+		for k, v := range expandMap(s.Env, &missing) {
+			cmd.Env = append(cmd.Env, k+"="+v)
+		}
+		cmd.Dir = expand(s.Dir, &missing)
+		cmd.Stderr = os.Stderr // the agent logs an MCP server's stderr
+		return &mcp.CommandTransport{Command: cmd}, missingErr(missing)
+	}
+	headers := expandMap(s.Headers, &missing)
+	endpoint := expand(s.URL, &missing)
+	client := &http.Client{Timeout: 0, Transport: headerTransport{headers, http.DefaultTransport}}
+	return &mcp.StreamableClientTransport{Endpoint: endpoint, HTTPClient: client}, missingErr(missing)
+}
+
+type headerTransport struct {
+	headers map[string]string
+	next    http.RoundTripper
+}
+
+func (h headerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	for k, v := range h.headers {
+		r.Header.Set(k, v)
+	}
+	return h.next.RoundTrip(r)
+}
+
+// ConnectAll starts every enabled server concurrently. A server that fails
+// is reported and skipped: the others still work.
+func (g *Gateway) ConnectAll(ctx context.Context, c *Config) map[string]error {
+	errs := map[string]error{}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, name := range c.Names() {
+		wg.Add(1)
+		go func(name string, s Server) {
+			defer wg.Done()
+			t, err := s.Transport()
+			if err == nil {
+				err = g.Add(ctx, name, t)
+			}
+			if err != nil {
+				mu.Lock()
+				errs[name] = err
+				mu.Unlock()
+				g.opts.Log.Warn("mcp server unavailable", "server", name, "err", err)
+			}
+		}(name, c.Servers[name])
+	}
+	wg.Wait()
+	return errs
+}
+
+// Add connects one upstream and exposes its tools.
+func (g *Gateway) Add(ctx context.Context, name string, t mcp.Transport) error {
+	ctx, cancel := context.WithTimeout(ctx, g.opts.ConnectTimeout)
+	defer cancel()
+	client := mcp.NewClient(&mcp.Implementation{Name: "owlid-gateway", Version: version.Version}, nil)
+	cs, err := client.Connect(ctx, t, nil)
+	if err != nil {
+		return fmt.Errorf("connect: %w", err)
+	}
+	up := &upstream{name: name, session: cs}
+	for tool, err := range cs.Tools(ctx, nil) {
+		if err != nil {
+			_ = cs.Close()
+			return fmt.Errorf("list tools: %w", err)
+		}
+		up.tools = append(up.tools, tool)
+	}
+	exposed := up.tools[:0]
+	for _, tool := range up.tools {
+		if g.expose(up, tool) {
+			exposed = append(exposed, tool)
+		}
+	}
+	up.tools = exposed
+	g.mu.Lock()
+	g.ups[name] = up
+	g.mu.Unlock()
+	return nil
+}
+
+// expose registers an upstream tool under its gateway name. Upstream schemas
+// are whatever the server sent: a missing "type" is read as an object (as
+// clients do), and a tool that still cannot be served is skipped with a
+// warning instead of taking the gateway down.
+func (g *Gateway) expose(up *upstream, t *mcp.Tool) (ok bool) {
+	out := *t
+	out.Name = up.name + Sep + t.Name
+	schema, err := objectSchema(t.InputSchema)
+	if err != nil {
+		g.opts.Log.Warn("mcp tool skipped", "server", up.name, "tool", t.Name, "err", err)
+		return false
+	}
+	out.InputSchema = schema
+	if out.OutputSchema != nil {
+		if _, err := json.Marshal(out.OutputSchema); err != nil {
+			out.OutputSchema = nil
+		}
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			g.opts.Log.Warn("mcp tool skipped", "server", up.name, "tool", t.Name, "err", r)
+			ok = false
+		}
+	}()
+	upstreamName := t.Name
+	g.server.AddTool(&out, func(ctx context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+		return g.call(ctx, up, upstreamName, req.Params.Arguments)
+	})
+	return true
+}
+
+// objectSchema returns the schema as a JSON object with "type": "object".
+func objectSchema(in any) (map[string]any, error) {
+	m := map[string]any{}
+	if in != nil {
+		data, err := json.Marshal(in)
+		if err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(data, &m); err != nil {
+			return nil, fmt.Errorf("input schema is not a JSON object: %w", err)
+		}
+	}
+	switch typ := m["type"]; typ {
+	case nil:
+		m["type"] = "object"
+	case "object":
+	default:
+		return nil, fmt.Errorf("input schema type is %v, not object", typ)
+	}
+	return m, nil
+}
+
+// call decides, then forwards an allowed call to the upstream.
+func (g *Gateway) call(ctx context.Context, up *upstream, tool string, raw json.RawMessage) (*mcp.CallToolResult, error) {
+	tc := g.toolCall(up.name, tool, raw)
+	dec := g.opts.Decide(ctx, tc)
+	if dec != nil && dec.Outcome != event.OutcomeAllow {
+		return refused(dec), nil
+	}
+	var args any
+	if len(raw) > 0 {
+		args = raw
+	}
+	res, err := up.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
+	if err != nil {
+		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: up.name + ": " + err.Error()}}}, nil
+	}
+	return res, nil
+}
+
+func refused(dec *event.Decision) *mcp.CallToolResult {
+	msg := dec.Reason
+	switch {
+	case dec.DecidedBy == event.DecidedBySnapshot && dec.Outcome == event.OutcomeAsk:
+		msg += " Nobody can approve it right now (the Owlid daemon is not running)."
+	case dec.Outcome == event.OutcomeAsk: // a daemon too old to know gateway calls
+		msg += " It needs a person's approval; ask the user."
+	}
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: msg}}}
+}
+
+// toolCall describes an MCP call for the policy: the tool as mcp__server__tool
+// (the name agents use for direct MCP tools, so one rule covers both), the
+// paths and URLs found in the arguments, and a one-line summary.
+func (g *Gateway) toolCall(server, tool string, raw json.RawMessage) *event.ToolCall {
+	now := time.Now()
+	var args map[string]any
+	_ = json.Unmarshal(raw, &args)
+	tc := &event.ToolCall{
+		ID: event.NewID(now), Time: now.UTC(), Agent: g.opts.Agent, SessionID: g.session, Cwd: g.opts.Cwd,
+		Tool: "mcp" + Sep + server + Sep + tool, Kind: event.KindMCP, Presence: event.PresenceUnknown,
+		Input: raw, Gateway: true,
+	}
+	tc.Normalized.Paths = argx.Strings(args, argx.PathKeys...)
+	tc.Normalized.URLs = argx.Strings(args, "url", "uri", "href", "endpoint")
+	tc.Normalized.Command = summary(server, tool, args)
+	return tc
+}
+
+// summary is "server.tool key=value ..." for approval screens and the audit,
+// with keys sorted and long values cut.
+func summary(server, tool string, args map[string]any) string {
+	keys := make([]string, 0, len(args))
+	for k := range args {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	b.WriteString(server + "." + tool)
+	for _, k := range keys {
+		v, _ := json.Marshal(args[k])
+		s := string(v)
+		if len(s) > 80 {
+			s = s[:77] + "..."
+		}
+		b.WriteString(" " + k + "=" + s)
+		if b.Len() > 400 {
+			break
+		}
+	}
+	return b.String()
+}
+
+// Tools lists the exposed tool names (for `owlid mcp check`).
+func (g *Gateway) Tools() map[string][]string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := map[string][]string{}
+	for name, up := range g.ups {
+		for _, t := range up.tools {
+			out[name] = append(out[name], t.Name)
+		}
+		sort.Strings(out[name])
+	}
+	return out
+}
+
+// Serve runs the gateway on t (stdio for agents) until the client leaves.
+func (g *Gateway) Serve(ctx context.Context, t mcp.Transport) error {
+	defer g.Close()
+	return g.server.Run(ctx, t)
+}
+
+// Close stops every upstream.
+func (g *Gateway) Close() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for _, up := range g.ups {
+		_ = up.session.Close()
+	}
+}

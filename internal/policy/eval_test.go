@@ -192,3 +192,25 @@ func TestCaseInsensitivePaths(t *testing.T) {
 		t.Fatalf("got %s, want deny on a case-insensitive file system", got.Decision)
 	}
 }
+
+// MCP servers expose many tools: tool patterns accept globs.
+func TestToolGlobs(t *testing.T) {
+	user := &File{Version: 1, Source: "user", Rules: []Rule{{ID: "mcp.files.read", Tier: event.TierLow, Decision: Allow,
+		Match: Matcher{Kind: []event.Kind{event.KindMCP}, Tool: []string{"mcp__files__read_*", "mcp__files__list_directory"}}}}}
+	p, err := Merge(Builtin(), user)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ev := &Evaluator{policy: p, home: "/home/dev"}
+	for tool, want := range map[string]Decision{
+		"mcp__files__read_text_file":  Allow,
+		"mcp__files__list_directory":  Allow,
+		"mcp__files__list_dirs":       Escalate, // exact name only
+		"mcp__files__write_file":      Escalate,
+		"mcp__filesx__read_text_file": Escalate, // the server name is part of the pattern
+	} {
+		if got := ev.Evaluate(&event.ToolCall{Tool: tool, Kind: event.KindMCP, Cwd: "/repo"}); got.Decision != want {
+			t.Errorf("%s: got %s, want %s", tool, got.Decision, want)
+		}
+	}
+}

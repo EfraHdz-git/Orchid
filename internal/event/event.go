@@ -23,11 +23,13 @@ const (
 	AgentCursor      Agent = "cursor"
 	AgentAntigravity Agent = "antigravity"
 	AgentShim        Agent = "shim"
+	// AgentMCP is an MCP client of the gateway that did not say which agent it is.
+	AgentMCP Agent = "mcp"
 )
 
 // Valid reports whether a is a known agent.
 func (a Agent) Valid() bool {
-	return oneOf(a, AgentClaudeCode, AgentCodex, AgentGeminiCLI, AgentCursor, AgentAntigravity, AgentShim)
+	return oneOf(a, AgentClaudeCode, AgentCodex, AgentGeminiCLI, AgentCursor, AgentAntigravity, AgentShim, AgentMCP)
 }
 
 // NativePrompt reports whether the agent can ask its user to confirm this
@@ -35,6 +37,9 @@ func (a Agent) Valid() bool {
 // Codex treats an unsupported "ask" as a failed hook and runs the tool, and
 // Cursor ignores it outside shell and MCP calls. Unknown agents have none.
 func (tc *ToolCall) NativePrompt() bool {
+	if tc.Gateway {
+		return false
+	}
 	switch tc.Agent {
 	case AgentClaudeCode:
 		return true
@@ -108,6 +113,9 @@ type ToolCall struct {
 	Kind            Kind       `json:"kind"`
 	Normalized      Normalized `json:"normalized"`
 	Presence        Presence   `json:"presence"`
+	// Gateway marks a call that came through Owlid's MCP gateway rather than
+	// the agent's own hook: it has no native prompt to fall back on.
+	Gateway bool `json:"gateway,omitempty"`
 
 	// Input is the agent-native tool input. It is data class A: it never
 	// leaves the machine. Use Shareable before sending a ToolCall anywhere.

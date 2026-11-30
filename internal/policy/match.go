@@ -90,8 +90,16 @@ func kindOK(kinds []event.Kind, k event.Kind) bool {
 	return len(kinds) == 0 || slices.Contains(kinds, k)
 }
 
+// toolOK matches a tool name exactly, or by glob when the pattern has one
+// (MCP servers expose many tools: "mcp__github__get_*").
 func toolOK(tools []string, t string) bool {
-	return len(tools) == 0 || slices.Contains(tools, t)
+	if len(tools) == 0 || slices.Contains(tools, t) {
+		return true
+	}
+	return slices.ContainsFunc(tools, func(p string) bool {
+		ok, _ := path.Match(p, t)
+		return hasWildcard(p) && ok
+	})
 }
 
 // pathMatches tests p against the rule's path and path_not patterns.

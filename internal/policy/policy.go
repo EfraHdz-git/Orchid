@@ -95,7 +95,7 @@ type Rule struct {
 // Matcher selects the tool calls (or shell commands) a rule applies to.
 type Matcher struct {
 	Kind    []event.Kind `yaml:"kind,omitempty"`
-	Tool    []string     `yaml:"tool,omitempty"`
+	Tool    []string     `yaml:"tool,omitempty"` // exact names or globs ("mcp__github__get_*")
 	Path    []string     `yaml:"path,omitempty"`
 	PathNot []string     `yaml:"path_not,omitempty"`
 	// OutsideCwd matches file reads/writes whose path is outside the working
