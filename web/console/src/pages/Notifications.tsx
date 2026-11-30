@@ -1,0 +1,161 @@
+import { useEffect, useState } from "react";
+import { useLoad } from "../App";
+import { post, type Notifications, type Overview } from "../api";
+import { Empty, ErrorNote, Icon, Pill } from "../ui";
+
+type Channel = "whatsapp" | "claude" | "events";
+const channels: { id: Channel; name: string; what: string }[] = [
+  { id: "whatsapp", name: "WhatsApp", what: "A message to each approver's phone. Low and medium risk come with Approve and Deny buttons; high and critical with a passkey review link." },
+  { id: "claude", name: "Claude", what: "Each approver's own Claude routine explains the request and pushes a summary with the decision link to their phone. People connect it below." },
+  { id: "events", name: "ChatGPT and other assistants", what: "MCP Events: an approver's AI assistant subscribes through the Owlid connector and is told the moment a request arrives." },
+];
+const risks = ["low", "medium", "high", "critical"];
+
+function Switch({ on, disabled, onChange, label }: { on: boolean; disabled?: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button role="switch" aria-checked={on} aria-label={label} className={`switch ${on ? "on" : ""}`} disabled={disabled} onClick={() => onChange(!on)}>
+      <span />
+    </button>
+  );
+}
+
+function Secret({ value }: { value: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="card" style={{ marginTop: 12 }}>
+      <p style={{ marginTop: 0 }}>Signing secret. Copy it now: it is not shown again. Verify each delivery with it (Standard Webhooks: webhook-id, webhook-timestamp, webhook-signature).</p>
+      <p className="mono">{value}</p>
+      <button onClick={() => navigator.clipboard.writeText(value).then(() => setCopied(true))}><Icon name="copy" size={15} /> {copied ? "Copied" : "Copy secret"}</button>
+    </div>
+  );
+}
+
+function ClaudeSetup({ me, connected, reload }: { me: string; connected: boolean; reload: () => void }) {
+  const [routine, setRoutine] = useState("");
+  const [token, setToken] = useState("");
+  const [note, setNote] = useState("");
+  const [err, setErr] = useState<unknown>();
+  const call = async (body: object, done: string) => {
+    try { await post(`/api/console/people/${me}/claude`, body); setNote(done); setErr(undefined); setToken(""); reload(); }
+    catch (e) { setErr(e); setNote(""); }
+  };
+  return (
+    <div className="card">
+      {connected ? (
+        <div className="banner">
+          <span><Pill tone="allow">connected</Pill> Requests you can decide fire your routine.</span>
+          <span className="toolbar" style={{ margin: 0 }}>
+            <button onClick={() => call({ test: true }, "Test sent: Claude should notify you in a minute.")}>Send a test</button>
+            <button className="danger" onClick={() => call({ clear: true }, "Removed.")}>Remove</button>
+          </span>
+        </div>
+      ) : (
+        <div className="form">
+          <p style={{ margin: 0 }}>
+            In claude.ai/code/routines create a routine with the Owlid connector and an <strong>API trigger</strong>, and turn on the push notification when it finishes.
+            Its instructions: explain the Owlid request in the text it receives, in one line, and end with the decision link. Then paste its id and token here.
+          </p>
+          <label>Routine id<input value={routine} onChange={(e) => setRoutine(e.target.value)} placeholder="trig_..." /></label>
+          <label>Token<input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="sk-ant-..." /></label>
+          <button className="primary" disabled={!routine || !token} onClick={() => call({ routine, token }, "Connected. Send a test to check it.")}>Connect Claude</button>
+        </div>
+      )}
+      {note && <p className="ok">{note}</p>}
+      <ErrorNote error={err} />
+    </div>
+  );
+}
+
+export function NotificationsPage() {
+  const { data, error, reload } = useLoad<Notifications>("/api/console/notifications");
+  const { data: o } = useLoad<Overview>("/api/console/overview");
+  const isAdmin = o?.me.role === "admin";
+  const [hook, setHook] = useState({ url: "", min_risk: "low" });
+  const [secret, setSecret] = useState("");
+  const [test, setTest] = useState("");
+  const [err, setErr] = useState<unknown>();
+  useEffect(() => { if (data) setHook({ url: data.webhook.url, min_risk: data.webhook.min_risk || "low" }); }, [data]);
+
+  const save = async (patch: Partial<Notifications>, rotate = false) => {
+    if (!data) return;
+    const next = { whatsapp: data.whatsapp, claude: data.claude, events: data.events, webhook: data.webhook, ...patch };
+    try {
+      const r = await post<{ secret: string }>("/api/console/notifications", { ...next, rotate_secret: rotate });
+      if (r.secret) setSecret(r.secret);
+      setErr(undefined); reload();
+    } catch (e) { setErr(e); }
+  };
+  const sendTest = async () => {
+    setTest("Sending...");
+    try {
+      const r = await post<{ ok: boolean; status: number; error?: string }>("/api/console/notifications/test", {});
+      setTest(r.ok ? `Delivered (HTTP ${r.status}).` : `Not delivered: ${r.error ?? "HTTP " + r.status}.`);
+    } catch (e) { setTest(""); setErr(e); }
+  };
+
+  if (!data) return <><h1>Notifications</h1><ErrorNote error={error} /><Empty>Loading...</Empty></>;
+  const mine = data.people.find((p) => p.name === o?.me.name);
+  const off = channels.every((c) => !data[c.id]) && !data.webhook.enabled;
+  return (
+    <>
+      <h1>Notifications</h1>
+      <p className="sub">How approvers hear that a request is waiting. Pick any combination{isAdmin ? "" : " (an admin changes these)"}. Deciding works the same either way: passkey, WhatsApp buttons, or an assistant with a code.</p>
+      {off && <div className="card" style={{ marginBottom: 14 }}><span className="err">Every channel is off: approvers only see requests when they open Owlid.</span></div>}
+
+      <div className="tablewrap">
+        <table>
+          <tbody>
+            {channels.map((c) => (
+              <tr key={c.id}>
+                <td><strong>{c.name}</strong><div className="count">{c.what}</div>
+                  {c.id === "whatsapp" && !data.available.whatsapp && <div className="err">WhatsApp is not configured on this hub (hub.yaml).</div>}
+                </td>
+                <td className="num"><Switch label={c.name} on={data[c.id]} disabled={!isAdmin} onChange={(v) => save({ [c.id]: v } as Partial<Notifications>)} /></td>
+              </tr>
+            ))}
+            <tr>
+              <td><strong>Company webhook</strong><div className="count">Every request, once, signed, to your own system: Slack or Teams workflows, PagerDuty, a SIEM.</div></td>
+              <td className="num"><Switch label="Company webhook" on={data.webhook.enabled} disabled={!isAdmin || !data.webhook.url}
+                onChange={(v) => save({ webhook: { ...data.webhook, enabled: v } })} /></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {isAdmin && (
+        <div className="card form" style={{ marginTop: 14 }}>
+          <label>Webhook URL (https)<input value={hook.url} onChange={(e) => setHook({ ...hook, url: e.target.value })} placeholder="https://hooks.example.com/owlid" /></label>
+          <label>Only requests at or above<select value={hook.min_risk} onChange={(e) => setHook({ ...hook, min_risk: e.target.value })}>{risks.map((r) => <option key={r}>{r}</option>)}</select></label>
+          <div className="toolbar" style={{ margin: 0 }}>
+            <button className="primary" disabled={!hook.url} onClick={() => save({ webhook: { ...data.webhook, ...hook } })}>Save webhook</button>
+            {data.has_secret && <button onClick={sendTest}>Send a test</button>}
+            {data.has_secret && <button onClick={() => save({ webhook: { ...data.webhook, ...hook } }, true)}>New secret</button>}
+            {test && <span className="count">{test}</span>}
+          </div>
+          {secret && <Secret value={secret} />}
+        </div>
+      )}
+      <ErrorNote error={err} />
+
+      <h2>Your Claude alerts</h2>
+      {o && <ClaudeSetup me={o.me.name} connected={!!mine?.claude} reload={reload} />}
+
+      <h2>Who can be reached</h2>
+      <div className="tablewrap">
+        <table>
+          <thead><tr><th>Person</th><th>Role</th><th>WhatsApp</th><th>Claude</th><th className="num">Assistant subscriptions</th></tr></thead>
+          <tbody>
+            {data.people.map((p) => (
+              <tr key={p.name}>
+                <td><strong>{p.display}</strong><div className="count">{p.name}</div></td>
+                <td>{p.role}</td>
+                <td>{p.whatsapp ? <Pill tone={data.whatsapp ? "allow" : "muted"}>phone set</Pill> : "-"}</td>
+                <td>{p.claude ? <Pill tone={data.claude ? "allow" : "muted"}>connected</Pill> : "-"}</td>
+                <td className="num">{p.events}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}

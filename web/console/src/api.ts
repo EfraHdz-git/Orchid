@@ -82,6 +82,16 @@ export interface PolicyRule {
   approvers?: string[];
 }
 
+export interface Notifications {
+  whatsapp: boolean;
+  claude: boolean;
+  events: boolean;
+  webhook: { enabled: boolean; url: string; min_risk: string };
+  has_secret: boolean;
+  available: Record<string, boolean>;
+  people: { name: string; display: string; role: string; whatsapp: boolean; claude: boolean; events: number }[];
+}
+
 export const viaLabel: Record<string, string> = {
   passkey: "Passkey",
   whatsapp: "WhatsApp",

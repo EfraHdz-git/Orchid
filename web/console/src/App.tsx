@@ -6,12 +6,14 @@ import { RequestsPage } from "./pages/Requests";
 import { DevicesPage } from "./pages/Devices";
 import { TeamPage } from "./pages/Team";
 import { PolicyPage } from "./pages/Policy";
+import { NotificationsPage } from "./pages/Notifications";
 
 const pages = [
   { id: "overview", label: "Overview", el: () => <OverviewPage /> },
   { id: "requests", label: "Requests", el: () => <RequestsPage /> },
   { id: "devices", label: "Devices", el: () => <DevicesPage /> },
   { id: "team", label: "Team", el: () => <TeamPage /> },
+  { id: "notifications", label: "Notifications", el: () => <NotificationsPage /> },
   { id: "policy", label: "Policy", el: () => <PolicyPage /> },
 ] as const;
 

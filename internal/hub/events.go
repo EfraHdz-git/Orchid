@@ -19,7 +19,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
-	"github.com/EfraHdz-git/owlid/internal/notify"
 )
 
 // MCP Events (io.modelcontextprotocol/events, as ChatGPT implements it):
@@ -335,10 +334,7 @@ func (s *Server) publishApproval(ctx context.Context, u *User, req *Request, who
 	}
 	var ar approval.Request
 	_ = json.Unmarshal(req.Data, &ar)
-	action := notify.Redact(ar.ToolCall.Normalized.Command)
-	if action == "" {
-		action = strings.Join(ar.ToolCall.Normalized.Paths, " ")
-	}
+	action := rawAction(ar)
 	for _, sub := range subs {
 		if mr, _ := sub.Args["min_risk"].(string); mr != "" && tierRank[req.Tier] < tierRank[mr] {
 			continue

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,20 +41,31 @@ func (s *Store) claudeRoutine(ctx context.Context, userID string) (routineID, to
 
 // fireClaude fires an approver's routine for a request, if they have one.
 func (s *Server) fireClaude(ctx context.Context, u *User, req *Request, who, action string) {
+	text := fmt.Sprintf("Owlid request %s: %s wants: %s. Review: %s/r/%s", req.ID, who, action, s.cfg.URL, req.ID)
+	switch err := s.fireRoutine(ctx, u, text); {
+	case err == nil:
+		s.log.Info("claude routine fired", "user", u.Name, "request", req.ID)
+	case !errors.Is(err, errNoRoutine):
+		s.log.Error("claude routine fire failed", "user", u.Name, "err", err)
+	}
+}
+
+var errNoRoutine = errors.New("no Claude routine connected")
+
+// fireRoutine sends text to a person's routine.
+func (s *Server) fireRoutine(ctx context.Context, u *User, text string) error {
 	routine, token := s.store.claudeRoutine(ctx, u.ID)
 	if routine == "" || token == "" {
-		return
+		return errNoRoutine
 	}
 	base := s.cfg.ClaudeAPI
 	if base == "" {
 		base = DefaultClaudeAPI
 	}
-	text := fmt.Sprintf("Owlid request %s: %s wants: %s. Review: %s/r/%s", req.ID, who, action, s.cfg.URL, req.ID)
 	body, _ := json.Marshal(map[string]string{"text": text})
 	r, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(base, "/")+"/v1/claude_code/routines/"+routine+"/fire", bytes.NewReader(body))
 	if err != nil {
-		s.log.Error("claude routine", "user", u.Name, "err", err)
-		return
+		return err
 	}
 	r.Header.Set("Authorization", "Bearer "+token)
 	// As in the routine page's example request (the endpoint is experimental).
@@ -62,14 +74,12 @@ func (s *Server) fireClaude(ctx context.Context, u *User, req *Request, who, act
 	r.Header.Set("Content-Type", "application/json")
 	res, err := (&http.Client{Timeout: 20 * time.Second}).Do(r)
 	if err != nil {
-		s.log.Error("claude routine fire failed", "user", u.Name, "err", err)
-		return
+		return err
 	}
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
-		s.log.Error("claude routine fire refused", "user", u.Name, "status", res.StatusCode, "body", string(msg))
-		return
+		return fmt.Errorf("the Claude API refused the routine (%d): %s", res.StatusCode, msg)
 	}
-	s.log.Info("claude routine fired", "user", u.Name, "request", req.ID)
+	return nil
 }

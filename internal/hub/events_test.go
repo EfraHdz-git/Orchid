@@ -23,6 +23,7 @@ import (
 // receiver is a fake ChatGPT webhook endpoint.
 type receiver struct {
 	secret  string
+	key     []byte
 	echo    bool
 	mu      sync.Mutex
 	events  []map[string]any
@@ -32,15 +33,15 @@ type receiver struct {
 func newReceiver(t *testing.T, echo bool) (*receiver, *httptest.Server) {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	rc := &receiver{secret: "whsec_" + base64.StdEncoding.EncodeToString(key), echo: echo}
+	rc := &receiver{secret: "whsec_" + base64.StdEncoding.EncodeToString(key), key: key, echo: echo}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		m := hmac.New(sha256.New, key)
+		rc.mu.Lock()
+		defer rc.mu.Unlock()
+		m := hmac.New(sha256.New, rc.key)
 		m.Write([]byte(r.Header.Get("webhook-id") + "." + r.Header.Get("webhook-timestamp") + "."))
 		m.Write(body)
 		want := "v1," + base64.StdEncoding.EncodeToString(m.Sum(nil))
-		rc.mu.Lock()
-		defer rc.mu.Unlock()
 		if !strings.Contains(r.Header.Get("webhook-signature"), want) {
 			rc.badSigs++
 			w.WriteHeader(401)
@@ -58,6 +59,17 @@ func newReceiver(t *testing.T, echo bool) (*receiver, *httptest.Server) {
 	}))
 	t.Cleanup(srv.Close)
 	return rc, srv
+}
+
+// useSecret makes the receiver verify with a secret the hub generated.
+func (rc *receiver) useSecret(t *testing.T, secret string) {
+	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.mu.Lock()
+	rc.secret, rc.key = secret, key
+	rc.mu.Unlock()
 }
 
 func (rc *receiver) count() int { rc.mu.Lock(); defer rc.mu.Unlock(); return len(rc.events) }
