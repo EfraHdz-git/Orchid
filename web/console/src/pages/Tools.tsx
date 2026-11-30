@@ -121,6 +121,9 @@ function AdminPanel({ s, reload, close }: { s: CatalogServer; reload: () => void
         {s.status === "pending" && <button className="danger" disabled={!!busy} onClick={() => act("reject", { note }, "Rejecting...", close)}>Reject</button>}
         {s.status === "active" && <button className="danger" disabled={!!busy} onClick={() => act("remove", { note }, "Removing...", close)}>Remove from catalog</button>}
       </div>
+      {!busy && s.url && !found.length && <p className="count">List the server's tools first: you approve the exact tools it offers.</p>}
+      {!busy && s.url && found.length > 0 && !picked.length && <p className="count">Tick at least one tool to approve.</p>}
+      {!busy && !Object.keys(accessMap).length && <p className="count">Give at least one role a tool pattern.</p>}
       {busy && <p className="count">{busy}</p>}
       <ErrorNote error={err} />
     </>
