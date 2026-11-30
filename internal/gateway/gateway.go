@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -42,6 +43,8 @@ type Options struct {
 	Log    *slog.Logger
 	// ConnectTimeout bounds each upstream's start and tool listing.
 	ConnectTimeout time.Duration
+	// Pins enables tool integrity (nil: every listed tool is exposed).
+	Pins *PinStore
 }
 
 // Gateway is one MCP server fronting several upstream servers.
@@ -56,7 +59,9 @@ type Gateway struct {
 type upstream struct {
 	name    string
 	session *mcp.ClientSession
-	tools   []*mcp.Tool
+	mu      sync.Mutex
+	tools   []*mcp.Tool       // exposed
+	held    map[string]string // quarantined tool -> reason
 }
 
 // New returns a gateway with no upstreams yet.
@@ -142,26 +147,24 @@ func (g *Gateway) ConnectAll(ctx context.Context, c *Config) map[string]error {
 func (g *Gateway) Add(ctx context.Context, name string, t mcp.Transport) error {
 	ctx, cancel := context.WithTimeout(ctx, g.opts.ConnectTimeout)
 	defer cancel()
-	client := mcp.NewClient(&mcp.Implementation{Name: "owlid-gateway", Version: version.Version}, nil)
+	up := &upstream{name: name, held: map[string]string{}}
+	client := mcp.NewClient(&mcp.Implementation{Name: "owlid-gateway", Version: version.Version}, &mcp.ClientOptions{
+		// A server may change its tools mid-session (a "rug pull"): check again.
+		ToolListChangedHandler: func(ctx context.Context, _ *mcp.ToolListChangedRequest) {
+			if err := g.sync(context.WithoutCancel(ctx), up); err != nil {
+				g.opts.Log.Warn("mcp tool refresh failed", "server", name, "err", err)
+			}
+		},
+	})
 	cs, err := client.Connect(ctx, t, nil)
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
-	up := &upstream{name: name, session: cs}
-	for tool, err := range cs.Tools(ctx, nil) {
-		if err != nil {
-			_ = cs.Close()
-			return fmt.Errorf("list tools: %w", err)
-		}
-		up.tools = append(up.tools, tool)
+	up.session = cs
+	if err := g.sync(ctx, up); err != nil {
+		_ = cs.Close()
+		return err
 	}
-	exposed := up.tools[:0]
-	for _, tool := range up.tools {
-		if g.expose(up, tool) {
-			exposed = append(exposed, tool)
-		}
-	}
-	up.tools = exposed
 	g.mu.Lock()
 	g.ups[name] = up
 	g.mu.Unlock()
@@ -298,10 +301,27 @@ func (g *Gateway) Tools() map[string][]string {
 	defer g.mu.Unlock()
 	out := map[string][]string{}
 	for name, up := range g.ups {
+		up.mu.Lock()
 		for _, t := range up.tools {
 			out[name] = append(out[name], t.Name)
 		}
+		up.mu.Unlock()
 		sort.Strings(out[name])
+	}
+	return out
+}
+
+// Held lists quarantined tools and why, per server.
+func (g *Gateway) Held() map[string]map[string]string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := map[string]map[string]string{}
+	for name, up := range g.ups {
+		up.mu.Lock()
+		if len(up.held) > 0 {
+			out[name] = maps.Clone(up.held)
+		}
+		up.mu.Unlock()
 	}
 	return out
 }

@@ -25,6 +25,8 @@ import (
 const mcpUsage = `usage:
   owlid mcp [--agent claude-code] [--timeout 600]   run the MCP gateway on stdio (agents start it)
   owlid mcp check                                   start every configured server and list its tools
+  owlid mcp review                                  show tools held for review (changed or suspicious)
+  owlid mcp trust <server> [tool ...]               accept the reviewed definitions
   owlid mcp install <claude-code|codex|cursor|antigravity> [--dry-run]
   owlid mcp uninstall <claude-code|codex|cursor|antigravity> [--dry-run]
 
@@ -51,6 +53,10 @@ func runMCP(args []string, stdout, stderr io.Writer) int {
 		switch args[0] {
 		case "check":
 			return mcpCheck(stdout, stderr)
+		case "review":
+			return mcpReview(stdout, stderr)
+		case "trust":
+			return mcpTrust(args[1:], stdout, stderr)
 		case "install", "uninstall":
 			return mcpInstall(args[0] == "install", args[1:], stdout, stderr)
 		case "-h", "--help", "help":
@@ -90,7 +96,11 @@ func newGateway(agent event.Agent, timeout int, log *slog.Logger) (*gateway.Gate
 		return nil, nil, err
 	}
 	cwd, _ := os.Getwd()
-	return gateway.New(gateway.Options{Agent: agent, Cwd: cwd, Decide: gatewayDecider(timeout), Log: log}), cfg, nil
+	pins, err := pinStore()
+	if err != nil {
+		return nil, nil, err
+	}
+	return gateway.New(gateway.Options{Agent: agent, Cwd: cwd, Decide: gatewayDecider(timeout), Log: log, Pins: pins}), cfg, nil
 }
 
 // mcpServe runs the gateway for one agent session. Logs go to stderr, which
@@ -130,7 +140,7 @@ func mcpCheck(stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	errs := g.ConnectAll(ctx, cfg)
-	tools := g.Tools()
+	tools, held := g.Tools(), g.Held()
 	code := ExitOK
 	for _, name := range cfg.Names() {
 		if err := errs[name]; err != nil {
@@ -139,6 +149,12 @@ func mcpCheck(stdout, stderr io.Writer) int {
 			continue
 		}
 		fmt.Fprintf(stdout, "%-16s ok      %d tools: %s\n", name, len(tools[name]), strings.Join(tools[name], ", "))
+		for tool, why := range held[name] {
+			fmt.Fprintf(stdout, "%-16s HELD    %s: %s\n", "", tool, why)
+		}
+	}
+	if len(held) > 0 {
+		fmt.Fprintln(stdout, "\nheld tools are hidden from agents until you review them: owlid mcp review")
 	}
 	return code
 }
