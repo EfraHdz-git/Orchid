@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"path"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -241,6 +242,10 @@ func (s *Server) consoleApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	first := c.Status != CatalogActive
+	if !first && reflect.DeepEqual(c.Access, in.Access) && reflect.DeepEqual(c.Tools, approved) {
+		writeJSON(w, c) // nothing changed (a double click): no new version, nobody told again
+		return
+	}
 	c.Access, c.Tools, c.Status, c.DecidedBy, c.Note = in.Access, approved, CatalogActive, u.Name, strings.TrimSpace(in.Note)
 	if err := s.store.SaveCatalog(r.Context(), c, nil); err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())

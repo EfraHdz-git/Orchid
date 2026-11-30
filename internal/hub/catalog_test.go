@@ -89,6 +89,13 @@ func TestCompanyCatalog(t *testing.T) {
 	if hook.events[1]["type"] != "catalog.added" {
 		t.Fatalf("event: %v", hook.events[1])
 	}
+	// Publishing again with nothing changed (a double click) tells nobody.
+	admin.Post("/api/console/catalog/github/approve", map[string]any{"tools": []string{"get_issue", "create_issue"},
+		"access": map[string]any{"junior": []string{"get_*"}, "senior": []string{"*"}}, "note": "ok"}, 200)
+	time.Sleep(150 * time.Millisecond)
+	if hook.count() != 2 {
+		t.Fatalf("an unchanged re-publish must not notify: %d events", hook.count())
+	}
 
 	// Devices get only their owner's part, with the credential.
 	pull := func(d *hubtest.Device) hub.DeviceCatalog {
