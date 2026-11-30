@@ -220,12 +220,13 @@ func (s *Server) mcpExplain(ctx context.Context, u *User, id string) (string, er
 	}
 	var ar approval.Request
 	_ = json.Unmarshal(r.Data, &ar)
-	how := "the user can approve it here with a WhatsApp code"
+	link := s.cfg.URL + "/r/" + r.ID
+	how := "approve with a WhatsApp code here, or with the passkey at the decision link"
 	if !buttonTier(r.Tier) {
-		how = "approving needs the user's passkey at " + s.cfg.URL + "/r/" + r.ID
+		how = "approving needs the user's passkey at the decision link"
 	}
-	return fmt.Sprintf("%s\nWhy it needs a decision: %s\nStatus: %s. Tool: %s. Project: %s. Approvers: %s.\nTo decide: %s, or deny it.",
-		s.line(ctx, r), ar.Hit.Message, r.Status, ar.ToolCall.Tool, ar.ToolCall.Cwd, strings.Join(r.Approvers, ", "), how), nil
+	return fmt.Sprintf("%s\nWhy it needs a decision: %s\nStatus: %s. Tool: %s. Project: %s. Approvers: %s.\nDecision link: %s\nTo decide: %s, or deny it.",
+		s.line(ctx, r), ar.Hit.Message, r.Status, ar.ToolCall.Tool, ar.ToolCall.Cwd, strings.Join(r.Approvers, ", "), link, how), nil
 }
 
 func (s *Server) mcpHistory(ctx context.Context, u *User, limit int) (string, error) {
