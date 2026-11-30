@@ -63,6 +63,9 @@ func LoadConfig(path string) (*Config, error) {
 	return &c, nil
 }
 
+// Validate checks a server definition and its name.
+func (s Server) Validate(name string) error { return s.validate(name) }
+
 func (s Server) validate(name string) error {
 	switch {
 	case !validName.MatchString(name):
