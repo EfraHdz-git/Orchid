@@ -44,6 +44,9 @@ type Config struct {
 	Buttons *Buttons `yaml:"whatsapp_buttons,omitempty"`
 	// ClaudeAPI overrides the Anthropic API base for routine triggers (tests).
 	ClaudeAPI string `yaml:"claude_api,omitempty"`
+	// AllowPrivateWebhooks lets event callbacks reach private addresses and
+	// plain http (tests only; never read from hub.yaml).
+	AllowPrivateWebhooks bool `yaml:"-"`
 }
 
 // LoadConfig reads hub.yaml from dir.
@@ -76,6 +79,7 @@ type Server struct {
 	cer    *ceremonies
 	limit  *limiter
 	notify func(context.Context, *Request) // tells approvers; replaceable in tests
+	hooks  *http.Client                    // MCP Events webhook delivery (public addresses only)
 
 	mu      sync.Mutex
 	waiters map[string][]chan struct{} // device id -> long polls to wake
@@ -90,6 +94,7 @@ func New(cfg *Config, store *Store, signer *Signer, log *slog.Logger) (*Server, 
 	}
 	s := &Server{cfg: cfg, store: store, signer: signer, wa: wa, log: log, cer: newCeremonies(), limit: newLimiter(), waiters: map[string][]chan struct{}{}}
 	s.notify = s.notifyApprovers
+	s.hooks = webhookClient(cfg.AllowPrivateWebhooks)
 	return s, nil
 }
 

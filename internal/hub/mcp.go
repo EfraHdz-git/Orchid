@@ -109,7 +109,7 @@ func (s *Server) mcpHandler() http.Handler {
 	// listener is on loopback, which is always the case behind nginx; the
 	// hub checks the Host itself instead (allowedHost).
 	h := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return srv },
-		&mcp.StreamableHTTPOptions{Stateless: true, DisableLocalhostProtection: true})
+		&mcp.StreamableHTTPOptions{Stateless: true, JSONResponse: true, DisableLocalhostProtection: true})
 	verify := func(ctx context.Context, token string, _ *http.Request) (*auth.TokenInfo, error) {
 		uid, _, exp, err := s.store.TokenUser(ctx, token, "access")
 		if err != nil {
@@ -119,7 +119,7 @@ func (s *Server) mcpHandler() http.Handler {
 	}
 	protected := auth.RequireBearerToken(verify, &auth.RequireBearerTokenOptions{
 		ResourceMetadataURL: s.cfg.URL + "/.well-known/oauth-protected-resource", Scopes: []string{oauthScope},
-	})(h)
+	})(s.withEvents(h))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.allowedHost(r.Host) {
 			http.Error(w, "forbidden host", http.StatusForbidden)

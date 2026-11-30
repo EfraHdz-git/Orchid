@@ -115,6 +115,7 @@ func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
 			continue
 		}
 		s.fireClaude(ctx, u, req, who, action)
+		s.publishApproval(ctx, u, req, owner, device)
 		if u.Phone == "" || s.cfg.WhatsApp == nil {
 			continue
 		}
