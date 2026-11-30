@@ -93,12 +93,14 @@ export interface Notifications {
   people: { name: string; display: string; role: string; whatsapp: boolean; claude: boolean; events: number }[];
 }
 
-export interface CatalogTool { name: string; description: string; hash: string; suspicious?: string }
+export interface CatalogTool { name: string; description: string; hash: string; suspicious?: string; input?: unknown }
+
+export interface CatalogExample { prompt: string; result?: string }
 
 export interface CatalogServer {
   name: string; title: string; description: string; url?: string; command?: string; args?: string[];
   auth: "none" | "shared" | "personal"; access: Record<string, string[]>; tools: CatalogTool[]; discovered?: CatalogTool[];
-  status: string; submitted_by: string; reason?: string; decided_by?: string; note?: string; example?: string; created: string; updated: string;
+  status: string; submitted_by: string; reason?: string; decided_by?: string; note?: string; examples?: CatalogExample[]; created: string; updated: string;
   has_secret: boolean; my_tools: string[]; has_credential: boolean;
 }
 

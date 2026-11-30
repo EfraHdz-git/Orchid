@@ -74,7 +74,7 @@ func (d *Daemon) ApplyCatalog(ctx context.Context, cat gateway.CompanyCatalog) {
 		before = seenTools{} // first run on this machine: everything is new
 	}
 	for _, n := range catalogNews(before, now, titles) {
-		d.toast("Owlid: company tools", n.text, d.hubLink("/console/tools?server="+url.QueryEscape(n.server)))
+		d.toast("Owlid: company tools", n.text, d.hubLink("/console/docs/"+url.PathEscape(n.server)))
 	}
 	for name, t := range needs {
 		d.toast("Owlid: token needed", t+" needs your own token before your agents can use it. Click to add it.",

@@ -2,10 +2,10 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"path"
-	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -159,7 +159,7 @@ func discoverTools(ctx context.Context, url string, headers map[string]string) (
 			return nil, err
 		}
 		out = append(out, CatalogTool{Name: tool.Name, Description: truncate(tool.Description, 600),
-			Hash: gateway.ToolHash(tool), Suspicious: gateway.Suspicious(tool)})
+			Hash: gateway.ToolHash(tool), Suspicious: gateway.Suspicious(tool), Input: tool.InputSchema})
 	}
 	return out, nil
 }
@@ -207,10 +207,10 @@ func (s *Server) consoleApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Access  map[string][]string `json:"access"`
-		Tools   []string            `json:"tools"`
-		Note    string              `json:"note"`
-		Example string              `json:"example"`
+		Access   map[string][]string `json:"access"`
+		Tools    []string            `json:"tools"`
+		Note     string              `json:"note"`
+		Examples []CatalogExample    `json:"examples"`
 	}
 	if decode(r, &in) != nil {
 		fail(w, http.StatusBadRequest, "bad request")
@@ -243,12 +243,18 @@ func (s *Server) consoleApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	first := c.Status != CatalogActive
-	in.Example = strings.TrimSpace(in.Example)
-	if !first && reflect.DeepEqual(c.Access, in.Access) && reflect.DeepEqual(c.Tools, approved) && c.Example == in.Example {
+	examples := []CatalogExample{}
+	for _, ex := range in.Examples {
+		ex.Prompt, ex.Result = truncate(strings.TrimSpace(ex.Prompt), 500), truncate(strings.TrimSpace(ex.Result), 4000)
+		if ex.Prompt != "" && len(examples) < 5 {
+			examples = append(examples, ex)
+		}
+	}
+	if !first && sameJSON(c.Access, in.Access) && sameJSON(c.Tools, approved) && sameJSON(c.Examples, examples) {
 		writeJSON(w, c) // nothing changed (a double click): no new version, nobody told again
 		return
 	}
-	c.Access, c.Tools, c.Status, c.DecidedBy, c.Note, c.Example = in.Access, approved, CatalogActive, u.Name, strings.TrimSpace(in.Note), in.Example
+	c.Access, c.Tools, c.Status, c.DecidedBy, c.Note, c.Examples = in.Access, approved, CatalogActive, u.Name, strings.TrimSpace(in.Note), examples
 	if err := s.store.SaveCatalog(r.Context(), c, nil); err != nil {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
@@ -329,4 +335,17 @@ func (s *Server) consoleMyCredential(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("catalog credential changed", "server", c.Name, "user", u.Name, "clear", in.Clear)
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// sameJSON compares values as stored (nil and empty lists are the same).
+func sameJSON(a, b any) bool {
+	x, _ := json.Marshal(a)
+	y, _ := json.Marshal(b)
+	norm := func(d []byte) string {
+		if string(d) == "null" {
+			return "[]"
+		}
+		return string(d)
+	}
+	return norm(x) == norm(y)
 }

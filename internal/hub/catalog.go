@@ -64,11 +64,11 @@ type CatalogServer struct {
 	Reason      string        `json:"reason,omitempty"` // why the submitter wants it
 	DecidedBy   string        `json:"decided_by,omitempty"`
 	Note        string        `json:"note,omitempty"` // the admin's note on approve or reject
-	// Example is a prompt showing people how to use the server's tools.
-	Example   string    `json:"example,omitempty"`
-	Created   time.Time `json:"created"`
-	Updated   time.Time `json:"updated"`
-	HasSecret bool      `json:"has_secret"`
+	// Examples show people how to use the server: a prompt and what it returns.
+	Examples  []CatalogExample `json:"examples,omitempty"`
+	Created   time.Time        `json:"created"`
+	Updated   time.Time        `json:"updated"`
+	HasSecret bool             `json:"has_secret"`
 }
 
 // CatalogTool is an approved tool definition.
@@ -77,6 +77,13 @@ type CatalogTool struct {
 	Description string `json:"description"`
 	Hash        string `json:"hash"`
 	Suspicious  string `json:"suspicious,omitempty"`
+	Input       any    `json:"input,omitempty"` // the input schema, for the docs page
+}
+
+// CatalogExample is one documented use: a prompt and what it returns.
+type CatalogExample struct {
+	Prompt string `json:"prompt"`
+	Result string `json:"result,omitempty"`
 }
 
 // ToolsFor returns the tool globs a role may use on s.

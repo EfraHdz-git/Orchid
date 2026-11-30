@@ -21,6 +21,7 @@ Get-ChildItem internal/hub/console/dist -Recurse -File | ForEach-Object {
     Remove-Item $_.FullName -Force
     [IO.File]::WriteAllBytes($_.FullName, $bytes)
 }
+$env:OWLID_CHECK_EMBED = "1"
 go test ./internal/hub -run ConsoleAssets -count=1
 if ($LASTEXITCODE) { throw "console assets are not all embedded" }
 $env:GOOS = "linux"; $env:GOARCH = "amd64"; $env:CGO_ENABLED = "0"

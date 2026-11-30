@@ -8,6 +8,7 @@ import { TeamPage } from "./pages/Team";
 import { PolicyPage } from "./pages/Policy";
 import { NotificationsPage } from "./pages/Notifications";
 import { ToolsPage } from "./pages/Tools";
+import { DocsPage } from "./pages/Docs";
 
 const pages = [
   { id: "overview", label: "Overview", el: () => <OverviewPage /> },
@@ -15,6 +16,7 @@ const pages = [
   { id: "devices", label: "Devices", el: () => <DevicesPage /> },
   { id: "team", label: "Team", el: () => <TeamPage /> },
   { id: "tools", label: "Tools", el: () => <ToolsPage /> },
+  { id: "docs", label: "Docs", el: () => <DocsPage /> },
   { id: "notifications", label: "Notifications", el: () => <NotificationsPage /> },
   { id: "policy", label: "Policy", el: () => <PolicyPage /> },
 ] as const;

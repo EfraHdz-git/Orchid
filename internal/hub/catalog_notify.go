@@ -13,8 +13,13 @@ import (
 
 func (s *Server) catalogLink() string { return s.cfg.URL + "/console/tools" }
 
-// serverLink opens one server's page: what it does and how to use it.
+// serverLink opens one server's docs page: what it does and how to use it.
 func (s *Server) serverLink(name string) string {
+	return s.cfg.URL + "/console/docs/" + url.PathEscape(name)
+}
+
+// reviewLink opens a server in the admins' Tools page.
+func (s *Server) reviewLink(name string) string {
 	return s.cfg.URL + "/console/tools?server=" + url.QueryEscape(name)
 }
 
@@ -25,7 +30,7 @@ func (s *Server) catalogSubmitted(ctx context.Context, c *CatalogServer) {
 	if c.Reason != "" {
 		why = " Why: " + truncate(c.Reason, 200)
 	}
-	text := fmt.Sprintf("Owlid: %s asked to add the MCP server %q to the company catalog.%s Review it: %s", c.SubmittedBy, c.Title, why, s.serverLink(c.Name))
+	text := fmt.Sprintf("Owlid: %s asked to add the MCP server %q to the company catalog.%s Review it: %s", c.SubmittedBy, c.Title, why, s.reviewLink(c.Name))
 	for _, u := range users {
 		if u.Role == "admin" && u.Name != c.SubmittedBy {
 			s.tellPerson(ctx, ns, u, "Owlid: tool submitted", text, "catalog submitted")
