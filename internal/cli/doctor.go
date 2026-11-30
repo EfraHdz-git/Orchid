@@ -86,6 +86,10 @@ func doctorChecks(cwd, claudeSettings string, agentHooks map[string]string) []ch
 
 	add(checkHook(claudeSettings))
 	out = append(out, agentHookChecks(agentHooks, runtime.GOOS)...)
+	if home, err := os.UserHomeDir(); err == nil {
+		cwd, _ := os.Getwd()
+		out = append(out, mcpChecks(home, cwd, dir)...)
+	}
 
 	if cfg, err := config.Load(dir); err != nil {
 		add(levelWarn, "config", "%v", err)

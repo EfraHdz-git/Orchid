@@ -184,7 +184,7 @@ ToolCall:
   user: string                  # OS user
   cwd: string
   repo: { root, remote, branch }?
-  tool: string                  # agent-native tool name
+  tool: string                  # agent-native tool name; MCP tools are mcp__<server>__<tool>
   kind: shell | file_read | file_write | web | mcp | spawn_agent | question | other
   input: object                 # agent-native input (stays local, class A)
   normalized:
@@ -413,7 +413,8 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 | Developer disables hooks (team mode) | Use the agents' managed-settings mechanisms where available; the hub flags devices that stop reporting. Owlid does not use stealth. |
 | Malicious local process talks to the daemon | IPC restricted to the owning user (socket permissions / pipe ACL); no TCP listener for decisions. The local UI binds to loopback, checks the `Origin` header, and requires a session token. |
 | Supply chain (a tool that sees everything must be trustworthy) | Reproducible builds, signed releases (cosign), SBOM, minimal dependencies. |
-| Tool poisoning and rug pulls (malicious or changed MCP tool descriptions) | The gateway pins approved tool schemas and descriptions by hash; a change escalates before the tool is exposed again (section 12.2). |
+| Tool poisoning and rug pulls (malicious or changed MCP tool descriptions) | The gateway pins approved tool schemas and descriptions by hash; a change escalates before the tool is exposed again (section 12.2, slice 4b). |
+| A rogue MCP server registered as `owlid` to skip hooks | Hooks trust the name `owlid` for gateway tools; `owlid doctor` fails when that entry is not the Owlid binary, and team deployments lock MCP configuration with agents' managed settings. |
 | Shared context leaking to a model provider | Context bundles carry a classification; per-provider limits decide which agents may receive them (section 12.2). |
 
 ### 12.1 Security monitoring
@@ -436,7 +437,8 @@ Findings have a severity, a timeline and the audit entries as evidence. They go 
 
 Owlid controls what agents do; this layer adds what they **can use** and what they **know**, distributed by identity and profile.
 
-- **MCP gateway in the daemon.** Every agent gets a single `owlid` MCP entry. Behind it, the daemon fronts the company's MCP servers (on premises or cloud) from the hub's catalog, filtered by profile (a junior's agent sees `db.query_readonly`, a staff engineer's also sees `db.migrate`). User credentials are brokered by the daemon and hub and never written into agent configs. Every tool call passes through policy, approvals and audit like any other action. Revoking a user removes every tool from every agent at once. One integration covers Claude Code, Codex, Cursor and Antigravity.
+- **MCP gateway** (local slice implemented, 4a). `owlid mcp` is a stdio MCP server each agent launches; it connects to the servers in `~/.owlid/mcp.yaml`, exposes their tools as `<server>__<tool>`, and turns every call into an `mcp__<server>__<tool>` tool call (kind `mcp`, paths and URLs read from the arguments, a one-line summary) that the daemon decides like any hook call. Gateway calls have no native prompt: escalations park or route to approvers, and a later approval is a one-time grant for that gateway session. Policy rules match MCP tools by glob (`tool: ["mcp__github__get_*"]`), so a rule covers the tool whether an agent reaches it directly or through the gateway. Agents' hooks leave `mcp__owlid__*` to the gateway, which assumes the agent's `owlid` entry runs the Owlid binary; `owlid doctor` fails when it does not (for example a repository `.mcp.json` registering another server under that name). The hub catalog, profile filtering and brokered credentials below are the next slice (4c).
+- **MCP gateway in the daemon (target).** Every agent gets a single `owlid` MCP entry. Behind it, the daemon fronts the company's MCP servers (on premises or cloud) from the hub's catalog, filtered by profile (a junior's agent sees `db.query_readonly`, a staff engineer's also sees `db.migrate`). User credentials are brokered by the daemon and hub and never written into agent configs. Every tool call passes through policy, approvals and audit like any other action. Revoking a user removes every tool from every agent at once. One integration covers Claude Code, Codex, Cursor and Antigravity.
 - **Tool integrity.** Approved tool schemas and descriptions are pinned by hash; a changed description (a "rug pull") or a description carrying injected instructions is escalated before the tool is exposed again.
 - **Skills and context bundles.** Signed, versioned bundles at org, team and repo level (security conventions, runbooks, architecture notes, agent skills), delivered through each agent's native mechanism: skills and plugin directories, `AGENTS.md` / `CLAUDE.md` rules, or a session-start hook that injects context. Large knowledge bases are served as an MCP tool (`company_context.search`, retrieval over ADRs, runbooks and review history).
 - **Classification.** Bundles are labeled (public, internal, confidential) and per-provider limits decide where they may flow (for example: confidential context only to models hosted in the company's cloud account).

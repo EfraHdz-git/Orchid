@@ -77,6 +77,7 @@ Codex and Antigravity ask you to trust a new hook once (`/hooks` inside each age
 | `owlid profile list\|show\|use\|clear` | Choose a policy profile |
 | `owlid policy test "<cmd>"` (`--pwsh`, `--read`, `--write`) | Explain a decision |
 | `owlid run [--wait] -- <cmd>` / `owlid shim add <tool>` | Supervise tools without hooks |
+| `owlid mcp install <agent>` / `owlid mcp check` | MCP gateway: your MCP servers behind one `owlid` entry, every tool call checked and audited |
 | `owlid notify setup` | Phone notifications (ntfy, WhatsApp) |
 | `owlid audit verify\|tail` / `owlid replay` | Audit integrity and policy evaluation |
 | `owlid login <hub>` / `owlid logout` | Link this machine to a hub (routed approvals, passkeys) |
