@@ -29,6 +29,7 @@ type Env struct {
 	Srv    *httptest.Server
 	Public string // the hub's public origin; passkeys need a domain, not an IP
 	Store  *hub.Store
+	Hub    *hub.Server
 	HubKey ed25519.PublicKey
 	KeyB64 string
 }
@@ -62,6 +63,7 @@ func NewEnvWith(t *testing.T, tweak func(*hub.Config)) *Env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	e.Hub = s
 	e.HubKey, _ = base64.StdEncoding.DecodeString(signer.Public())
 	return e
 }

@@ -204,6 +204,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
+		rt := time.NewTicker(time.Minute)
+		defer rt.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -213,6 +215,8 @@ func (s *Server) Serve(ctx context.Context) error {
 				return
 			case <-t.C:
 				s.store.Purge(ctx)
+			case <-rt.C:
+				s.Remind(ctx)
 			}
 		}
 	}()

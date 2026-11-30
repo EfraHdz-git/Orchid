@@ -22,10 +22,11 @@ const settingsSchema = `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KE
 
 // Notifications is the company choice of channels.
 type Notifications struct {
-	WhatsApp bool    `json:"whatsapp"`
-	Claude   bool    `json:"claude"` // each person's Claude routine (push to their phone)
-	Events   bool    `json:"events"` // MCP Events: ChatGPT and other assistants that subscribe
-	Webhook  Webhook `json:"webhook"`
+	WhatsApp  bool      `json:"whatsapp"`
+	Claude    bool      `json:"claude"` // each person's Claude routine (push to their phone)
+	Events    bool      `json:"events"` // MCP Events: ChatGPT and other assistants that subscribe
+	Webhook   Webhook   `json:"webhook"`
+	Reminders Reminders `json:"reminders"`
 }
 
 // Webhook is one company endpoint that receives every request, signed with
@@ -38,7 +39,8 @@ type Webhook struct {
 }
 
 func defaultNotifications() Notifications {
-	return Notifications{WhatsApp: true, Claude: true, Events: true, Webhook: Webhook{MinRisk: "low"}}
+	return Notifications{WhatsApp: true, Claude: true, Events: true, Webhook: Webhook{MinRisk: "low"},
+		Reminders: Reminders{Enabled: true, EveryMinutes: 60, Max: 3}}
 }
 
 // Notifications returns the company settings (defaults until an admin saves).
@@ -81,10 +83,10 @@ func (s *Server) sendWebhook(ctx context.Context, wh Webhook, req *Request, owne
 	}
 	var ar approval.Request
 	_ = json.Unmarshal(req.Data, &ar)
-	eventID := "evt_" + req.ID
+	eventID := "evt_" + req.ID + eventSuffix(req)
 	body, _ := json.Marshal(map[string]any{"type": eventApprovalRequested, "timestamp": req.Created.UTC().Format(time.RFC3339),
 		"data": map[string]any{"request_id": req.ID, "requester": owner, "device": device, "action": truncate(rawAction(ar), 2000),
-			"risk": req.Tier, "rule": ar.Hit.RuleID, "approvers": req.Approvers, "decision_link": s.cfg.URL + "/r/" + req.ID}})
+			"risk": req.Tier, "rule": ar.Hit.RuleID, "approvers": req.Approvers, "reminder": req.Reminders, "decision_link": s.cfg.URL + "/r/" + req.ID}})
 	go s.deliver(context.WithoutCancel(ctx), &subscription{URL: wh.URL, Secret: wh.Secret}, body, eventID)
 }
 
@@ -144,6 +146,7 @@ func (s *Server) consoleSetNotifications(w http.ResponseWriter, r *http.Request)
 	old := s.store.Notifications(r.Context())
 	n := in.Notifications
 	n.Webhook.URL = strings.TrimSpace(n.Webhook.URL)
+	n.Reminders = n.Reminders.normalized()
 	if _, ok := tierRank[n.Webhook.MinRisk]; !ok {
 		n.Webhook.MinRisk = "low"
 	}
@@ -168,7 +171,7 @@ func (s *Server) consoleSetNotifications(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	s.log.Info("notifications changed", "by", admin.Name, "whatsapp", n.WhatsApp, "claude", n.Claude, "events", n.Events,
-		"webhook", n.Webhook.Enabled, "secret_rotated", fresh != "")
+		"webhook", n.Webhook.Enabled, "reminders", n.Reminders.Enabled, "secret_rotated", fresh != "")
 	writeJSON(w, map[string]any{"settings": s.notificationsView(r.Context()), "secret": fresh})
 }
 

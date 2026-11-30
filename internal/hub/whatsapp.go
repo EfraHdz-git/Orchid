@@ -132,7 +132,7 @@ func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
 		}
 		cfg := *s.cfg.WhatsApp
 		cfg.To = []string{u.Phone}
-		summary := notify.DescribeLine(ar, device) + ". Review and decide: " + s.cfg.URL + "/r/" + req.ID
+		summary := reminderNote(req) + notify.DescribeLine(ar, device) + ". Review and decide: " + s.cfg.URL + "/r/" + req.ID
 		if err := notify.NewWhatsApp(cfg, device).Message(ctx, "Owlid approval needed ("+req.Tier+")", summary); err != nil {
 			s.log.Error("whatsapp notify failed", "user", u.Name, "err", err)
 		}
@@ -151,7 +151,7 @@ func (s *Server) approvalTemplate(u *User, req *Request, who, action string) map
 	payload := func(act string) map[string]any {
 		return map[string]any{"type": "payload", "payload": s.signer.ButtonPayload(act, req.ID, u.Phone)}
 	}
-	body := map[string]any{"type": "body", "parameters": []map[string]any{{"type": "text", "text": who}, {"type": "text", "text": action}}}
+	body := map[string]any{"type": "body", "parameters": []map[string]any{{"type": "text", "text": who}, {"type": "text", "text": truncate(reminderNote(req)+action, 400)}}}
 	url := func(i int) map[string]any {
 		return map[string]any{"type": "button", "sub_type": "url", "index": fmt.Sprint(i), "parameters": []map[string]any{{"type": "text", "text": req.ID}}}
 	}

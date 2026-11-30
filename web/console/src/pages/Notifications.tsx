@@ -10,6 +10,7 @@ const channels: { id: Channel; name: string; what: string }[] = [
   { id: "events", name: "ChatGPT and other assistants", what: "MCP Events: an approver's AI assistant subscribes through the Owlid connector and is told the moment a request arrives." },
 ];
 const risks = ["low", "medium", "high", "critical"];
+const intervals: [number, string][] = [[15, "15 minutes"], [30, "30 minutes"], [60, "hour"], [120, "2 hours"], [240, "4 hours"], [480, "8 hours"]];
 
 function Switch({ on, disabled, onChange, label }: { on: boolean; disabled?: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
@@ -78,7 +79,7 @@ export function NotificationsPage() {
 
   const save = async (patch: Partial<Notifications>, rotate = false) => {
     if (!data) return;
-    const next = { whatsapp: data.whatsapp, claude: data.claude, events: data.events, webhook: data.webhook, ...patch };
+    const next = { whatsapp: data.whatsapp, claude: data.claude, events: data.events, webhook: data.webhook, reminders: data.reminders, ...patch };
     try {
       const r = await post<{ secret: string }>("/api/console/notifications", { ...next, rotate_secret: rotate });
       if (r.secret) setSecret(r.secret);
@@ -135,6 +136,35 @@ export function NotificationsPage() {
         </div>
       )}
       <ErrorNote error={err} />
+
+      <h2>Reminders</h2>
+      <div className="tablewrap">
+        <table>
+          <tbody>
+            <tr>
+              <td><strong>Remind approvers about requests still waiting</strong>
+                <div className="count">Announced again on the channels above until someone decides. Requests expire after 24 hours.</div>
+                {data.reminders.enabled && (
+                  <div className="toolbar" style={{ margin: "10px 0 0" }}>
+                    <span className="count">Every</span>
+                    <select aria-label="Remind every" value={data.reminders.every_minutes} disabled={!isAdmin}
+                      onChange={(e) => save({ reminders: { ...data.reminders, every_minutes: Number(e.target.value) } })}>
+                      {intervals.map(([m, l]) => <option key={m} value={m}>{l}</option>)}
+                    </select>
+                    <span className="count">at most</span>
+                    <select aria-label="At most" value={data.reminders.max} disabled={!isAdmin}
+                      onChange={(e) => save({ reminders: { ...data.reminders, max: Number(e.target.value) } })}>
+                      {[1, 2, 3, 5, 10].map((n) => <option key={n} value={n}>{n === 1 ? "once" : `${n} times`}</option>)}
+                    </select>
+                  </div>
+                )}
+              </td>
+              <td className="num"><Switch label="Reminders" on={data.reminders.enabled} disabled={!isAdmin}
+                onChange={(v) => save({ reminders: { ...data.reminders, enabled: v } })} /></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
 
       <h2>Your Claude alerts</h2>
       {o && <ClaudeSetup me={o.me.name} connected={!!mine?.claude} reload={reload} />}

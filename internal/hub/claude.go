@@ -41,7 +41,7 @@ func (s *Store) claudeRoutine(ctx context.Context, userID string) (routineID, to
 
 // fireClaude fires an approver's routine for a request, if they have one.
 func (s *Server) fireClaude(ctx context.Context, u *User, req *Request, who, action string) {
-	text := fmt.Sprintf("Owlid request %s: %s wants: %s. Review: %s/r/%s", req.ID, who, action, s.cfg.URL, req.ID)
+	text := reminderNote(req) + fmt.Sprintf("Owlid request %s: %s wants: %s. Review: %s/r/%s", req.ID, who, action, s.cfg.URL, req.ID)
 	switch err := s.fireRoutine(ctx, u, text); {
 	case err == nil:
 		s.log.Info("claude routine fired", "user", u.Name, "request", req.ID)

@@ -339,11 +339,11 @@ func (s *Server) publishApproval(ctx context.Context, u *User, req *Request, who
 		if mr, _ := sub.Args["min_risk"].(string); mr != "" && tierRank[req.Tier] < tierRank[mr] {
 			continue
 		}
-		eventID := "evt_" + req.ID + "_" + sub.ID[4:12]
+		eventID := "evt_" + req.ID + "_" + sub.ID[4:12] + eventSuffix(req)
 		body, _ := json.Marshal(map[string]any{"eventId": eventID, "name": eventApprovalRequested,
 			"timestamp": req.Created.UTC().Format(time.RFC3339), "cursor": nil,
 			"data": map[string]any{"request_id": req.ID, "requester": who, "device": device, "action": truncate(action, 2000),
-				"risk": req.Tier, "rule": ar.Hit.RuleID, "decision_link": s.cfg.URL + "/r/" + req.ID}})
+				"risk": req.Tier, "rule": ar.Hit.RuleID, "reminder": req.Reminders, "decision_link": s.cfg.URL + "/r/" + req.ID}})
 		if len(body) > maxEventBody {
 			continue
 		}

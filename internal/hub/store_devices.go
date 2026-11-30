@@ -200,6 +200,7 @@ type Request struct {
 	Signature string          `json:"signature,omitempty"`
 	Evidence  json.RawMessage `json:"-"` // the approver's WebAuthn assertion, for audit and phase 3c
 	Created   time.Time       `json:"created"`
+	Reminders int             `json:"reminders,omitempty"` // reminders sent so far
 }
 
 // CreateRequest stores an escalation. Re-sending the same id from the same
@@ -219,13 +220,13 @@ func (s *Store) CreateRequest(ctx context.Context, r *Request) error {
 	return nil
 }
 
-const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created`
+const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created,reminders`
 
 func scanRequest(scan func(...any) error) (*Request, error) {
 	var r Request
 	var data, approvers, evidence string
 	var decided, created int64
-	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created); err != nil {
+	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created, &r.Reminders); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
