@@ -80,5 +80,9 @@ func (d *Daemon) ResolveFromHub(dec hub.Decision) error {
 	case hub.ViaMCPApp:
 		surface = event.SurfaceMCPApp
 	}
-	return d.Resolve(dec.RequestID, dec.Approved, "hub:"+dec.By, surface)
+	err := d.Resolve(dec.RequestID, dec.Approved, "hub:"+dec.By, surface)
+	if err == nil && i >= 0 && open[i].Parked {
+		d.toastParkedDecision(open[i], dec.Approved, dec.By)
+	}
+	return err
 }

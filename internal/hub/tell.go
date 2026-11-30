@@ -12,9 +12,12 @@ import (
 // Shared delivery for messages to people (not approval requests): the
 // requester alert, catalog news. They follow the company's channel choice.
 
-// tellPerson sends text to one person on their Claude routine and WhatsApp,
+// tellPerson sends text to one person on their assistants (owlid.notice), Claude routine and WhatsApp,
 // as the company's notification settings allow. what names the message in logs.
 func (s *Server) tellPerson(ctx context.Context, ns Notifications, u *User, title, text, what string) {
+	if ns.Events {
+		s.publishNotice(ctx, u, what, title, text)
+	}
 	if ns.Claude {
 		switch err := s.fireRoutine(ctx, u, text); {
 		case err == nil:

@@ -212,6 +212,15 @@ func (s *Server) eventCatalog() map[string]any {
 			"device": map[string]any{"type": "string"}, "action": map[string]any{"type": "string", "description": "untrusted, from the agent"},
 			"risk": map[string]any{"type": "string"}, "rule": map[string]any{"type": "string"},
 			"decision_link": map[string]any{"type": "string"}}},
+	}, {
+		"name": eventNotice,
+		"description": "News from Owlid for this user: new or changed company tools for their agents, catalog decisions, " +
+			"and decisions on their own agents' parked requests (approved: tell the agent to continue). Show the text to the user.",
+		"delivery":    []string{"webhook"},
+		"inputSchema": map[string]any{"type": "object", "additionalProperties": false, "properties": map[string]any{}},
+		"payloadSchema": map[string]any{"type": "object", "properties": map[string]any{
+			"kind": map[string]any{"type": "string"}, "title": map[string]any{"type": "string"},
+			"text": map[string]any{"type": "string"}, "link": map[string]any{"type": "string"}}},
 	}}}
 }
 
@@ -240,7 +249,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, req rpcReq
 		rpcReply(w, req.ID, nil, &rpcError{Code: -32601, Message: "unknown method " + req.Method})
 		return
 	}
-	if p.Name != eventApprovalRequested {
+	if p.Name != eventApprovalRequested && p.Name != eventNotice {
 		bad("unknown event " + p.Name)
 		return
 	}
@@ -248,7 +257,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, req rpcReq
 		p.Arguments = map[string]any{}
 	}
 	for k, v := range p.Arguments {
-		if mr, ok := v.(string); k != "min_risk" || !ok || tierRank[mr] == 0 && mr != "low" {
+		if mr, ok := v.(string); p.Name != eventApprovalRequested || k != "min_risk" || !ok || tierRank[mr] == 0 && mr != "low" {
 			bad("arguments: only min_risk (low|medium|high|critical) is supported")
 			return
 		}
@@ -336,6 +345,9 @@ func (s *Server) publishApproval(ctx context.Context, u *User, req *Request, who
 	_ = json.Unmarshal(req.Data, &ar)
 	action := rawAction(ar)
 	for _, sub := range subs {
+		if sub.Name != eventApprovalRequested {
+			continue
+		}
 		if mr, _ := sub.Args["min_risk"].(string); mr != "" && tierRank[req.Tier] < tierRank[mr] {
 			continue
 		}

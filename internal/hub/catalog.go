@@ -64,9 +64,11 @@ type CatalogServer struct {
 	Reason      string        `json:"reason,omitempty"` // why the submitter wants it
 	DecidedBy   string        `json:"decided_by,omitempty"`
 	Note        string        `json:"note,omitempty"` // the admin's note on approve or reject
-	Created     time.Time     `json:"created"`
-	Updated     time.Time     `json:"updated"`
-	HasSecret   bool          `json:"has_secret"`
+	// Example is a prompt showing people how to use the server's tools.
+	Example   string    `json:"example,omitempty"`
+	Created   time.Time `json:"created"`
+	Updated   time.Time `json:"updated"`
+	HasSecret bool      `json:"has_secret"`
 }
 
 // CatalogTool is an approved tool definition.

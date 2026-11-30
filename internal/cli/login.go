@@ -114,7 +114,7 @@ func hubChannel(ctx context.Context, d *daemon.Daemon, dir string, store *audit.
 	c.UseTrust(t)
 	d.SetHub(c)
 	go c.Run(ctx, log, d.ResolveFromHub)
-	go c.WatchCatalog(ctx, log, func(cat gateway.CompanyCatalog) { d.Company().Apply(ctx, cat) })
+	go c.WatchCatalog(ctx, log, func(cat gateway.CompanyCatalog) { d.ApplyCatalog(ctx, cat) })
 	c.ReportAudit(ctx, store, log)
 	log.Info("connected to hub", "url", link.URL, "user", link.User, "device", link.DeviceID)
 	return notify.Named{Name: "hub", Channel: c}, true

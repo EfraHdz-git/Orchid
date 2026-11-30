@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strings"
 )
 
@@ -12,6 +13,11 @@ import (
 
 func (s *Server) catalogLink() string { return s.cfg.URL + "/console/tools" }
 
+// serverLink opens one server's page: what it does and how to use it.
+func (s *Server) serverLink(name string) string {
+	return s.cfg.URL + "/console/tools?server=" + url.QueryEscape(name)
+}
+
 func (s *Server) catalogSubmitted(ctx context.Context, c *CatalogServer) {
 	ns := s.store.Notifications(ctx)
 	users, _ := s.store.Users(ctx)
@@ -19,7 +25,7 @@ func (s *Server) catalogSubmitted(ctx context.Context, c *CatalogServer) {
 	if c.Reason != "" {
 		why = " Why: " + truncate(c.Reason, 200)
 	}
-	text := fmt.Sprintf("Owlid: %s asked to add the MCP server %q to the company catalog.%s Review it: %s", c.SubmittedBy, c.Title, why, s.catalogLink())
+	text := fmt.Sprintf("Owlid: %s asked to add the MCP server %q to the company catalog.%s Review it: %s", c.SubmittedBy, c.Title, why, s.serverLink(c.Name))
 	for _, u := range users {
 		if u.Role == "admin" && u.Name != c.SubmittedBy {
 			s.tellPerson(ctx, ns, u, "Owlid: tool submitted", text, "catalog submitted")
@@ -51,8 +57,8 @@ func (s *Server) catalogPublished(ctx context.Context, c *CatalogServer, first b
 		if len(c.Tools) == 0 {
 			what = "its tools (" + strings.Join(globs, ", ") + ")"
 		}
-		text := fmt.Sprintf("Owlid: the company %s the MCP server %q for your agents: %s. Agents in new sessions have it; open ones pick it up automatically. %s",
-			verb, c.Title, what, s.catalogLink())
+		text := fmt.Sprintf("Owlid: the company %s the MCP server %q for your agents: %s. Open sessions pick it up automatically. What it does and how to use it: %s",
+			verb, c.Title, what, s.serverLink(c.Name))
 		if c.Auth == AuthPersonal && s.store.Credential(ctx, u.ID, c.Name) == "" {
 			text += " It needs your own token: add it on that page."
 		}

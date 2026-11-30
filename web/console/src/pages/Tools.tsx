@@ -1,11 +1,44 @@
 import { useEffect, useState } from "react";
 import { useLoad } from "../App";
 import { ago, post, type Catalog, type CatalogServer } from "../api";
-import { Drawer, Empty, ErrorNote, Fields, Pill } from "../ui";
+import { Drawer, Empty, ErrorNote, Fields, Icon, Pill } from "../ui";
 
 const roles = ["junior", "senior", "staff", "admin"];
 const statusTone = (s: string) => ({ active: "allow", pending: "accent", rejected: "deny", removed: "muted" })[s] ?? "";
 const authLabel: Record<string, string> = { none: "None", shared: "Company secret", personal: "Each person's own token" };
+// globMatch mirrors the hub's tool patterns ("get_*", "*").
+function globMatch(g: string, name: string): boolean {
+  if (g === "") return name === "";
+  if (g[0] === "*") return [...Array(name.length + 1).keys()].some((i) => globMatch(g.slice(1), name.slice(i)));
+  if (name === "") return false;
+  return (g[0] === "?" || g[0] === name[0]) && globMatch(g.slice(1), name.slice(1));
+}
+
+// HowToUse shows a person what they got and an example prompt to try.
+function HowToUse({ s }: { s: CatalogServer }) {
+  const [copied, setCopied] = useState(false);
+  const mine = s.tools.filter((t) => s.my_tools.some((g) => globMatch(g, t.name)));
+  const example = s.example || `Use the ${s.title} tools to help with this task.`;
+  return (
+    <>
+      <h2>How to use it</h2>
+      <p className="sub">Your agents (Claude Code, Codex, Cursor, Antigravity) have these tools through Owlid; open sessions pick them up automatically. Try asking your agent:</p>
+      <div className="card">
+        <p className="mono" style={{ marginTop: 0 }}>{example}</p>
+        <button onClick={() => navigator.clipboard.writeText(example).then(() => setCopied(true))}><Icon name="copy" size={15} /> {copied ? "Copied" : "Copy prompt"}</button>
+      </div>
+      {mine.length > 0 ? (
+        <div className="tablewrap" style={{ marginTop: 12 }}>
+          <table><tbody>
+            {mine.map((t) => <tr key={t.name}><td><span className="mono">{s.name}__{t.name}</span><div className="count">{t.description}</div></td></tr>)}
+          </tbody></table>
+        </div>
+      ) : <p className="sub" style={{ marginTop: 12 }}>Your role gets tools matching: <span className="mono">{s.my_tools.join(", ")}</span></p>}
+      <p className="count">Every call is still checked by policy: some may ask for approval.</p>
+    </>
+  );
+}
+
 const blank = { name: "", title: "", description: "", url: "", command: "", args: "", auth: "none", reason: "" };
 
 function AddForm({ admin, onDone }: { admin: boolean; onDone: () => void }) {
@@ -65,11 +98,13 @@ function AdminPanel({ s, reload, close }: { s: CatalogServer; reload: () => void
   const [picked, setPicked] = useState<string[]>([]);
   const [access, setAccess] = useState<Record<string, string>>({});
   const [note, setNote] = useState("");
+  const [example, setExample] = useState("");
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState<unknown>();
   useEffect(() => {
     setPicked((s.tools.length ? s.tools : (s.discovered ?? []).filter((t) => !t.suspicious)).map((t) => t.name));
     setAccess(Object.fromEntries(roles.map((r) => [r, (s.access?.[r] ?? []).join(", ")])));
+    setExample(s.example ?? "");
   }, [s]);
   const act = async (path: string, body: object, working: string, after?: () => void) => {
     setBusy(working); setErr(undefined);
@@ -113,11 +148,12 @@ function AdminPanel({ s, reload, close }: { s: CatalogServer; reload: () => void
       <p className="sub">Tool name patterns per role, comma separated ("get_*, list_*" or "*"). A role also gets what lower roles get.</p>
       <div className="form">
         {roles.map((r) => <label key={r}>{r}<input value={access[r] ?? ""} onChange={(e) => setAccess({ ...access, [r]: e.target.value })} placeholder={r === "junior" ? "get_*, list_*" : ""} /></label>)}
+        <label>Example prompt people can try (shown on this page and linked from the alerts)<input value={example} onChange={(e) => setExample(e.target.value)} placeholder={`Use the ${s.title} tools to ...`} /></label>
         <label>Note for the team (optional)<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
       </div>
       <div className="toolbar" style={{ marginTop: 12 }}>
         <button className="primary" disabled={!!busy || !Object.keys(accessMap).length || (!!s.url && !picked.length)}
-          onClick={() => act("approve", { tools: picked, access: accessMap, note }, "Publishing...")}>{s.status === "active" ? "Save and publish" : "Approve and publish"}</button>
+          onClick={() => act("approve", { tools: picked, access: accessMap, note, example }, "Publishing...")}>{s.status === "active" ? "Save and publish" : "Approve and publish"}</button>
         {s.status === "pending" && <button className="danger" disabled={!!busy} onClick={() => act("reject", { note }, "Rejecting...", close)}>Reject</button>}
         {s.status === "active" && <button className="danger" disabled={!!busy} onClick={() => act("remove", { note }, "Removing...", close)}>Remove from catalog</button>}
       </div>
@@ -132,7 +168,7 @@ function AdminPanel({ s, reload, close }: { s: CatalogServer; reload: () => void
 
 export function ToolsPage() {
   const { data, error, reload } = useLoad<Catalog>("/api/console/catalog");
-  const [selName, setSel] = useState("");
+  const [selName, setSel] = useState(() => new URLSearchParams(location.search).get("server") ?? "");
   const [adding, setAdding] = useState(false);
   const sel = data?.servers.find((s) => s.name === selName) ?? null;
   const close = () => { setSel(""); setAdding(false); };
@@ -179,6 +215,7 @@ export function ToolsPage() {
               ["Approved tools", sel.tools.length ? <span className="mono">{sel.tools.map((t) => t.name).join(", ")}</span> : ""],
               ["Your tools", sel.status === "active" ? (sel.my_tools.join(", ") || "none for your role") : ""],
             ]} />
+            {sel.status === "active" && sel.my_tools.length > 0 && <HowToUse s={sel} />}
             {sel.auth === "personal" && sel.status === "active" && sel.my_tools.length > 0 && <MyToken s={sel} reload={reload} />}
             {admin && sel.status !== "removed" && <AdminPanel s={sel} reload={reload} close={close} />}
           </>
