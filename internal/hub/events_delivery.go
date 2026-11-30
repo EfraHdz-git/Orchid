@@ -90,7 +90,7 @@ func validCallback(raw string, allowHTTP bool) error {
 	if err != nil || u.Host == "" || u.User != nil || u.Fragment != "" {
 		return errors.New("delivery.url is not a valid URL")
 	}
-	if u.Scheme != "https" && !(allowHTTP && u.Scheme == "http") {
+	if u.Scheme != "https" && (!allowHTTP || u.Scheme != "http") {
 		return errors.New("delivery.url must be https")
 	}
 	return nil
