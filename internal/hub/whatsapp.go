@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
@@ -87,7 +86,9 @@ func (w *waClient) text(ctx context.Context, to, body string) error {
 // arrive as 521XXXXXXXXXX for a stored 52XXXXXXXXXX.
 func samePhone(a, b string) bool { return a != "" && normPhone(a) == normPhone(b) }
 
-// notifyApprovers tells everyone who may decide the request on WhatsApp:
+// notifyApprovers announces a request on the channels the company chose
+// (console Notifications): the company webhook once, then for everyone who
+// may decide their Claude routine, their assistants' MCP Events, and WhatsApp:
 // with Approve/Deny buttons for low and medium risk, or a passkey review
 // link for high and critical. Without button templates it falls back to
 // the plain notification template with a link.
@@ -103,20 +104,22 @@ func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
 	if o, err := s.store.User(ctx, req.OwnerID); err == nil {
 		owner = o.Display
 	}
-	action := notify.Redact(ar.ToolCall.Normalized.Command)
-	if action == "" {
-		action = strings.Join(ar.ToolCall.Normalized.Paths, " ")
-	}
-	action = truncate(fmt.Sprintf("%s (rule %s, %s risk)", action, ar.Hit.RuleID, req.Tier), 300)
+	action := truncate(fmt.Sprintf("%s (rule %s, %s risk)", rawAction(ar), ar.Hit.RuleID, req.Tier), 300)
 	who := owner + " on " + device
 	wa, b := s.whatsAppClient(), s.cfg.Buttons
+	ns := s.store.Notifications(ctx)
+	s.sendWebhook(ctx, ns.Webhook, req, owner, device)
 	for _, u := range users {
 		if MayDecide(u, req) != nil {
 			continue
 		}
-		s.fireClaude(ctx, u, req, who, action)
-		s.publishApproval(ctx, u, req, owner, device)
-		if u.Phone == "" || s.cfg.WhatsApp == nil {
+		if ns.Claude {
+			s.fireClaude(ctx, u, req, who, action)
+		}
+		if ns.Events {
+			s.publishApproval(ctx, u, req, owner, device)
+		}
+		if !ns.WhatsApp || u.Phone == "" || s.cfg.WhatsApp == nil {
 			continue
 		}
 		if wa != nil && b != nil && b.TemplateQuick != "" && b.TemplateReview != "" {
@@ -129,7 +132,7 @@ func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
 		}
 		cfg := *s.cfg.WhatsApp
 		cfg.To = []string{u.Phone}
-		summary := notify.DescribeLine(ar, device) + ". Review and decide: " + s.cfg.URL + "/r/" + req.ID
+		summary := reminderNote(req) + notify.DescribeLine(ar, device) + ". Review and decide: " + s.cfg.URL + "/r/" + req.ID
 		if err := notify.NewWhatsApp(cfg, device).Message(ctx, "Owlid approval needed ("+req.Tier+")", summary); err != nil {
 			s.log.Error("whatsapp notify failed", "user", u.Name, "err", err)
 		}
@@ -148,7 +151,7 @@ func (s *Server) approvalTemplate(u *User, req *Request, who, action string) map
 	payload := func(act string) map[string]any {
 		return map[string]any{"type": "payload", "payload": s.signer.ButtonPayload(act, req.ID, u.Phone)}
 	}
-	body := map[string]any{"type": "body", "parameters": []map[string]any{{"type": "text", "text": who}, {"type": "text", "text": action}}}
+	body := map[string]any{"type": "body", "parameters": []map[string]any{{"type": "text", "text": who}, {"type": "text", "text": truncate(reminderNote(req)+action, 400)}}}
 	url := func(i int) map[string]any {
 		return map[string]any{"type": "button", "sub_type": "url", "index": fmt.Sprint(i), "parameters": []map[string]any{{"type": "text", "text": req.ID}}}
 	}
@@ -258,7 +261,7 @@ func (s *Server) applyButton(ctx context.Context, rep relayed) (string, error) {
 		return "", err
 	}
 	s.log.Info("request decided", "id", req.ID, "approved", d.Approved, "by", who.Name, "via", ViaWhatsApp)
-	s.wake(req.DeviceID)
+	s.decided(ctx, req)
 	verb := map[bool]string{true: "Approved", false: "Denied"}[d.Approved]
 	return fmt.Sprintf("Owlid: %s. The agent on %s will be told now.", verb, s.deviceName(ctx, req)), nil
 }

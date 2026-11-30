@@ -158,6 +158,10 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("POST /api/console/people/{name}/role", s.consoleSetRole)
 	web.HandleFunc("POST /api/console/people/{name}/invite", s.consoleInvite)
 	web.HandleFunc("GET /api/console/policy", s.consolePolicy)
+	web.HandleFunc("GET /api/console/notifications", s.consoleNotifications)
+	web.HandleFunc("POST /api/console/notifications", s.consoleSetNotifications)
+	web.HandleFunc("POST /api/console/notifications/test", s.consoleTestWebhook)
+	web.HandleFunc("POST /api/console/people/{name}/claude", s.consolePersonClaude)
 	web.HandleFunc("GET /api/oauth/client", s.oauthClientInfo)
 	web.HandleFunc("POST /api/oauth/consent", s.oauthConsent)
 	web.HandleFunc("POST /api/roster/sign/begin", s.rosterSignBegin)
@@ -170,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /device/v1/token", s.deviceToken)
 	mux.Handle("POST /device/v1/requests", s.deviceAuth(s.deviceRequest))
 	mux.Handle("POST /device/v1/requests/{id}/close", s.deviceAuth(s.deviceClose))
+	mux.Handle("POST /device/v1/requests/{id}/park", s.deviceAuth(s.devicePark))
 	mux.Handle("GET /device/v1/events", s.deviceAuth(s.deviceEvents))
 	mux.Handle("POST /device/v1/ack", s.deviceAuth(s.deviceAck))
 	mux.Handle("GET /device/v1/roster", s.deviceAuth(s.deviceRoster))
@@ -200,6 +205,8 @@ func (s *Server) Serve(ctx context.Context) error {
 	go func() {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
+		rt := time.NewTicker(time.Minute)
+		defer rt.Stop()
 		for {
 			select {
 			case <-ctx.Done():
@@ -209,6 +216,8 @@ func (s *Server) Serve(ctx context.Context) error {
 				return
 			case <-t.C:
 				s.store.Purge(ctx)
+			case <-rt.C:
+				s.Remind(ctx)
 			}
 		}
 	}()

@@ -23,6 +23,7 @@ import (
 // receiver is a fake ChatGPT webhook endpoint.
 type receiver struct {
 	secret  string
+	key     []byte
 	echo    bool
 	mu      sync.Mutex
 	events  []map[string]any
@@ -32,15 +33,15 @@ type receiver struct {
 func newReceiver(t *testing.T, echo bool) (*receiver, *httptest.Server) {
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
-	rc := &receiver{secret: "whsec_" + base64.StdEncoding.EncodeToString(key), echo: echo}
+	rc := &receiver{secret: "whsec_" + base64.StdEncoding.EncodeToString(key), key: key, echo: echo}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
-		m := hmac.New(sha256.New, key)
+		rc.mu.Lock()
+		defer rc.mu.Unlock()
+		m := hmac.New(sha256.New, rc.key)
 		m.Write([]byte(r.Header.Get("webhook-id") + "." + r.Header.Get("webhook-timestamp") + "."))
 		m.Write(body)
 		want := "v1," + base64.StdEncoding.EncodeToString(m.Sum(nil))
-		rc.mu.Lock()
-		defer rc.mu.Unlock()
 		if !strings.Contains(r.Header.Get("webhook-signature"), want) {
 			rc.badSigs++
 			w.WriteHeader(401)
@@ -60,6 +61,17 @@ func newReceiver(t *testing.T, echo bool) (*receiver, *httptest.Server) {
 	return rc, srv
 }
 
+// useSecret makes the receiver verify with a secret the hub generated.
+func (rc *receiver) useSecret(t *testing.T, secret string) {
+	key, err := base64.StdEncoding.DecodeString(strings.TrimPrefix(secret, "whsec_"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc.mu.Lock()
+	rc.secret, rc.key = secret, key
+	rc.mu.Unlock()
+}
+
 func (rc *receiver) count() int { rc.mu.Lock(); defer rc.mu.Unlock(); return len(rc.events) }
 
 func rpc(t *testing.T, e *hubtest.Env, access, method string, params any) map[string]json.RawMessage {
@@ -69,6 +81,10 @@ func rpc(t *testing.T, e *hubtest.Env, access, method string, params any) map[st
 	req.Header.Set("Authorization", "Bearer "+access)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
+	if method == "server/discover" {
+		req.Header.Set("Mcp-Protocol-Version", "2026-07-28")
+		req.Header.Set("Mcp-Method", method)
+	}
 	res, err := e.Srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -101,6 +117,14 @@ func TestMCPEventsForChatGPT(t *testing.T) {
 		"clientInfo": map[string]any{"name": "chatgpt-test", "version": "1"}})
 	if !strings.Contains(string(init["result"]), `"events":{}`) || !strings.Contains(string(init["result"]), `"tools"`) {
 		t.Fatalf("initialize must advertise events next to tools: %s", init["result"])
+	}
+	// ChatGPT uses the stateless SEP-2575 handshake instead of initialize.
+	disc := rpc(t, e, access, "server/discover", map[string]any{"_meta": map[string]any{
+		"io.modelcontextprotocol/protocolVersion":    "2026-07-28",
+		"io.modelcontextprotocol/clientCapabilities": map[string]any{},
+		"io.modelcontextprotocol/clientInfo":         map[string]any{"name": "chatgpt-test", "version": "1"}}})
+	if !strings.Contains(string(disc["result"]), `"events":{}`) || !strings.Contains(string(disc["result"]), `"tools"`) {
+		t.Fatalf("server/discover must advertise events next to tools: %s", disc)
 	}
 	if list := rpc(t, e, access, "events/list", map[string]any{}); !strings.Contains(string(list["result"]), "approval.requested") {
 		t.Fatalf("events/list: %s", list["result"])

@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -217,7 +218,11 @@ func enableNotifier(ctx context.Context, d *daemon.Daemon, dir string, store *au
 		log.Info("no notifier configured; escalations use the agent's prompt (see `owlid notify setup`)")
 		return
 	}
-	d.EnableApprovals(approval.NewManager(channels), channels.Names(), cfg.Hold(), dir)
+	m := approval.NewManager(channels)
+	if err := m.Persist(filepath.Join(dir, "approvals.json")); err != nil {
+		log.Warn("parked requests from before this start could not be loaded", "err", err)
+	}
+	d.EnableApprovals(m, channels.Names(), cfg.Hold(), dir)
 	if cfg.Ntfy != nil { // ntfy is the channel that carries replies back today
 		n := notify.NewNtfy(*cfg.Ntfy, d.Machine())
 		go n.Listen(ctx, log, func(id string, approved bool) {

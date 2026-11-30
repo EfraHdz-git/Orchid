@@ -128,6 +128,12 @@ func (c *Client) Close(ctx context.Context, id string) error {
 	return c.call(ctx, c.http, http.MethodPost, "/device/v1/requests/"+id+"/close", map[string]string{}, nil)
 }
 
+// Park tells the hub this machine stopped waiting for a request: its
+// requester is told when it is decided later.
+func (c *Client) Park(ctx context.Context, id string) error {
+	return c.call(ctx, c.http, http.MethodPost, "/device/v1/requests/"+id+"/park", map[string]string{}, nil)
+}
+
 // Run long-polls for decisions until ctx ends. Each decision is verified
 // against the pinned hub key before resolve sees it; resolved and refused
 // decisions are both acknowledged (a refused one will not become valid).

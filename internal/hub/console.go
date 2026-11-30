@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -55,7 +56,7 @@ func (s *Server) consoleView(ctx context.Context, r *Request, names map[string]s
 	}
 	v := consoleRequest{ID: r.ID, Status: r.Status, Tier: r.Tier, Rule: ar.Hit.RuleID, Message: ar.Hit.Message, Action: action,
 		Tool: ar.ToolCall.Tool, Agent: string(ar.ToolCall.Agent), Project: ar.ToolCall.Cwd, Owner: names[r.OwnerID],
-		Device: devices[r.DeviceID], Approvers: r.Approvers, DecidedBy: r.DecidedBy, Created: r.Created, DecidedAt: r.DecidedAt}
+		Device: devices[r.DeviceID], Approvers: r.Approvers, DecidedBy: cmp.Or(names["@"+r.DecidedBy], r.DecidedBy), Created: r.Created, DecidedAt: r.DecidedAt}
 	if r.Status == StatusApproved || r.Status == StatusDenied {
 		v.Via = r.Via
 	}
@@ -67,6 +68,7 @@ func (s *Server) nameMaps(ctx context.Context) (users map[string]string, devices
 	us, _ := s.store.Users(ctx)
 	for _, u := range us {
 		users[u.ID] = u.Display
+		users["@"+u.Name] = u.Display // decisions record the login name
 	}
 	ds, _ := s.store.Devices(ctx, "")
 	for _, d := range ds {

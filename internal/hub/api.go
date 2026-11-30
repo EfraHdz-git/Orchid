@@ -54,7 +54,10 @@ func (s *Server) inbox(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	recent, _ := s.store.Recent(r.Context(), u, 20)
+	recent, err := s.store.Recent(r.Context(), u, 20)
+	if err != nil {
+		s.log.Error("inbox recent", "err", err)
+	}
 	out := map[string][]requestView{"open": {}, "recent": {}}
 	for _, q := range open {
 		out["open"] = append(out["open"], s.view(r, u, q))
@@ -173,7 +176,7 @@ func (s *Server) decideFinish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("request decided", "id", req.ID, "approved", d.Approved, "by", u.Name, "device", req.DeviceID)
-	s.wake(req.DeviceID)
+	s.decided(r.Context(), req)
 	writeJSON(w, map[string]any{"status": map[bool]string{true: StatusApproved, false: StatusDenied}[d.Approved]})
 }
 

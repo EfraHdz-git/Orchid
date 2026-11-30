@@ -19,7 +19,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/auth"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
-	"github.com/EfraHdz-git/owlid/internal/notify"
 )
 
 // MCP Events (io.modelcontextprotocol/events, as ChatGPT implements it):
@@ -147,10 +146,13 @@ func (s *Server) withEvents(next http.Handler) http.Handler {
 		r.Body = io.NopCloser(bytes.NewReader(body))
 		var req rpcReq
 		_ = json.Unmarshal(body, &req) // batches and others pass through
+		if req.Method != "" {
+			s.log.Info("mcp call", "method", req.Method, "client", r.UserAgent())
+		}
 		switch {
 		case strings.HasPrefix(req.Method, "events/"):
 			s.handleEvents(w, r, req)
-		case req.Method == "initialize":
+		case req.Method == "initialize", req.Method == "server/discover": // discover = SEP-2575 stateless handshake (ChatGPT)
 			s.initializeWithEvents(w, r, next)
 		default:
 			next.ServeHTTP(w, r)
@@ -158,7 +160,8 @@ func (s *Server) withEvents(next http.Handler) http.Handler {
 	})
 }
 
-// initializeWithEvents adds "events": {} to the server capabilities.
+// initializeWithEvents adds "events": {} to the server capabilities of an
+// initialize or server/discover result.
 func (s *Server) initializeWithEvents(w http.ResponseWriter, r *http.Request, next http.Handler) {
 	rec := &captured{header: http.Header{}, code: http.StatusOK}
 	next.ServeHTTP(rec, r)
@@ -331,19 +334,16 @@ func (s *Server) publishApproval(ctx context.Context, u *User, req *Request, who
 	}
 	var ar approval.Request
 	_ = json.Unmarshal(req.Data, &ar)
-	action := notify.Redact(ar.ToolCall.Normalized.Command)
-	if action == "" {
-		action = strings.Join(ar.ToolCall.Normalized.Paths, " ")
-	}
+	action := rawAction(ar)
 	for _, sub := range subs {
 		if mr, _ := sub.Args["min_risk"].(string); mr != "" && tierRank[req.Tier] < tierRank[mr] {
 			continue
 		}
-		eventID := "evt_" + req.ID + "_" + sub.ID[4:12]
+		eventID := "evt_" + req.ID + "_" + sub.ID[4:12] + eventSuffix(req)
 		body, _ := json.Marshal(map[string]any{"eventId": eventID, "name": eventApprovalRequested,
 			"timestamp": req.Created.UTC().Format(time.RFC3339), "cursor": nil,
 			"data": map[string]any{"request_id": req.ID, "requester": who, "device": device, "action": truncate(action, 2000),
-				"risk": req.Tier, "rule": ar.Hit.RuleID, "decision_link": s.cfg.URL + "/r/" + req.ID}})
+				"risk": req.Tier, "rule": ar.Hit.RuleID, "reminder": req.Reminders, "decision_link": s.cfg.URL + "/r/" + req.ID}})
 		if len(body) > maxEventBody {
 			continue
 		}

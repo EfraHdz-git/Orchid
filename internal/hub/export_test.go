@@ -13,3 +13,11 @@ func (s *Store) Backdate(t *testing.T, id string, by time.Duration) {
 		t.Fatal(err)
 	}
 }
+
+// BackdateReminder moves a request's last reminder into the past (tests only).
+func (s *Store) BackdateReminder(t *testing.T, id string, by time.Duration) {
+	t.Helper()
+	if _, err := s.db.ExecContext(context.Background(), `UPDATE requests SET reminded_at=reminded_at-? WHERE id=?`, int64(by.Seconds()), id); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -88,6 +88,7 @@ type Manager struct {
 	mu       sync.Mutex
 	open     map[string]*entry
 	grants   map[string]grant
+	path     string // Persist: where parked requests and grants are saved
 }
 
 // NewManager returns a manager that notifies through n. A nil notifier is
@@ -107,6 +108,7 @@ func (m *Manager) Park(tc *event.ToolCall, hit policy.Hit) Request {
 	defer m.mu.Unlock()
 	m.purgeLocked()
 	m.open[e.req.ID] = e
+	m.saveLocked()
 	return e.req
 }
 
@@ -133,6 +135,7 @@ func (m *Manager) TakeGrant(tc *event.ToolCall) (by string, ok bool) {
 		return "", false
 	}
 	delete(m.grants, key)
+	m.saveLocked()
 	if m.now().After(g.expires) {
 		return "", false
 	}
@@ -190,6 +193,7 @@ func (m *Manager) EscalateVia(ctx context.Context, tc *event.ToolCall, hit polic
 	}
 	e.waiting = false
 	e.req.Parked = true
+	m.saveLocked()
 	return e.req, Outcome{Parked: true}, nil
 }
 
@@ -214,6 +218,7 @@ func (m *Manager) Resolve(id string, res Resolution) error {
 	if res.Approved {
 		m.grants[e.key] = grant{expires: m.now().Add(GrantTTL), by: res.By}
 	}
+	m.saveLocked()
 	return nil
 }
 
@@ -223,6 +228,7 @@ func (m *Manager) Withdraw(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(m.open, id)
+	m.saveLocked()
 }
 
 // Open lists requests that are waiting or parked, oldest first.

@@ -293,7 +293,7 @@ func (s *Server) record(ctx context.Context, r *Request, approved bool, u *User,
 		return err
 	}
 	s.log.Info("request decided", "id", r.ID, "approved", approved, "by", u.Name, "via", via)
-	s.wake(r.DeviceID)
+	s.decided(ctx, r)
 	return nil
 }
 

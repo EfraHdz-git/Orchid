@@ -200,6 +200,7 @@ type Request struct {
 	Signature string          `json:"signature,omitempty"`
 	Evidence  json.RawMessage `json:"-"` // the approver's WebAuthn assertion, for audit and phase 3c
 	Created   time.Time       `json:"created"`
+	Reminders int             `json:"reminders,omitempty"` // reminders sent so far
 }
 
 // CreateRequest stores an escalation. Re-sending the same id from the same
@@ -219,13 +220,13 @@ func (s *Store) CreateRequest(ctx context.Context, r *Request) error {
 	return nil
 }
 
-const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created`
+const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created,reminders`
 
 func scanRequest(scan func(...any) error) (*Request, error) {
 	var r Request
 	var data, approvers, evidence string
 	var decided, created int64
-	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created); err != nil {
+	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created, &r.Reminders); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
@@ -254,8 +255,13 @@ func (s *Store) expire(ctx context.Context) {
 }
 
 func (s *Store) queryRequests(ctx context.Context, where string, args ...any) ([]*Request, error) {
+	return s.queryRequestsOrdered(ctx, where, "ORDER BY created", args...)
+}
+
+// queryRequestsOrdered is queryRequests with its own ORDER BY / LIMIT tail.
+func (s *Store) queryRequestsOrdered(ctx context.Context, where, tail string, args ...any) ([]*Request, error) {
 	s.expire(ctx)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+requestCols+` FROM requests WHERE `+where+` ORDER BY created`, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+requestCols+` FROM requests WHERE `+where+` `+tail, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +295,7 @@ func (s *Store) Inbox(ctx context.Context, u *User) ([]*Request, error) {
 
 // Recent lists the latest requests involving u (owned or decided).
 func (s *Store) Recent(ctx context.Context, u *User, limit int) ([]*Request, error) {
-	return s.queryRequests(ctx, `status!='open' AND (owner_id=? OR decided_by=?) AND created>? LIMIT ?`,
+	return s.queryRequestsOrdered(ctx, `status!='open' AND (owner_id=? OR decided_by=?) AND created>?`, `ORDER BY created DESC LIMIT ?`,
 		u.ID, u.Name, s.now().Add(-7*24*time.Hour).Unix(), limit)
 }
 

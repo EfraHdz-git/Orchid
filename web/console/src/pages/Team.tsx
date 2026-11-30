@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useLoad } from "../App";
 import { ago, post, type Overview, type Person } from "../api";
-import { Drawer, Empty, ErrorNote, Fields, Icon, Pill } from "../ui";
+import { Drawer, Empty, ErrorNote, Fields, Icon, LinkButton, Pill } from "../ui";
 
 const roles = ["junior", "senior", "staff", "admin"];
+const blankForm = { name: "", display: "", role: "junior", phone: "" };
 const roleTone = (r: string) => (r === "admin" || r === "staff" ? "allow" : r === "senior" ? "ask" : "park");
 
 function Invite({ url }: { url: string }) {
@@ -23,10 +24,10 @@ export function TeamPage() {
   const isAdmin = o?.me.role === "admin";
   const [sel, setSel] = useState<Person | null>(null);
   const [adding, setAdding] = useState(false);
-  const [form, setForm] = useState({ name: "", display: "", role: "junior", phone: "" });
+  const [form, setForm] = useState(blankForm);
   const [invite, setInvite] = useState("");
   const [err, setErr] = useState<unknown>();
-  const close = () => { setSel(null); setAdding(false); setInvite(""); setErr(undefined); };
+  const close = () => { setSel(null); setAdding(false); setInvite(""); setErr(undefined); setForm(blankForm); };
   const refresh = () => { reload(); reloadO(); };
 
   const add = async () => {
@@ -55,8 +56,9 @@ export function TeamPage() {
           <span>
             {o.roster.version ? <>Team roster <strong>v{o.roster.version}</strong> signed by {o.roster.signer}. </> : <strong>No signed roster yet. </strong>}
             {o.roster.pending ? <span className="err">Changes are waiting for an admin's signature; devices keep trusting the last signed roster.</span> : <span className="ok">Up to date.</span>}
+            {o.roster.pending && !isAdmin && <span className="count"> Ask an admin to sign it.</span>}
           </span>
-          {o.roster.pending && <a href="/team"><button className="primary">Sign with my passkey</button></a>}
+          {o.roster.pending && isAdmin && <LinkButton href="/team" primary>Sign with my passkey</LinkButton>}
         </div>
       )}
       <div className="toolbar">
@@ -108,11 +110,15 @@ export function TeamPage() {
             ]} />
             {isAdmin && (
               <>
-                <h2>Change role</h2>
-                <div className="toolbar">
-                  {roles.map((r) => <button key={r} className={r === sel.role ? "primary" : ""} disabled={r === sel.role} onClick={() => setRole(r)}>{r}</button>)}
-                </div>
-                <p className="sub">Role changes take effect on the hub at once, and on devices after an admin signs the new roster.</p>
+                {sel.name !== o?.me.name ? (
+                  <>
+                    <h2>Change role</h2>
+                    <div className="toolbar">
+                      {roles.map((r) => <button key={r} aria-pressed={r === sel.role} className={r === sel.role ? "primary" : ""} disabled={r === sel.role} onClick={() => setRole(r)}>{r}</button>)}
+                    </div>
+                    <p className="sub">Role changes take effect on the hub at once, and on devices after an admin signs the new roster.</p>
+                  </>
+                ) : <p className="sub">Another admin changes your own role.</p>}
                 <h2>New passkey</h2>
                 <button onClick={reinvite}>Issue an invite link</button>
                 {invite && <Invite url={invite} />}

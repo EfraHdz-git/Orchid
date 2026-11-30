@@ -1,6 +1,6 @@
 import { useLoad } from "../App";
 import { duration, viaLabel, type Overview } from "../api";
-import { Empty, ErrorNote, Stat } from "../ui";
+import { Empty, ErrorNote, Stat, LinkButton } from "../ui";
 
 function Bars({ data, label }: { data: [string, number][]; label: (k: string) => string }) {
   const max = Math.max(1, ...data.map(([, v]) => v));
@@ -37,7 +37,7 @@ export function OverviewPage() {
               ? `People or passkeys changed since roster v${o.roster.version}. Devices keep trusting v${o.roster.version} until an admin signs the new one.`
               : "No signed team roster yet: devices refuse high-risk approvals from the hub until an admin signs one."}
           </span>
-          <a href="/team"><button className="primary">Sign the roster</button></a>
+          {o.me.role === "admin" ? <LinkButton href="/team" primary>Sign the roster</LinkButton> : <span className="count">Ask an admin to sign it.</span>}
         </div>
       )}
       <div className="cards">

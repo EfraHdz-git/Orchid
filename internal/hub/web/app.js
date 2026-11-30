@@ -28,11 +28,14 @@ async function api(path, opts = {}) {
   return body;
 }
 
+// sentence capitalizes a server message and ends it with a period.
+const sentence = (m) => { m = m.trim(); if (!m) return m; m = m[0].toUpperCase() + m.slice(1); return /[.!?]$/.test(m) ? m : m + "."; };
+
 let noticeTimer = null;
 function notify(msg, ok = false) {
   const n = document.getElementById("notice");
   n.classList.toggle("good", ok);
-  n.textContent = String(msg).replace(/`/g, "");
+  n.textContent = sentence(String(msg).replace(/`/g, ""));
   n.hidden = false;
   clearTimeout(noticeTimer);
   noticeTimer = setTimeout(() => { n.hidden = true; }, 8000);
@@ -167,7 +170,7 @@ const pages = {
         h("div", { class: "cmd" }, n.command || (n.paths || []).join("\n") || (n.urls || []).join("\n") || "(no target)"),
         h("dl", {}, rows.filter(([, val]) => val).map(([k, val]) => [h("dt", {}, k), h("dd", {}, val)]))),
       v.status !== "open"
-        ? h("p", { class: "sub" }, v.decided_by ? `${v.status} by ${v.decided_by} ${ago(v.decided_at)}.` : `This request is ${v.status}.`)
+        ? h("p", { class: "sub" }, v.decided_by ? sentence(`${v.status} by ${v.decided_by} ${ago(v.decided_at)}`) : `This request is ${v.status}.`)
         : v.can_decide
           ? [h("div", { class: "actions" },
               h("button", { class: "danger", onclick: decide("deny") }, "Deny"),
@@ -186,6 +189,7 @@ const pages = {
         const answer = (approve) => async () => {
           try {
             await api("/api/device-codes/" + encodeURIComponent(info.code), { method: "POST", body: JSON.stringify({ approve }) });
+            input.remove(); document.querySelector("main button.wide")?.closest("p")?.remove();
             fill(out, h("p", { class: approve ? "ok" : "sub" }, approve ? `${info.device} is connected. You can close this page.` : "Refused."));
           } catch (e) { notify(e.message); }
         };
@@ -194,12 +198,14 @@ const pages = {
       } catch (e) { notify(e.message); }
     };
     if (code) { // the link carried the code: confirm directly
-      fill(main, h("h1", {}, "Connect a device"), h("p", { class: "sub" }, "Check that this is the machine where you just ran owlid login."), out);
+      fill(main, h("h1", {}, "Connect a device"), h("p", { class: "sub" }, "Check that this is the machine where you just ran ", h("code", {}, "owlid login"), "."), out);
       lookup();
       return;
     }
-    fill(main, h("h1", {}, "Connect a device"), h("p", { class: "sub" }, "Enter the code owlid login printed in your terminal."),
-      input, h("p", {}, h("button", { class: "wide", onclick: lookup }, "Continue")), out);
+    const go = h("p", {}, h("button", { class: "wide", onclick: lookup }, "Continue"));
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") lookup(); });
+    fill(main, h("h1", {}, "Connect a device"), h("p", { class: "sub" }, "Enter the code ", h("code", {}, "owlid login"), " printed in your terminal."),
+      input, go, out);
   },
 
   async authorize() {
@@ -248,7 +254,7 @@ const pages = {
       h("div", { class: "card" },
         cur ? h("div", {}, h("strong", {}, `Roster v${cur.version}`), ` signed by ${cur.signer} ${ago(cur.issued)}.`)
           : h("div", {}, h("strong", {}, "No signed roster yet."), " High-risk approvals from this hub are refused by devices until an admin signs one."),
-        st.pending ? h("p", { class: "err" }, "People or passkeys changed since the last signature.") : h("p", { class: "ok" }, "Up to date."),
+        !cur ? null : st.pending ? h("p", { class: "err" }, "People or passkeys changed since the last signature.") : h("p", { class: "ok" }, "Up to date."),
         st.pending && st.can_sign ? sign : null,
         st.pending && !st.can_sign ? h("p", { class: "meta" }, "Ask an admin to sign the new roster.") : null),
       h("h2", {}, "People"),
