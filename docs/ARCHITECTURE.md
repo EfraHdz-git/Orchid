@@ -363,11 +363,11 @@ Results label agent-produced text (commands, paths) as untrusted data.
 
 **MCP Apps**: `inbox` and `explain` declare `ui://owlid/approval-card.html` (`text/html;profile=mcp-app`, plus ChatGPT's `openai/outputTemplate` alias), rendered as an interactive card by clients that support MCP Apps (validated in claude.ai). The card has no network access of its own (empty CSP domains), decides through the app-only tools, and updates itself when a request is decided anywhere.
 
-**Chat-native notifications**: MCP is pull-based in chat clients, so Owlid uses each platform's own way to start work. Researched 2026-11-29; neither Claude nor ChatGPT documents a phone push for these, so WhatsApp remains the instant alert and assistants are where people decide.
+**Chat-native notifications**: MCP is pull-based in chat clients, so Owlid uses each platform's own way to start work. Researched 2026-11-29 and tested 2026-11-30: a Claude scheduled task does deliver a phone push (verified live), but runs at most hourly; ChatGPT documents no push. WhatsApp remains the instant alert; assistants are where people decide, and the hourly Claude check is a backup alert.
 
 | Platform | Mechanism | Latency | Status |
 |---|---|---|---|
-| Claude | Scheduled task (claude.ai "Scheduled") calling `inbox` with `since_minutes` | hourly at most | works today with the connector, no code |
+| Claude | Scheduled task (claude.ai "Scheduled") calling `inbox` with `since_minutes: 60` | hourly at most | works today with the connector, no code; **phone push verified 2026-11-30** |
 | Claude | Claude Code routine fired by the hub (`POST /v1/claude_code/routines/{id}/fire`) | about a minute | planned (Python sidecar) |
 | ChatGPT | MCP Events (`events/subscribe`, webhook delivery, Standard Webhooks signatures, protocol 2026-07-28; Work chats) | near real time | planned (Python sidecar: the Go SDK lacks 2026-07-28) |
 | Any | WhatsApp (live), ntfy (daemon), Slack, email, webhook (planned) | instant | baseline, no AI vendor dependency |
