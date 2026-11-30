@@ -100,7 +100,7 @@ func newGateway(agent event.Agent, timeout int, log *slog.Logger) (*gateway.Gate
 	if err != nil {
 		return nil, nil, err
 	}
-	return gateway.New(gateway.Options{Agent: agent, Cwd: cwd, Decide: gatewayDecider(timeout), Log: log, Pins: pins}), cfg, nil
+	return gateway.New(gateway.Options{Agent: agent, Cwd: cwd, Decide: gatewayDecider(timeout), Log: log, Pins: pins, Company: daemonCompany{timeout}}), cfg, nil
 }
 
 // mcpServe runs the gateway for one agent session. Logs go to stderr, which
@@ -117,6 +117,7 @@ func mcpServe(agent event.Agent, timeout int, stderr io.Writer) int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	g.SyncCompany(ctx) // company names win over personal servers with the same name
 	g.ConnectAll(ctx, cfg)
 	if err := g.Serve(ctx, &mcp.StdioTransport{}); err != nil && ctx.Err() == nil {
 		fmt.Fprintf(stderr, "owlid mcp: %v\n", err)

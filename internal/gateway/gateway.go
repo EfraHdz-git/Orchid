@@ -45,6 +45,8 @@ type Options struct {
 	ConnectTimeout time.Duration
 	// Pins enables tool integrity (nil: every listed tool is exposed).
 	Pins *PinStore
+	// Company supplies the company catalog's tools (the daemon).
+	Company CompanySource
 }
 
 // Gateway is one MCP server fronting several upstream servers.
@@ -54,6 +56,9 @@ type Gateway struct {
 	server  *mcp.Server
 	mu      sync.Mutex
 	ups     map[string]*upstream
+	// company servers by name, and the gateway names of their tools
+	company      map[string]bool
+	companyTools map[string]bool
 }
 
 type upstream struct {
@@ -74,7 +79,8 @@ func New(o Options) *Gateway {
 	}
 	b := make([]byte, 6)
 	_, _ = rand.Read(b)
-	g := &Gateway{opts: o, session: "mcp-" + hex.EncodeToString(b), ups: map[string]*upstream{}}
+	g := &Gateway{opts: o, session: "mcp-" + hex.EncodeToString(b), ups: map[string]*upstream{},
+		company: map[string]bool{}, companyTools: map[string]bool{}}
 	g.server = mcp.NewServer(&mcp.Implementation{Name: ServerName, Title: "Owlid", Version: version.Version},
 		&mcp.ServerOptions{Instructions: "Owlid gateway: company and personal tools. Every call is checked by policy; " +
 			"a call that needs approval returns an error saying so. Do not retry a refused call unless the user says it was approved."})
@@ -124,6 +130,10 @@ func (g *Gateway) ConnectAll(ctx context.Context, c *Config) map[string]error {
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 	for _, name := range c.Names() {
+		if g.isCompany(name) {
+			errs[name] = fmt.Errorf("the company catalog has a server named %q: yours is not started", name)
+			continue
+		}
 		wg.Add(1)
 		go func(name string, s Server) {
 			defer wg.Done()
@@ -257,11 +267,17 @@ func refused(dec *event.Decision) *mcp.CallToolResult {
 // (the name agents use for direct MCP tools, so one rule covers both), the
 // paths and URLs found in the arguments, and a one-line summary.
 func (g *Gateway) toolCall(server, tool string, raw json.RawMessage) *event.ToolCall {
+	return MCPToolCall(g.opts.Agent, g.session, g.opts.Cwd, server, tool, raw)
+}
+
+// MCPToolCall describes one MCP call for the policy. The daemon rebuilds it
+// from the server, tool and arguments, so a client cannot mislabel a call.
+func MCPToolCall(agent event.Agent, session, cwd, server, tool string, raw json.RawMessage) *event.ToolCall {
 	now := time.Now()
 	var args map[string]any
 	_ = json.Unmarshal(raw, &args)
 	tc := &event.ToolCall{
-		ID: event.NewID(now), Time: now.UTC(), Agent: g.opts.Agent, SessionID: g.session, Cwd: g.opts.Cwd,
+		ID: event.NewID(now), Time: now.UTC(), Agent: agent, SessionID: session, Cwd: cwd,
 		Tool: "mcp" + Sep + server + Sep + tool, Kind: event.KindMCP, Presence: event.PresenceUnknown,
 		Input: raw, Gateway: true,
 	}
@@ -329,6 +345,11 @@ func (g *Gateway) Held() map[string]map[string]string {
 // Serve runs the gateway on t (stdio for agents) until the client leaves.
 func (g *Gateway) Serve(ctx context.Context, t mcp.Transport) error {
 	defer g.Close()
+	if g.opts.Company != nil {
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		go g.watchCompany(ctx, g.SyncCompany(ctx))
+	}
 	return g.server.Run(ctx, t)
 }
 

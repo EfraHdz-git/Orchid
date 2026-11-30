@@ -1,0 +1,61 @@
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"strings"
+	"sync"
+
+	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/gateway"
+	"github.com/EfraHdz-git/owlid/internal/ipc"
+)
+
+// Company MCP servers run here, not in agents' gateways: the daemon holds
+// their credentials, and every forwarded call is decided first.
+
+var companyOnce sync.Mutex
+
+// Company returns the daemon's company server pool.
+func (d *Daemon) Company() *gateway.Company {
+	companyOnce.Lock()
+	defer companyOnce.Unlock()
+	if d.company == nil {
+		d.company = &gateway.Company{Log: d.log}
+		if d.stateDir != "" {
+			d.company.Pins = &gateway.PinStore{Path: filepath.Join(d.stateDir, "mcp-pins.json")}
+		}
+	}
+	return d.company
+}
+
+func (d *Daemon) companyCatalog() ipc.Response {
+	data, _ := json.Marshal(d.Company().List())
+	return ipc.Response{Catalog: data}
+}
+
+// callCompanyTool decides a call (rebuilt from the server, tool and
+// arguments, keeping only the caller's agent, session and directory) and
+// forwards it when allowed.
+func (d *Daemon) callCompanyTool(ctx context.Context, req ipc.Request) ipc.Response {
+	if req.Server == "" || req.MCPTool == "" || strings.Contains(req.Server, gateway.Sep) {
+		return ipc.Response{Error: "call_tool needs a server and a tool"}
+	}
+	var agent event.Agent = event.AgentMCP
+	session, cwd := "", ""
+	if req.ToolCall != nil {
+		agent, session, cwd = req.ToolCall.Agent, req.ToolCall.SessionID, req.ToolCall.Cwd
+	}
+	tc := gateway.MCPToolCall(agent, session, cwd, req.Server, req.MCPTool, req.Args)
+	dec := d.Decide(ctx, tc)
+	if dec.Outcome != event.OutcomeAllow {
+		return ipc.Response{Decision: &dec}
+	}
+	res, err := d.Company().Call(ctx, req.Server, req.MCPTool, req.Args)
+	if err != nil {
+		return ipc.Response{Decision: &dec, Error: err.Error()}
+	}
+	data, _ := json.Marshal(res)
+	return ipc.Response{Decision: &dec, Result: data}
+}

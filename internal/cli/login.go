@@ -12,6 +12,7 @@ import (
 
 	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/daemon"
+	"github.com/EfraHdz-git/owlid/internal/gateway"
 	"github.com/EfraHdz-git/owlid/internal/hubclient"
 	"github.com/EfraHdz-git/owlid/internal/notify"
 	"github.com/EfraHdz-git/owlid/internal/paths"
@@ -113,6 +114,7 @@ func hubChannel(ctx context.Context, d *daemon.Daemon, dir string, store *audit.
 	c.UseTrust(t)
 	d.SetHub(c)
 	go c.Run(ctx, log, d.ResolveFromHub)
+	go c.WatchCatalog(ctx, log, func(cat gateway.CompanyCatalog) { d.Company().Apply(ctx, cat) })
 	c.ReportAudit(ctx, store, log)
 	log.Info("connected to hub", "url", link.URL, "user", link.User, "device", link.DeviceID)
 	return notify.Named{Name: "hub", Channel: c}, true
