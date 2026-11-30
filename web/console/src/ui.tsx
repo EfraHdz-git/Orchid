@@ -1,5 +1,5 @@
 // Shared UI primitives: line icons (no emoji), pills, cards, drawer, states.
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 
 const paths: Record<string, string> = {
   overview: "M3 13h8V3H3zM13 21h8V11h-8zM3 21h8v-6H3zM13 3v6h8V3z",
@@ -42,20 +42,40 @@ export function Empty({ children }: { children: ReactNode }) {
 
 export function ErrorNote({ error }: { error: unknown }) {
   if (!error) return null;
-  return <p className="err">{error instanceof Error ? error.message : String(error)}</p>;
+  return <p className="err" role="alert">{sentence(error instanceof Error ? error.message : String(error))}</p>;
+}
+
+// sentence capitalizes a server message and ends it with a period.
+export function sentence(m: string): string {
+  m = m.trim();
+  if (!m) return m;
+  m = m[0].toUpperCase() + m.slice(1);
+  return /[.!?]$/.test(m) ? m : m + ".";
+}
+
+// LinkButton is a link styled as a button (never a button inside a link).
+export function LinkButton({ href, primary, children }: { href: string; primary?: boolean; children: ReactNode }) {
+  return <a className={`button ${primary ? "primary" : ""}`} href={href}>{children}</a>;
 }
 
 // Drawer is the right-side panel for details and forms (no modals).
 export function Drawer({ title, open, onClose, children }: { title: string; open: boolean; onClose: () => void; children: ReactNode }) {
+  const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
+  useEffect(() => {
+    if (!open) return;
+    const back = document.activeElement as HTMLElement | null;
+    panel.current?.focus();
+    return () => back?.focus?.();
+  }, [open]);
   return (
     <>
       <div className={`scrim ${open ? "open" : ""}`} onClick={onClose} />
-      <aside className={`drawer ${open ? "open" : ""}`} aria-hidden={!open}>
+      <aside ref={panel} tabIndex={-1} className={`drawer ${open ? "open" : ""}`} role="dialog" aria-modal="true" aria-label={title} aria-hidden={!open} inert={!open}>
         <div className="drawer-head">
           <h2>{title}</h2>
           <button className="ghost icon" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
@@ -77,4 +97,4 @@ export function Fields({ rows }: { rows: [string, ReactNode][] }) {
 }
 
 export const tierTone = (t: string) => ({ critical: "deny", high: "deny", medium: "ask", low: "park" })[t] ?? "";
-export const statusTone = (s: string) => ({ approved: "allow", denied: "deny", open: "ask", expired: "muted", closed: "muted" })[s] ?? "";
+export const statusTone = (s: string) => ({ approved: "allow", denied: "deny", open: "accent", expired: "muted", closed: "muted" })[s] ?? "";

@@ -255,8 +255,13 @@ func (s *Store) expire(ctx context.Context) {
 }
 
 func (s *Store) queryRequests(ctx context.Context, where string, args ...any) ([]*Request, error) {
+	return s.queryRequestsOrdered(ctx, where, "ORDER BY created", args...)
+}
+
+// queryRequestsOrdered is queryRequests with its own ORDER BY / LIMIT tail.
+func (s *Store) queryRequestsOrdered(ctx context.Context, where, tail string, args ...any) ([]*Request, error) {
 	s.expire(ctx)
-	rows, err := s.db.QueryContext(ctx, `SELECT `+requestCols+` FROM requests WHERE `+where+` ORDER BY created`, args...)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+requestCols+` FROM requests WHERE `+where+` `+tail, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -290,7 +295,7 @@ func (s *Store) Inbox(ctx context.Context, u *User) ([]*Request, error) {
 
 // Recent lists the latest requests involving u (owned or decided).
 func (s *Store) Recent(ctx context.Context, u *User, limit int) ([]*Request, error) {
-	return s.queryRequests(ctx, `status!='open' AND (owner_id=? OR decided_by=?) AND created>? LIMIT ?`,
+	return s.queryRequestsOrdered(ctx, `status!='open' AND (owner_id=? OR decided_by=?) AND created>?`, `ORDER BY created DESC LIMIT ?`,
 		u.ID, u.Name, s.now().Add(-7*24*time.Hour).Unix(), limit)
 }
 

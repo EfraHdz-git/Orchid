@@ -156,11 +156,14 @@ func (s *Server) consoleSetNotifications(w http.ResponseWriter, r *http.Request)
 	}
 	if n.Webhook.URL != "" {
 		if err := validCallback(n.Webhook.URL, s.cfg.AllowPrivateWebhooks); err != nil {
-			fail(w, http.StatusBadRequest, "webhook: "+err.Error())
+			fail(w, http.StatusBadRequest, "The webhook URL must be a full https:// address.")
 			return
 		}
 	}
 	n.Webhook.Secret = old.Webhook.Secret
+	if n.Webhook.URL == "" { // removing the webhook drops its secret too
+		n.Webhook = Webhook{MinRisk: n.Webhook.MinRisk}
+	}
 	fresh := ""
 	if n.Webhook.URL != "" && (n.Webhook.Secret == "" || in.RotateSecret) {
 		fresh = newWebhookSecret()

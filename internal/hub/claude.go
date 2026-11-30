@@ -79,7 +79,14 @@ func (s *Server) fireRoutine(ctx context.Context, u *User, text string) error {
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(res.Body, 512))
-		return fmt.Errorf("the Claude API refused the routine (%d): %s", res.StatusCode, msg)
+		s.log.Warn("claude routine refused", "user", u.Name, "status", res.StatusCode, "body", string(msg))
+		switch res.StatusCode {
+		case http.StatusUnauthorized, http.StatusForbidden:
+			return errors.New("claude rejected the token: check the routine id and token, or create a new token on the routine page")
+		case http.StatusNotFound:
+			return errors.New("claude does not know that routine id: copy it again from the routine page")
+		}
+		return fmt.Errorf("claude did not accept the alert (HTTP %d); try again later", res.StatusCode)
 	}
 	return nil
 }

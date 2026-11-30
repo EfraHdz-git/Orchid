@@ -36,18 +36,26 @@ function ClaudeSetup({ me, connected, reload }: { me: string; connected: boolean
   const [token, setToken] = useState("");
   const [note, setNote] = useState("");
   const [err, setErr] = useState<unknown>();
-  const call = async (body: object, done: string) => {
-    try { await post(`/api/console/people/${me}/claude`, body); setNote(done); setErr(undefined); setToken(""); reload(); }
-    catch (e) { setErr(e); setNote(""); }
+  const [busy, setBusy] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState(false);
+  const call = async (body: object, working: string, done: string) => {
+    setBusy(working); setNote(""); setErr(undefined);
+    try { await post(`/api/console/people/${me}/claude`, body); setNote(done); setToken(""); setConfirmRemove(false); reload(); }
+    catch (e) { setErr(e); }
+    finally { setBusy(""); }
   };
+  const bad = routine && !routine.trim().startsWith("trig_") ? "The routine id starts with trig_."
+    : token && !token.trim().startsWith("sk-ant-") ? "The token starts with sk-ant-." : "";
   return (
     <div className="card">
       {connected ? (
         <div className="banner">
           <span><Pill tone="allow">connected</Pill> Requests you can decide fire your routine.</span>
           <span className="toolbar" style={{ margin: 0 }}>
-            <button onClick={() => call({ test: true }, "Test sent: Claude should notify you in a minute.")}>Send a test</button>
-            <button className="danger" onClick={() => call({ clear: true }, "Removed.")}>Remove</button>
+            <button disabled={!!busy} onClick={() => call({ test: true }, "Sending a test...", "Test sent: Claude should notify you in a minute.")}>Send a test</button>
+            {confirmRemove
+              ? <><button className="danger" disabled={!!busy} onClick={() => call({ clear: true }, "Removing...", "Removed.")}>Yes, remove</button><button onClick={() => setConfirmRemove(false)}>Keep</button></>
+              : <button className="danger" onClick={() => setConfirmRemove(true)}>Remove</button>}
           </span>
         </div>
       ) : (
@@ -58,9 +66,11 @@ function ClaudeSetup({ me, connected, reload }: { me: string; connected: boolean
           </p>
           <label>Routine id<input value={routine} onChange={(e) => setRoutine(e.target.value)} placeholder="trig_..." /></label>
           <label>Token<input type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="sk-ant-..." /></label>
-          <button className="primary" disabled={!routine || !token} onClick={() => call({ routine, token }, "Connected. Send a test to check it.")}>Connect Claude</button>
+          {bad && <p className="err" style={{ margin: 0 }}>{bad}</p>}
+          <button className="primary" disabled={!routine || !token || !!bad || !!busy} onClick={() => call({ routine, token }, "Connecting...", "Connected. Send a test to check it.")}>Connect Claude</button>
         </div>
       )}
+      {busy && <p className="count">{busy}</p>}
       {note && <p className="ok">{note}</p>}
       <ErrorNote error={err} />
     </div>
@@ -95,6 +105,7 @@ export function NotificationsPage() {
   };
 
   if (!data) return <><h1>Notifications</h1><ErrorNote error={error} /><Empty>Loading...</Empty></>;
+  const dirty = hook.url.trim() !== data.webhook.url || hook.min_risk !== (data.webhook.min_risk || "low");
   const mine = data.people.find((p) => p.name === o?.me.name);
   const off = channels.every((c) => !data[c.id]) && !data.webhook.enabled;
   return (
@@ -111,7 +122,7 @@ export function NotificationsPage() {
                 <td><strong>{c.name}</strong><div className="count">{c.what}</div>
                   {c.id === "whatsapp" && !data.available.whatsapp && <div className="err">WhatsApp is not configured on this hub (hub.yaml).</div>}
                 </td>
-                <td className="num"><Switch label={c.name} on={data[c.id]} disabled={!isAdmin} onChange={(v) => save({ [c.id]: v } as Partial<Notifications>)} /></td>
+                <td className="num"><Switch label={c.name} on={data[c.id] && (c.id !== "whatsapp" || data.available.whatsapp)} disabled={!isAdmin || (c.id === "whatsapp" && !data.available.whatsapp)} onChange={(v) => save({ [c.id]: v } as Partial<Notifications>)} /></td>
               </tr>
             ))}
             <tr>
@@ -127,11 +138,13 @@ export function NotificationsPage() {
           <label>Webhook URL (https)<input value={hook.url} onChange={(e) => setHook({ ...hook, url: e.target.value })} placeholder="https://hooks.example.com/owlid" /></label>
           <label>Only requests at or above<select value={hook.min_risk} onChange={(e) => setHook({ ...hook, min_risk: e.target.value })}>{risks.map((r) => <option key={r}>{r}</option>)}</select></label>
           <div className="toolbar" style={{ margin: 0 }}>
-            <button className="primary" disabled={!hook.url} onClick={() => save({ webhook: { ...data.webhook, ...hook } })}>Save webhook</button>
-            {data.has_secret && <button onClick={sendTest}>Send a test</button>}
-            {data.has_secret && <button onClick={() => save({ webhook: { ...data.webhook, ...hook } }, true)}>New secret</button>}
+            <button className="primary" disabled={!hook.url || !dirty} onClick={() => save({ webhook: { ...data.webhook, ...hook } })}>Save webhook</button>
+            {data.has_secret && <button disabled={dirty} title={dirty ? "Save the webhook first" : undefined} onClick={sendTest}>Send a test</button>}
+            {data.has_secret && <button disabled={dirty} onClick={() => save({ webhook: { ...data.webhook, ...hook } }, true)}>New secret</button>}
+            {data.webhook.url && <button className="danger" onClick={() => { setSecret(""); setTest(""); save({ webhook: { enabled: false, url: "", min_risk: hook.min_risk } }); }}>Remove webhook</button>}
             {test && <span className="count">{test}</span>}
           </div>
+          {data.has_secret && !data.webhook.enabled && !dirty && <p className="count" style={{ margin: 0 }}>Saved. Turn it on with the Company webhook switch above.</p>}
           {secret && <Secret value={secret} />}
         </div>
       )}

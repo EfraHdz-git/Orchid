@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useLoad } from "../App";
 import { ago, duration, viaLabel, type Req } from "../api";
-import { Drawer, Empty, ErrorNote, Fields, Pill, statusTone, tierTone } from "../ui";
+import { Drawer, Empty, ErrorNote, Fields, Pill, statusTone, tierTone, LinkButton } from "../ui";
 
 export function RequestsPage() {
   const [q, setQ] = useState("");
@@ -70,7 +70,7 @@ export function RequestsPage() {
               ["Request id", <span className="mono">{sel.id}</span>],
             ]} />
             {sel.status === "open" && (
-              <p style={{ marginTop: 18 }}><a href={`/r/${sel.id}`}><button className="primary">Open to decide</button></a></p>
+              <p style={{ marginTop: 18 }}><LinkButton href={`/r/${sel.id}`} primary>Open to decide</LinkButton></p>
             )}
           </>
         )}
