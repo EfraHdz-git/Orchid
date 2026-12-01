@@ -15,3 +15,6 @@ coverage.*
 .env
 *.db
 *.db-journal
+
+# Evaluation data built from a developer's own history (their commands)
+/eval/data/
