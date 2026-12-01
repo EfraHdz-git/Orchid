@@ -144,6 +144,28 @@ func (s *Store) VerifyApproval(dec hub.Decision, req approval.Request, requester
 	return s.verify(cred, hub.ApprovalChallenge(req.ID, action, hub.ActionDigest(req), nonce), ev.Assertion)
 }
 
+// VerifyBundle checks that an admin of the pinned roster signed exactly
+// these bundle bytes with their passkey.
+func (s *Store) VerifyBundle(signed []byte, signer string, a *hub.Assertion) error {
+	s.mu.Lock()
+	roster := s.roster
+	s.mu.Unlock()
+	switch {
+	case roster == nil:
+		return errors.New("no trusted team roster yet")
+	case a == nil || len(signed) == 0:
+		return errors.New("not signed")
+	}
+	who, cred, ok := find(roster, a.CredentialID)
+	if !ok || !strings.EqualFold(who.User, signer) || who.Role != "admin" {
+		return fmt.Errorf("not signed by an admin of the trusted roster (%s)", signer)
+	}
+	return s.verify(cred, hub.BundleChallenge(signed), *a)
+}
+
+// Origin is the hub origin the roster and signatures are bound to.
+func (s *Store) Origin() string { return s.origin }
+
 func find(r *hub.Roster, credID string) (hub.RosterEntry, hub.RosterCred, bool) {
 	for _, e := range r.Entries {
 		for _, c := range e.Credentials {

@@ -24,7 +24,7 @@ func TestContextBundles(t *testing.T) {
 	junior.Post("/api/console/bundles", map[string]any{"name": "deploy", "title": "Deploy", "kind": "skill", "content": "1. build", "reason": "we keep asking"}, 200)
 	junior.Post("/api/console/bundles", map[string]any{"name": "Bad Name", "kind": "rules", "content": "x"}, 400)
 	junior.Post("/api/console/bundles", map[string]any{"name": "x", "kind": "other", "content": "x"}, 400)
-	junior.Post("/api/console/bundles/deploy/publish", map[string]any{"min_role": "junior", "classification": "internal", "content": "1. build"}, 403)
+	junior.Post("/api/console/bundles/deploy/publish/begin", map[string]any{"min_role": "junior", "classification": "internal", "content": "1. build"}, 403)
 	waitFor(func() bool { return hook.count() == 1 })
 
 	pull := func(d *hubtest.Device) (int, []hub.DeviceBundle) {
@@ -39,21 +39,28 @@ func TestContextBundles(t *testing.T) {
 	if _, got := pull(jd); len(got) != 0 {
 		t.Fatalf("pending bundles reach nobody: %+v", got)
 	}
-	// Published for seniors and up, edited by the admin on the way.
-	admin.Post("/api/console/bundles/deploy/publish", map[string]any{"title": "Deploy to EC2", "min_role": "senior",
-		"classification": "internal", "content": "1. build\n2. copy", "agents": []string{"claude-code", "bogus"}}, 200)
+	edit := map[string]any{"title": "Deploy to EC2", "min_role": "senior", "classification": "internal",
+		"content": "1. build\n2. copy", "agents": []string{"claude-code", "bogus"}}
+	admin.PublishBundle("deploy", edit, 200)
 	waitFor(func() bool { return hook.count() == 2 })
 	if v, got := pull(jd); len(got) != 0 || v == 0 {
 		t.Fatalf("juniors do not get a seniors' bundle: %+v", got)
 	}
 	v, got := pull(sd)
-	if len(got) != 1 || got[0].Content != "1. build\n2. copy" || got[0].Revision != 1 || strings.Join(got[0].Agents, ",") != "claude-code" {
-		t.Fatalf("senior: %+v", got)
+	var f hub.SignedBundleForm
+	if len(got) == 1 {
+		_ = json.Unmarshal(got[0].Signed, &f)
+	}
+	if len(got) != 1 || f.Content != "1. build\n2. copy" || f.Revision != 1 || strings.Join(f.Agents, ",") != "claude-code" ||
+		got[0].Signer != "ad" || got[0].Assertion == nil || f.Hub != e.Public {
+		t.Fatalf("seniors get the admin-signed form: %+v %+v", got, f)
 	}
 	sd.Call(http.MethodGet, "/device/v1/context?known="+strconv.Itoa(v), nil, 204)
-	// A double click changes nothing and tells nobody.
-	admin.Post("/api/console/bundles/deploy/publish", map[string]any{"title": "Deploy to EC2", "min_role": "senior",
-		"classification": "internal", "content": "1. build\n2. copy", "agents": []string{"claude-code"}}, 200)
+	// A double click needs no signature and tells nobody.
+	edit["agents"] = []string{"claude-code"}
+	if r := admin.PublishBundle("deploy", edit, 200); string(r["unchanged"]) != "true" {
+		t.Fatalf("an unchanged publish needs no signature: %v", r)
+	}
 	sd.Call(http.MethodGet, "/device/v1/context?known="+strconv.Itoa(v), nil, 204)
 	// Removing it withdraws it from every device.
 	admin.Post("/api/console/bundles/deploy/remove", map[string]any{}, 200)

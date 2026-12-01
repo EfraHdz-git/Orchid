@@ -2,11 +2,11 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -89,57 +89,6 @@ func (s *Server) consoleSuggestBundle(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, b)
 }
 
-// consolePublishBundle approves (or updates) a bundle: the admin may edit
-// it, and chooses who receives it.
-func (s *Server) consolePublishBundle(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.requireAdmin(w, r)
-	if !ok {
-		return
-	}
-	b, err := s.store.BundleByName(r.Context(), r.PathValue("name"))
-	if err != nil {
-		fail(w, http.StatusNotFound, "no such bundle")
-		return
-	}
-	var in Bundle
-	if decode(r, &in) != nil {
-		fail(w, http.StatusBadRequest, "bad request")
-		return
-	}
-	in.Agents = slices.DeleteFunc(in.Agents, func(a string) bool { return !slices.Contains(bundleAgents, a) })
-	switch {
-	case !slices.Contains(Roles, in.MinRole):
-		fail(w, http.StatusBadRequest, "choose the lowest role that receives it")
-		return
-	case !slices.Contains(classifications, in.Classification):
-		fail(w, http.StatusBadRequest, "classification must be public, internal or confidential")
-		return
-	case strings.TrimSpace(in.Content) == "" || len(in.Content) > maxBundle:
-		fail(w, http.StatusBadRequest, "content is required (up to 64 KB of Markdown)")
-		return
-	}
-	next := *b
-	next.Title, next.Description, next.Content = strings.TrimSpace(in.Title), strings.TrimSpace(in.Description), in.Content
-	next.MinRole, next.Classification, next.Agents = in.MinRole, in.Classification, in.Agents
-	if next.Title == "" {
-		next.Title = next.Name
-	}
-	first := b.Status != CatalogActive
-	if !first && sameJSON([]any{b.Title, b.Description, b.Content, b.MinRole, b.Classification, b.Agents},
-		[]any{next.Title, next.Description, next.Content, next.MinRole, next.Classification, next.Agents}) {
-		writeJSON(w, b) // unchanged (a double click): nobody is told again
-		return
-	}
-	next.Status, next.DecidedBy, next.Note, next.Revision = CatalogActive, u.Name, strings.TrimSpace(in.Note), b.Revision+1
-	if err := s.store.SaveBundle(r.Context(), &next); err != nil {
-		fail(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	s.log.Info("bundle published", "bundle", next.Name, "revision", next.Revision, "by", u.Name)
-	go s.bundlePublished(context.WithoutCancel(r.Context()), &next, first)
-	writeJSON(w, next)
-}
-
 func (s *Server) consoleBundleStatus(status string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		u, ok := s.requireAdmin(w, r)
@@ -173,16 +122,14 @@ func (s *Server) consoleBundleStatus(status string) http.HandlerFunc {
 	}
 }
 
-// DeviceBundle is what a device writes into its agents' files.
+// DeviceBundle is what a device receives: the admin-signed form (the only
+// part it writes), who signed it and the passkey assertion.
 type DeviceBundle struct {
-	Name           string   `json:"name"`
-	Title          string   `json:"title"`
-	Description    string   `json:"description"`
-	Kind           string   `json:"kind"`
-	Content        string   `json:"content"`
-	Classification string   `json:"classification"`
-	Agents         []string `json:"agents,omitempty"`
-	Revision       int      `json:"revision"`
+	Name      string          `json:"name"`
+	Revision  int             `json:"revision"`
+	Signed    json.RawMessage `json:"signed"`
+	Signer    string          `json:"signer"`
+	Assertion *Assertion      `json:"assertion"`
 }
 
 // deviceContext returns the bundles the device owner receives;
@@ -206,8 +153,8 @@ func (s *Server) deviceContext(w http.ResponseWriter, r *http.Request) {
 	}
 	out := []DeviceBundle{}
 	for _, b := range all {
-		if b.For(owner.Role) {
-			out = append(out, DeviceBundle{b.Name, b.Title, b.Description, b.Kind, b.Content, b.Classification, b.Agents, b.Revision})
+		if b.For(owner.Role) && b.Signed != nil {
+			out = append(out, DeviceBundle{b.Name, b.Revision, b.Signed, b.Signer, b.Assertion})
 		}
 	}
 	writeJSON(w, map[string]any{"version": v, "bundles": out})

@@ -46,6 +46,10 @@ type Bundle struct {
 	Note        string    `json:"note,omitempty"`
 	Created     time.Time `json:"created"`
 	Updated     time.Time `json:"updated"`
+	// Signed is the admin-signed form of the published revision.
+	Signed    json.RawMessage `json:"signed,omitempty"`
+	Signer    string          `json:"signer,omitempty"`
+	Assertion *Assertion      `json:"assertion,omitempty"`
 }
 
 // For reports whether a role receives the bundle.

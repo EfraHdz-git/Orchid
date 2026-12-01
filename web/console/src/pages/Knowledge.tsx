@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLoad } from "../App";
 import { ago, post, type Bundle, type Bundles } from "../api";
 import { Markdown } from "../md";
+import { signWithPasskey } from "../passkey";
 import { Drawer, Empty, ErrorNote, Fields, LinkButton, Pill } from "../ui";
 
 // Company knowledge: rules and skills the company gives everyone's agents.
@@ -25,6 +26,20 @@ function Editor({ b, admin, done }: { b?: Bundle; admin: boolean; done: () => vo
       classification: b.classification, agents: b.agents ?? [], note: "" });
   }, [b]);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  // publish signs the exact revision with the admin's passkey; devices
+  // verify that signature before writing anything into agents' files.
+  const publish = async () => {
+    setBusy(true);
+    try {
+      const begin = await post<{ unchanged?: boolean; ceremony?: string; options?: Parameters<typeof signWithPasskey>[0] }>(`/api/console/bundles/${b!.name}/publish/begin`, f);
+      if (!begin.unchanged) {
+        const assertion = await signWithPasskey(begin.options!);
+        await post(`/api/console/bundles/${b!.name}/publish/finish?ceremony=${encodeURIComponent(begin.ceremony!)}`, assertion);
+      }
+      setErr(undefined); done();
+    } catch (e) { setErr(e instanceof DOMException ? new Error("the passkey signature was cancelled") : e); }
+    finally { setBusy(false); }
+  };
   const save = async (path: string, body: object) => {
     setBusy(true);
     try { await post(path, body); setErr(undefined); done(); } catch (e) { setErr(e); } finally { setBusy(false); }
@@ -53,10 +68,12 @@ function Editor({ b, admin, done }: { b?: Bundle; admin: boolean; done: () => vo
       )}
       <div className="toolbar" style={{ margin: 0 }}>
         {!b && <button className="primary" disabled={busy || !f.name || !f.content.trim()} onClick={() => save("/api/console/bundles", f)}>{admin ? "Save draft" : "Submit for approval"}</button>}
-        {publishing && <button className="primary" disabled={busy || !f.content.trim()} onClick={() => save(`/api/console/bundles/${b!.name}/publish`, f)}>{b!.status === "active" ? "Save and publish" : "Approve and publish"}</button>}
+        {publishing && <button className="primary" disabled={busy || !f.content.trim()} onClick={publish}>{b!.status === "active" ? "Sign and publish" : "Approve, sign and publish"}</button>}
         {publishing && b!.status === "pending" && <button className="danger" disabled={busy} onClick={() => save(`/api/console/bundles/${b!.name}/reject`, { note: f.note })}>Reject</button>}
         {publishing && b!.status === "active" && <button className="danger" disabled={busy} onClick={() => save(`/api/console/bundles/${b!.name}/remove`, { note: f.note })}>Remove</button>}
       </div>
+      {publishing && <p className="count" style={{ margin: 0 }}>Publishing asks for your passkey: devices only write knowledge an admin signed, so a compromised hub cannot change what agents are told.</p>}
+      {busy && publishing && <p className="count" style={{ margin: 0 }}>Waiting for your passkey...</p>}
       {f.content.trim() && <><h2>Preview</h2><div className="card"><Markdown source={f.content} /></div></>}
       <ErrorNote error={err} />
     </div>
