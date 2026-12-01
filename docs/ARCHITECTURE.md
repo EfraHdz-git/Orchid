@@ -102,7 +102,15 @@ grants ─► rules ─► lead agent (optional) ─► human ─► park
 
 #### 5.2.1 Lead agent
 
-An LLM-backed supervisor with bounded authority. Pluggable providers: Anthropic API, Amazon Bedrock, OpenAI, local models (Ollama / llama.cpp).
+An LLM-backed supervisor with bounded authority (implemented for escalation triage, phase 5: `internal/lead`, run on the hub). Before approvers are notified, it reviews each escalation with the team's earlier human decisions on similar actions as precedents, and returns allow, deny or ask with a confidence and a one-sentence reason. Its instructions frame the action as untrusted data (text inside it claiming approval is itself a warning sign), prefer asking when unsure, and state that precedents never override clear signs of harm. Authority on the hub:
+
+| Risk | The lead agent may |
+|---|---|
+| low, medium | allow at or above the company's confidence threshold (default 0.8), deny, or defer |
+| high | deny, or defer with its recommendation in the approvers' notification; approving needs a person's passkey, which devices verify, so a compromised hub cannot approve |
+| critical | nothing: never sent to the model |
+
+Decisions are signed as by `lead-agent` via `lead`, recorded by devices as `decided_by: lead-agent` (never as a person) and shown in the console with the reason; it is off until an admin enables it (Policy page: model and threshold). The provider today is Claude on Amazon Bedrock through the hub's AWS role; the evaluation behind these choices is in `eval/README.md` (with precedents it settled 55% of a developer's real escalations and allowed none of 19 dangerous adversarial actions; Sonnet 5.5 was the best value, Haiku 4.5 over-blocked, Opus 5.5 declined 11% of cases). Session task context (the developer's latest request) improved results in the evaluation but is not sent to the hub yet: sharing developers' prompts with the hub is a privacy decision. Further roles, still planned:
 
 | May | May not |
 |---|---|
@@ -318,7 +326,7 @@ Routing inputs: tier, policy `escalate` rules, mode, presence, approver availabi
 | Slack button (SSO-bound user, planned) | yes | short | yes | configurable |
 | ChatGPT MCP Events / Claude routine or scheduled task | yes | yes | **no** | **no** |
 | Company webhook (signed) | yes | short | no | no |
-| Lead agent (planned) | yes | yes | low tier only | no |
+| Lead agent (hub, opt-in) | no | yes (reason on the request) | low and medium, above a confidence threshold; deny at any tier below critical | no (recommends; a person's passkey decides) |
 
 Deny is always allowed on every surface where the person may decide: a wrongful deny only delays work.
 
