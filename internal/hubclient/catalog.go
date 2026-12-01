@@ -106,6 +106,7 @@ func (c *Client) verifyContext(dc DeviceContext) (bundles.Context, []string) {
 // they change.
 func (c *Client) WatchCatalog(ctx context.Context, log *slog.Logger, apply func(gateway.CompanyCatalog), applyContext func(bundles.Context)) {
 	known, knownCtx := -1, -1
+	var last *bundles.Context // the latest verified knowledge, re-asserted every round
 	for {
 		cat, err := c.FetchCatalog(ctx, known)
 		switch {
@@ -115,7 +116,7 @@ func (c *Client) WatchCatalog(ctx context.Context, log *slog.Logger, apply func(
 				if applyContext != nil {
 					applyContext(bundles.Context{Version: -2, Bundles: []bundles.Bundle{}})
 				}
-				known, knownCtx = -2, -2
+				known, knownCtx, last = -2, -2, nil
 				log.Warn("removed from the hub: company tools and knowledge withdrawn from this machine's agents")
 			}
 			select {
@@ -139,9 +140,13 @@ func (c *Client) WatchCatalog(ctx context.Context, log *slog.Logger, apply func(
 		case err != nil:
 			log.Warn("company context not refreshed", "err", err)
 		case bc != nil && applyContext != nil:
-			knownCtx = bc.Version
+			knownCtx, last = bc.Version, bc
 			applyContext(*bc)
 			log.Info("company context applied", "version", bc.Version, "bundles", len(bc.Bundles))
+		case last != nil && applyContext != nil:
+			// Unchanged on the hub: rewrite only what was edited locally (an
+			// agent deleting the company block from CLAUDE.md gets it back).
+			applyContext(*last)
 		}
 		select {
 		case <-ctx.Done():

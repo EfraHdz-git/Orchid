@@ -123,6 +123,14 @@ func TestPhase4ExitNewDeveloperAndOffboarding(t *testing.T) {
 		t.Fatalf("junior guardrails apply: %+v", dec)
 	}
 
+	// An agent deleting the company block from CLAUDE.md gets it back.
+	if err := os.WriteFile(claudeMD, []byte("# my notes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	eventually("company rules re-asserted", func() bool {
+		return strings.Contains(rules(), "Use Secrets Manager.") && strings.HasPrefix(rules(), "# my notes")
+	})
+
 	// Offboarding: one action in the console.
 	admin.Post("/api/console/people/nd/remove", map[string]any{}, 200)
 	eventually("company tools withdrawn", func() bool { return len(tools()) == 0 })
