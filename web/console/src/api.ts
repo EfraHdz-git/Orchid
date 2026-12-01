@@ -106,6 +106,14 @@ export interface CatalogServer {
 
 export interface Catalog { servers: CatalogServer[]; can_manage: boolean; version: number }
 
+export interface Bundle {
+  name: string; title: string; description: string; kind: "rules" | "skill"; content: string; min_role: string;
+  classification: string; agents?: string[]; status: string; revision: number; submitted_by: string; reason?: string;
+  decided_by?: string; note?: string; created: string; updated: string; mine: boolean;
+}
+
+export interface Bundles { bundles: Bundle[]; can_manage: boolean; agents: string[] }
+
 export const viaLabel: Record<string, string> = {
   passkey: "Passkey",
   whatsapp: "WhatsApp",
