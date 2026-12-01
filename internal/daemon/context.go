@@ -7,13 +7,28 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/EfraHdz-git/owlid/internal/bundles"
+	"github.com/EfraHdz-git/owlid/internal/ipc"
 )
+
+var contextMu sync.Mutex
+
+// companyContext serves the bundles to gateways (MCP prompts and search).
+func (d *Daemon) companyContext() ipc.Response {
+	contextMu.Lock()
+	defer contextMu.Unlock()
+	data, _ := json.Marshal(d.context)
+	return ipc.Response{Context: data}
+}
 
 // ApplyContext writes the company's rules and skills into the installed
 // agents' own files and tells the developer what is new.
 func (d *Daemon) ApplyContext(_ context.Context, bc bundles.Context) {
+	contextMu.Lock()
+	d.context = bc
+	contextMu.Unlock()
 	// OWLID_AGENT_HOME points a demo or test daemon at its own agent folders.
 	home := os.Getenv("OWLID_AGENT_HOME")
 	if home == "" {

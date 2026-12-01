@@ -17,6 +17,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/EfraHdz-git/owlid/internal/audit"
+	"github.com/EfraHdz-git/owlid/internal/bundles"
 	"github.com/EfraHdz-git/owlid/internal/daemon"
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/gateway"
@@ -33,6 +34,11 @@ func (h handlerSource) Listing(ctx context.Context) (*gateway.CompanyListing, er
 	var l gateway.CompanyListing
 	err := json.Unmarshal(h.d.Handle(ctx, ipc.Request{Type: ipc.TypeCatalog}).Catalog, &l)
 	return &l, err
+}
+
+func (h handlerSource) Knowledge(ctx context.Context) (*bundles.Context, error) {
+	var bc bundles.Context
+	return &bc, json.Unmarshal(h.d.Handle(ctx, ipc.Request{Type: ipc.TypeContext}).Context, &bc)
 }
 
 func (h handlerSource) Call(ctx context.Context, tc *event.ToolCall, server, tool string, args json.RawMessage) (*event.Decision, *mcp.CallToolResult, error) {
@@ -105,6 +111,12 @@ rules:
 	}
 	d.Company().Apply(ctx, *cat)
 	t.Cleanup(d.Company().Close)
+	t.Setenv("OWLID_AGENT_HOME", t.TempDir())
+	d.ApplyContext(ctx, bundles.Context{Version: 3, Bundles: []bundles.Bundle{
+		{Name: "secrets", Title: "Handling secrets", Kind: "rules", Classification: "internal", Revision: 1,
+			Content: "## Secrets\n- Production credentials come from AWS Secrets Manager.\n\n## Logging\n- Never log card numbers."},
+		{Name: "codex-only", Title: "Codex only", Kind: "rules", Content: "x", Agents: []string{"codex"}, Revision: 1},
+	}})
 
 	// The agent's gateway sees only the junior's tools, without any token.
 	g := gateway.New(gateway.Options{Agent: event.AgentClaudeCode, Cwd: home, Company: handlerSource{d}})
@@ -122,8 +134,30 @@ rules:
 		}
 		names = append(names, tl.Name)
 	}
-	if !slices.Equal(names, []string{"github__get_issue"}) {
+	if !slices.Equal(names, []string{"company_context_search", "github__get_issue"}) {
 		t.Fatalf("junior's tools: %v", names)
+	}
+	// Company knowledge: one prompt per bundle for this agent, and search.
+	var prompts []string
+	for p, err := range cs.Prompts(ctx, nil) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		prompts = append(prompts, p.Name)
+	}
+	if !slices.Equal(prompts, []string{"owlid-secrets"}) {
+		t.Fatalf("prompts for claude-code: %v", prompts)
+	}
+	gp, err := cs.GetPrompt(ctx, &mcp.GetPromptParams{Name: "owlid-secrets"})
+	if err != nil || !strings.Contains(gp.Messages[0].Content.(*mcp.TextContent).Text, "AWS Secrets Manager") {
+		t.Fatalf("prompt: %+v %v", gp, err)
+	}
+	sr, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "company_context_search", Arguments: map[string]any{"query": "where do production credentials come from"}})
+	if err != nil || !strings.HasPrefix(sr.Content[0].(*mcp.TextContent).Text, "## Secrets") {
+		t.Fatalf("search must put the Secrets section first: %+v %v", sr, err)
+	}
+	if sr, _ := cs.CallTool(ctx, &mcp.CallToolParams{Name: "company_context_search", Arguments: map[string]any{"query": "issue"}}); !strings.Contains(sr.Content[0].(*mcp.TextContent).Text, "github__get_issue") {
+		t.Fatalf("search covers company tools: %v", sr.Content[0])
 	}
 	listing, _ := json.Marshal(d.Handle(ctx, ipc.Request{Type: ipc.TypeCatalog}))
 	if strings.Contains(string(listing), "company-token") {

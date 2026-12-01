@@ -8,6 +8,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/EfraHdz-git/owlid/internal/bundles"
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/gateway"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
@@ -38,6 +39,19 @@ func (d daemonCompany) Listing(ctx context.Context) (*gateway.CompanyListing, er
 		return nil, err
 	}
 	return &l, nil
+}
+
+// Knowledge returns the company's rules and skills.
+func (d daemonCompany) Knowledge(ctx context.Context) (*bundles.Context, error) {
+	resp, err := d.call(ctx, ipc.Request{Type: ipc.TypeContext}, 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	var bc bundles.Context
+	if err := json.Unmarshal(resp.Context, &bc); err != nil {
+		return nil, err
+	}
+	return &bc, nil
 }
 
 func (d daemonCompany) Call(ctx context.Context, tc *event.ToolCall, server, tool string, args json.RawMessage) (*event.Decision, *mcp.CallToolResult, error) {

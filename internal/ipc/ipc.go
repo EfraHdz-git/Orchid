@@ -32,6 +32,7 @@ const (
 	TypeUI        = "ui"
 	TypeCatalog   = "catalog"   // company MCP tools for a gateway (no credentials)
 	TypeCallTool  = "call_tool" // decide and forward a call to a company MCP server
+	TypeContext   = "context"   // company rules and skills (bundles.Context)
 )
 
 // Request is sent by a client.
@@ -75,6 +76,7 @@ type Response struct {
 	URL       string             `json:"url,omitempty"`         // ui: the local web UI address
 	Catalog   json.RawMessage    `json:"catalog,omitempty"`     // catalog: gateway.CompanyListing
 	Result    json.RawMessage    `json:"tool_result,omitempty"` // call_tool: an mcp.CallToolResult
+	Context   json.RawMessage    `json:"context,omitempty"`     // context: bundles.Context
 	Error     string             `json:"error,omitempty"`
 }
 

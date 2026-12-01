@@ -34,8 +34,12 @@ func (g *Gateway) SyncCompany(ctx context.Context) int {
 		return -1
 	}
 	want := map[string]bool{}
+	var docs []section
 	g.mu.Lock()
 	for _, s := range l.Servers {
+		for _, t := range s.Tools {
+			docs = append(docs, section{source: s.Title + " (company tool)", heading: s.Name + Sep + t.Name, text: t.Description})
+		}
 		if s.NeedsCredential {
 			g.opts.Log.Warn("company mcp server needs your token (console Tools page)", "server", s.Name)
 		}
@@ -57,11 +61,12 @@ func (g *Gateway) SyncCompany(ctx context.Context) int {
 			gone = append(gone, name)
 		}
 	}
-	g.companyTools = want
+	g.companyTools, g.companyDocs = want, docs
 	g.mu.Unlock()
 	if len(gone) > 0 {
 		g.server.RemoveTools(gone...)
 	}
+	g.syncKnowledge(ctx)
 	return l.Version
 }
 
@@ -89,6 +94,8 @@ func (g *Gateway) watchCompany(ctx context.Context, version int) {
 		l, err := g.opts.Company.Listing(ctx)
 		if err == nil && l.Version != version {
 			version = g.SyncCompany(ctx)
+		} else {
+			g.syncKnowledge(ctx)
 		}
 	}
 }

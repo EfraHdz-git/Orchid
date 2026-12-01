@@ -19,6 +19,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/EfraHdz-git/owlid/internal/adapter/argx"
+	"github.com/EfraHdz-git/owlid/internal/bundles"
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/version"
 )
@@ -59,6 +60,11 @@ type Gateway struct {
 	// company servers by name, and the gateway names of their tools
 	company      map[string]bool
 	companyTools map[string]bool
+	// company knowledge: prompt names, bundles and tool sections for search
+	prompts          map[string]bool
+	knowledgeVersion int
+	knowledge        []bundles.Bundle
+	companyDocs      []section
 }
 
 type upstream struct {
@@ -348,6 +354,7 @@ func (g *Gateway) Serve(ctx context.Context, t mcp.Transport) error {
 	if g.opts.Company != nil {
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
+		g.addSearchTool()
 		go g.watchCompany(ctx, g.SyncCompany(ctx))
 	}
 	return g.server.Run(ctx, t)
