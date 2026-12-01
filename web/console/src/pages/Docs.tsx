@@ -10,7 +10,7 @@ import { Empty, ErrorNote, Icon, Pill } from "../ui";
 const authText: Record<string, string> = {
   none: "No credentials needed.",
   shared: "Uses the company's credentials, held by Owlid. You do not need a token.",
-  personal: "Uses your own token, held encrypted by Owlid. Add it once on the Tools page.",
+  personal: "Uses your own token, held encrypted by Owlid.",
 };
 
 function fromPath(): string {
@@ -38,13 +38,21 @@ function Code({ children, label }: { children: string; label?: string }) {
 }
 
 type Param = { name: string; type: string; required: boolean; description: string };
+type Schema = { type?: string | string[]; description?: string; enum?: unknown[]; items?: Schema; anyOf?: Schema[]; oneOf?: Schema[] };
+
+// typeOf describes a JSON schema type: "string", "string[]", "string | string[]".
+function typeOf(p: Schema): string {
+  const alt = p.anyOf ?? p.oneOf;
+  if (alt?.length) return alt.map(typeOf).join(" | ");
+  const t = Array.isArray(p.type) ? p.type.join(" | ") : p.type;
+  if (t === "array") return (p.items ? typeOf(p.items) : "any") + "[]";
+  return (t ?? "any") + (p.enum ? ` (${p.enum.join(", ")})` : "");
+}
 
 function params(t: CatalogTool): Param[] {
-  const s = (t.input ?? {}) as { properties?: Record<string, { type?: string | string[]; description?: string; enum?: unknown[] }>; required?: string[] };
+  const s = (t.input ?? {}) as { properties?: Record<string, Schema>; required?: string[] };
   return Object.entries(s.properties ?? {}).map(([name, p]) => ({
-    name, required: (s.required ?? []).includes(name),
-    type: [Array.isArray(p.type) ? p.type.join(" | ") : p.type ?? "any", p.enum ? `(${p.enum.join(", ")})` : ""].join(" ").trim(),
-    description: p.description ?? "",
+    name, required: (s.required ?? []).includes(name), type: typeOf(p), description: p.description ?? "",
   }));
 }
 
@@ -64,7 +72,7 @@ function Article({ s }: { s: CatalogServer }) {
       <p className="lead">{s.description || `Company MCP server "${s.name}", available to your agents through Owlid.`}</p>
       <div className="toolbar">
         <Pill tone="allow">available to you</Pill>
-        <span className="count">{tools.length || "some"} tools for your role ({s.my_tools.join(", ")})</span>
+        <span className="count">{tools.length ? `${tools.length} tool${tools.length === 1 ? "" : "s"} for your role` : "Its tools are listed by your agent (it runs on your machine)"}</span>
       </div>
 
       <Section id="quick-start" title="Quick start">
@@ -131,13 +139,13 @@ export function DocsPage() {
   const mine = (data?.servers ?? []).filter((s) => s.status === "active" && s.my_tools.length > 0);
   const cur = mine.find((s) => s.name === name) ?? (name ? undefined : mine[0]);
   const go = (n: string) => { history.pushState(null, "", "/console/docs/" + encodeURIComponent(n)); setName(n); window.scrollTo(0, 0); };
-  if (!data) return <><ErrorNote error={error} /><Empty>Loading...</Empty></>;
+  if (!data) return <><h1>Docs</h1>{error ? <ErrorNote error={error} /> : <Empty>Loading...</Empty>}</>;
   return (
     <div className="docs">
       <nav className="docs-nav" aria-label="Docs">
         <div className="docs-nav-title">Company tools</div>
         {mine.map((s) => (
-          <button key={s.name} className={`nav ${cur?.name === s.name ? "on" : ""}`} onClick={() => go(s.name)}>{s.title}</button>
+          <button key={s.name} className={`nav ${cur?.name === s.name ? "on" : ""}`} aria-current={cur?.name === s.name ? "page" : undefined} onClick={() => go(s.name)}>{s.title}</button>
         ))}
         {mine.length === 0 && <span className="count">None for your role yet.</span>}
       </nav>

@@ -133,7 +133,7 @@ export function TeamPage() {
                     <h2>Offboarding</h2>
                     <p className="sub">Removes {sel.display} from the team in one step: their devices, passkeys, assistant connections and tokens. Their agents lose the company's tools and knowledge at once. Past requests stay in the history.</p>
                     {confirmRemove
-                      ? <div className="toolbar"><button className="danger" onClick={remove}>Yes, remove {sel.display}</button><button onClick={() => setConfirmRemove(false)}>Keep</button></div>
+                      ? <div className="toolbar"><button className="danger" autoFocus onClick={remove}>Yes, remove {sel.display}</button><button onClick={() => setConfirmRemove(false)}>Keep</button></div>
                       : <button className="danger" onClick={() => setConfirmRemove(true)}>Remove from the team</button>}
                   </>
                 )}

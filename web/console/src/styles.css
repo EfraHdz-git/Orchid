@@ -5,7 +5,7 @@
   --radius: 10px; --mono: ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #151412; --panel: #1d1c19; --line: #2f2d29; --text: #ece9e3; --muted: #9a958b;
+  :root { --link: #e39a68; --bg: #151412; --panel: #1d1c19; --line: #2f2d29; --text: #ece9e3; --muted: #9a958b;
     --allow: #5bb282; --deny: #e06a5e; --ask: #d9a23c; --park: #9a9ae6; }
 }
 * { box-sizing: border-box; }
@@ -104,14 +104,14 @@ dt { color: var(--muted); } dd { margin: 0; overflow-wrap: anywhere; }
 .code-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 2px 12px; border-bottom: 1px solid var(--line); font-size: 12px; color: var(--muted); }
 .code pre { margin: 0; padding: 12px 14px; font-family: var(--mono); font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; background: var(--bg); }
 button.small { padding: 4px 8px; font-size: 12px; display: inline-flex; gap: 4px; align-items: center; }
-.tool { padding-bottom: 8px; scroll-margin-top: 16px; }
+.tool { padding-bottom: 8px; scroll-margin-top: 16px; } .tool td.mono { white-space: nowrap; }
 textarea { font: inherit; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; width: 100%; min-height: 64px; }
 @media (max-width: 1100px) { .docs { grid-template-columns: 180px minmax(0, 1fr); } .docs-toc { display: none; } }
-@media (max-width: 760px) { .docs { grid-template-columns: 1fr; } .docs-nav { position: static; flex-direction: row; flex-wrap: wrap; } }
+@media (max-width: 760px) { .docs { grid-template-columns: minmax(0, 1fr); } .docs-nav { position: static; flex-direction: row; flex-wrap: wrap; } }
 .md { line-height: 1.65; } .md h2 { font-size: 19px; margin: 28px 0 10px; } .md h3 { font-size: 16px; margin: 20px 0 8px; }
 .md code { font-family: var(--mono); font-size: .9em; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
 .md pre.md-code { font-family: var(--mono); font-size: 13px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.md a { color: var(--accent); }
+.md a, .docs-main a { color: var(--link, var(--accent)); }
 .banner { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
 
 @media (max-width: 900px) {

@@ -42,7 +42,14 @@ func (s *Server) consoleBundles(w http.ResponseWriter, r *http.Request) {
 		if u.Role != "admin" && b.Status != CatalogActive && b.SubmittedBy != u.Name {
 			continue
 		}
-		out = append(out, view{b, b.For(u.Role)})
+		mine := b.For(u.Role)
+		if u.Role != "admin" && !mine && b.SubmittedBy != u.Name {
+			// Listed, but the content is only for its audience.
+			t := *b
+			t.Content, t.Description, t.Signed, t.Assertion = "", "", nil, nil
+			b = &t
+		}
+		out = append(out, view{b, mine})
 	}
 	writeJSON(w, map[string]any{"bundles": out, "can_manage": u.Role == "admin", "agents": bundleAgents})
 }

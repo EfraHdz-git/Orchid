@@ -54,15 +54,19 @@ export function App() {
   }, []);
   const go = (id: string) => {
     history.pushState(null, "", "/console/" + (id === "overview" ? "" : id));
+    window.dispatchEvent(new PopStateEvent("popstate")); // pages with sub-paths (docs, knowledge) re-read the URL
     setPage(id);
   };
   const active = pages.find((p) => p.id === page) ?? pages[0];
+  useEffect(() => { // on phones the nav scrolls sideways: keep the current page in view
+    document.querySelector(".side .nav.on")?.scrollIntoView({ block: "nearest", inline: "center" });
+  }, [page]);
   return (
     <div className="shell">
       <nav className="side" aria-label="Sections">
         <div className="brand"><img src="/assets/favicon.svg" alt="" /><span>owlid</span></div>
         {pages.map((p) => (
-          <button key={p.id} className={`nav ${p.id === page ? "on" : ""}`} onClick={() => go(p.id)}>
+          <button key={p.id} className={`nav ${p.id === page ? "on" : ""}`} aria-current={p.id === page ? "page" : undefined} onClick={() => go(p.id)}>
             <Icon name={p.id} /> {p.label}
           </button>
         ))}

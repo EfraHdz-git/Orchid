@@ -75,11 +75,11 @@ func (s Server) validate(name string) error {
 	case s.URL != "":
 		u, err := url.Parse(s.URL)
 		if err != nil || u.Host == "" {
-			return errors.New("url is not valid")
+			return errors.New("the URL is not valid")
 		}
 		local := u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"
 		if u.Scheme != "https" && (u.Scheme != "http" || !local) {
-			return errors.New("url must be https (http only for localhost)")
+			return errors.New("the URL must be https (http only for localhost)")
 		}
 	}
 	return nil

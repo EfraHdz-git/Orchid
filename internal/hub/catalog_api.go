@@ -41,7 +41,16 @@ func (s *Server) consoleCatalog(w http.ResponseWriter, r *http.Request) {
 		if u.Role != "admin" && c.Status != CatalogActive && !mine {
 			continue
 		}
-		v := view{CatalogServer: c, MyTools: c.ToolsFor(u.Role)}
+		myTools := c.ToolsFor(u.Role)
+		if u.Role != "admin" {
+			// Only what the caller gets: their tools, not the access map,
+			// other roles' tools or what discovery found.
+			t := *c
+			t.Access, t.Discovered = nil, nil
+			t.Tools = slices.DeleteFunc(slices.Clone(c.Tools), func(x CatalogTool) bool { return !c.Allows(u.Role, x.Name) })
+			c = &t
+		}
+		v := view{CatalogServer: c, MyTools: myTools}
 		if v.MyTools == nil {
 			v.MyTools = []string{}
 		}

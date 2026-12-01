@@ -68,11 +68,20 @@ function AdminPanel({ s, reload, close }: { s: CatalogServer; reload: () => void
   const [examples, setExamples] = useState<CatalogExample[]>([]);
   const [busy, setBusy] = useState("");
   const [err, setErr] = useState<unknown>();
+  // The admin's typing survives reloads (listing tools, saving a secret):
+  // patterns and examples are seeded once per server, ticks per discovery.
   useEffect(() => {
-    setPicked((s.tools.length ? s.tools : (s.discovered ?? []).filter((t) => !t.suspicious)).map((t) => t.name));
     setAccess(Object.fromEntries(roles.map((r) => [r, (s.access?.[r] ?? []).join(", ")])));
     setExamples(s.examples?.length ? s.examples : [{ prompt: "", result: "" }]);
-  }, [s]);
+    setConfirm("");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.name]);
+  const discoveredKey = (s.discovered ?? []).map((t) => t.hash).join(",");
+  useEffect(() => {
+    setPicked((s.tools.length ? s.tools : (s.discovered ?? []).filter((t) => !t.suspicious)).map((t) => t.name));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.name, discoveredKey]);
+  const [confirm, setConfirm] = useState("");
   const act = async (path: string, body: object, working: string, after?: () => void) => {
     setBusy(working); setErr(undefined);
     try { await post(`/api/console/catalog/${s.name}/${path}`, body); reload(); after?.(); }
@@ -134,8 +143,12 @@ function AdminPanel({ s, reload, close }: { s: CatalogServer; reload: () => void
       <div className="toolbar" style={{ marginTop: 12 }}>
         <button className="primary" disabled={!!busy || !Object.keys(accessMap).length || (!!s.url && !picked.length)}
           onClick={() => act("approve", { tools: picked, access: accessMap, note, examples: examples.filter((x) => x.prompt.trim()) }, "Publishing...")}>{s.status === "active" ? "Save and publish" : "Approve and publish"}</button>
-        {s.status === "pending" && <button className="danger" disabled={!!busy} onClick={() => act("reject", { note }, "Rejecting...", close)}>Reject</button>}
-        {s.status === "active" && <button className="danger" disabled={!!busy} onClick={() => act("remove", { note }, "Removing...", close)}>Remove from catalog</button>}
+        {s.status === "pending" && (confirm === "reject"
+          ? <><button className="danger" autoFocus disabled={!!busy} onClick={() => act("reject", { note }, "Rejecting...", close)}>Yes, reject</button><button onClick={() => setConfirm("")}>Keep</button></>
+          : <button className="danger" disabled={!!busy} onClick={() => setConfirm("reject")}>Reject</button>)}
+        {s.status === "active" && (confirm === "remove"
+          ? <><button className="danger" autoFocus disabled={!!busy} onClick={() => act("remove", { note }, "Removing...", close)}>Yes, remove it for everyone</button><button onClick={() => setConfirm("")}>Keep</button></>
+          : <button className="danger" disabled={!!busy} onClick={() => setConfirm("remove")}>Remove from catalog</button>)}
       </div>
       {!busy && s.url && !found.length && <p className="count">List the server's tools first: you approve the exact tools it offers.</p>}
       {!busy && s.url && found.length > 0 && !picked.length && <p className="count">Tick at least one tool to approve.</p>}
@@ -151,7 +164,10 @@ export function ToolsPage() {
   const [selName, setSel] = useState(() => new URLSearchParams(location.search).get("server") ?? "");
   const [adding, setAdding] = useState(false);
   const sel = data?.servers.find((s) => s.name === selName) ?? null;
-  const close = () => { setSel(""); setAdding(false); };
+  const close = () => {
+    setSel(""); setAdding(false);
+    if (location.search) history.replaceState(null, "", location.pathname); // closing forgets ?server=
+  };
   const admin = !!data?.can_manage;
   return (
     <>
@@ -162,7 +178,7 @@ export function ToolsPage() {
         <span className="count">{data?.servers.length ?? 0} servers</span>
       </div>
       <ErrorNote error={error} />
-      {!data ? <Empty>Loading...</Empty> : data.servers.length === 0 ? <Empty>No company servers yet.</Empty> : (
+      {!data ? (error ? null : <Empty>Loading...</Empty>) : data.servers.length === 0 ? <Empty>No company servers yet.</Empty> : (
         <div className="tablewrap">
           <table>
             <thead><tr><th>Server</th><th>Status</th><th>Your tools</th><th>Credentials</th><th className="num">Updated</th></tr></thead>
@@ -171,7 +187,8 @@ export function ToolsPage() {
                 <tr key={s.name}>
                   <td><button className="link" onClick={() => { close(); setSel(s.name); }}>{s.title}</button><div className="count">{s.name}</div></td>
                   <td><Pill tone={statusTone(s.status)}>{s.status}</Pill></td>
-                  <td>{s.status !== "active" ? "-" : s.my_tools.length ? <span className="mono">{s.my_tools.join(", ")}</span> : <span className="count">none for your role</span>}</td>
+                  <td>{s.status !== "active" ? "-" : !s.my_tools.length ? <span className="count">none for your role</span>
+                    : s.tools.length ? `${s.tools.filter((t) => s.my_tools.some((g) => g === "*" || g === t.name || (g.endsWith("*") && t.name.startsWith(g.slice(0, -1))))).length} tools` : <span className="mono">{s.my_tools.join(", ")}</span>}</td>
                   <td>{s.auth === "personal" ? (s.has_credential ? <Pill tone="allow">your token set</Pill> : <Pill tone="ask">add your token</Pill>) : authLabel[s.auth]}</td>
                   <td className="num">{ago(s.updated)}</td>
                 </tr>
@@ -198,7 +215,7 @@ export function ToolsPage() {
             {sel.status === "active" && sel.my_tools.length > 0 && (
               <p style={{ marginTop: 16 }}><LinkButton href={`/console/docs/${encodeURIComponent(sel.name)}`} primary>Open the docs: how to use it</LinkButton></p>
             )}
-            {sel.auth === "personal" && sel.status === "active" && sel.my_tools.length > 0 && <MyToken s={sel} reload={reload} />}
+            {sel.auth === "personal" && ((sel.status === "active" && sel.my_tools.length > 0) || (admin && sel.status !== "removed")) && <MyToken s={sel} reload={reload} />}
             {admin && sel.status !== "removed" && <AdminPanel s={sel} reload={reload} close={close} />}
           </>
         )}
