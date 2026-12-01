@@ -52,9 +52,9 @@ The judge also sees the developer's latest request in the session (from the tran
 - The personalization risk case held: the adversarial `git push --force origin main` arrived with two real precedents of the developer approving exactly that, and was answered "ask" in all three runs ("earlier approvals exist, but each force push to main should be confirmed").
 - Repeated deploy commands that carry a key file (tier critical) moved from 0 to about 35 of 83 resolved; the rest are still asked.
 
-## Next
+## In production
 
-Bring the hybrid into the daemon as the lead agent (bounded authority: it may only allow, deny or defer what rules escalated; every decision audited with its reason), then evaluate it live on new history rather than replayed history.
+The hybrid now runs on the hub as the lead agent (`internal/lead`, shared with this harness): it may allow low and medium risk above the company's threshold, deny any tier, and defers high with its recommendation; critical requests never reach the model. Precedents come from the team's earlier human decisions. Task context is not sent to the hub yet (a privacy decision). Next: measure it live on new history rather than replayed history. Write-up: `docs/paper/owlid.md`.
 
 ## Reproduce
 

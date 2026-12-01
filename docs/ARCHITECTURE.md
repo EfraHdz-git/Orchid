@@ -1,6 +1,6 @@
 # Owlid v1 Architecture
 
-> Status: design, pre-implementation. Owlid was previously developed as "Orchid" (v0, Python);
+> Status: implemented through phase 4; phase 5 (lead agent, evaluation) in progress, see docs/ROADMAP.md. Owlid was previously developed as "Orchid" (v0, Python);
 > that implementation is preserved under the `v0-python` tag. Project home: https://owlid.codetrend.com
 
 ## 1. Purpose
