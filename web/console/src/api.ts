@@ -54,6 +54,8 @@ export interface Req {
   created: string;
   decided_at: string;
   lead?: { decision: string; confidence: number; reason: string; model: string; error?: string };
+  can_decide: boolean;
+  why?: string;
 }
 
 export interface DeviceRow {

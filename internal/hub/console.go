@@ -46,6 +46,9 @@ type consoleRequest struct {
 	DecidedAt time.Time `json:"decided_at"`
 	// Lead is the lead agent's verdict, when it triaged the request.
 	Lead json.RawMessage `json:"lead,omitempty"`
+	// CanDecide tells the viewer whether they may decide it; Why says who can.
+	CanDecide bool   `json:"can_decide"`
+	Why       string `json:"why,omitempty"`
 }
 
 func (s *Server) consoleView(ctx context.Context, r *Request, names map[string]string, devices map[string]string) consoleRequest {
@@ -104,6 +107,16 @@ func (s *Server) consoleRequests(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		v := s.consoleView(r.Context(), req, names, devices)
+		if req.Status == StatusOpen {
+			switch err := MayDecide(u, req); {
+			case err == nil:
+				v.CanDecide = true
+			case len(req.Approvers) == 0:
+				v.Why = "Only " + v.Owner + " can decide this: it was escalated to them, not to approvers."
+			default:
+				v.Why = sentence(err.Error())
+			}
+		}
 		if f := q.Get("status"); f != "" && v.Status != f {
 			continue
 		}
@@ -287,4 +300,16 @@ func (s *Server) consolePolicy(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, out)
+}
+
+// sentence capitalizes a message and ends it with a period.
+func sentence(m string) string {
+	if m == "" {
+		return m
+	}
+	m = strings.ToUpper(m[:1]) + m[1:]
+	if !strings.HasSuffix(m, ".") {
+		m += "."
+	}
+	return m
 }

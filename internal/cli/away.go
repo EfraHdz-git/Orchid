@@ -134,7 +134,7 @@ func runResolve(approve bool) func([]string, io.Writer, io.Writer) int {
 			fmt.Fprintf(stderr, "owlid %s: %v\n", verb, err)
 			return ExitError
 		}
-		fmt.Fprintf(stdout, "%sd %s\n", verb, args[0])
+		fmt.Fprintf(stdout, "%s %s\n", map[bool]string{true: "approved", false: "denied"}[approve], args[0])
 		return ExitOK
 	}
 }
