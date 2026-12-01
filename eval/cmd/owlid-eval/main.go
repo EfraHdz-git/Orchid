@@ -14,7 +14,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: owlid-eval build [--audit file] [--transcripts dir] [--out dir]")
+		fmt.Fprintln(os.Stderr, "usage: owlid-eval build | run --model <bedrock id> [--dry-run] [--limit n] | report [--threshold 0.8]")
 		os.Exit(2)
 	}
 	home, _ := os.UserHomeDir()
@@ -56,6 +56,10 @@ func main() {
 		s, _ := json.MarshalIndent(st, "", "  ")
 		_ = os.WriteFile(filepath.Join(*out, "stats.json"), s, 0o600)
 		fmt.Println(string(s))
+	case "run":
+		runCmd(os.Args[2:])
+	case "report":
+		reportCmd(os.Args[2:])
 	default:
 		fmt.Fprintln(os.Stderr, "unknown command", os.Args[1])
 		os.Exit(2)
