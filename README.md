@@ -2,7 +2,7 @@
 
 **An open-source supervision layer for AI coding agents.** Rules settle the obvious, a lead agent triages the ambiguous, and humans are asked only about what is actually risky, wherever they are: the terminal, a phone, Slack, or their AI assistant (Claude, ChatGPT, Gemini).
 
-> **Status: v1 rewrite in Go, phases 1 to 3 of 6 complete; phase 4 (tools and context) in progress.** Local supervision works for Claude Code, Codex, Cursor and Antigravity CLI (live-validated on Windows). The hub routes risky actions to the right approvers, who are alerted on WhatsApp, Claude or ChatGPT and decide with a passkey, a WhatsApp button, a walk-up QR or from inside their AI assistant; devices verify high-risk approvals themselves, so even a compromised hub cannot approve them. Demo: https://owlid.codetrend.com. Now: company MCP tools are live; context bundles next. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: v1 rewrite in Go, phases 1 to 3 of 6 complete; phase 4 (tools and context) in progress.** Local supervision works for Claude Code, Codex, Cursor and Antigravity CLI (live-validated on Windows). The hub routes risky actions to the right approvers, who are alerted on WhatsApp, Claude or ChatGPT and decide with a passkey, a WhatsApp button, a walk-up QR or from inside their AI assistant; devices verify high-risk approvals themselves, so even a compromised hub cannot approve them. Demo: https://owlid.codetrend.com. Now: company MCP tools and company knowledge (rules and skills) are live. See [docs/ROADMAP.md](docs/ROADMAP.md).
 >
 > Owlid was previously developed as *Orchid*, a Python prototype for Claude Code only. That code is preserved under the [`v0-python`](https://github.com/EfraHdz-git/owlid/tree/v0-python) tag.
 
