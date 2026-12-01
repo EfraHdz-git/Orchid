@@ -34,6 +34,7 @@ func commands() []command {
 		{name: "hook", summary: "Hook adapter invoked by an agent: owlid hook claude-code", run: runHook},
 		{name: "daemon", summary: "Run the per-user supervision daemon (foreground)", run: runDaemon},
 		{name: "init", summary: "Install Owlid hooks for an agent: owlid init claude-code", run: runInit},
+		{name: "mcp", summary: "MCP gateway for agents: owlid mcp install claude-code, owlid mcp check", run: runMCP},
 		{name: "uninstall", summary: "Remove Owlid hooks for an agent", run: runUninstall},
 		{name: "audit", summary: "Verify or tail the local audit log", run: runAudit},
 		{name: "status", summary: "Show daemon, mode, notifier and open approvals", run: runStatus},

@@ -3,13 +3,10 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
-	"github.com/EfraHdz-git/owlid/internal/notify"
 )
 
 // Closing the loop for the requester. An approval within the daemon's hold
@@ -71,28 +68,8 @@ func (s *Server) tellRequester(ctx context.Context, id string) {
 		text = fmt.Sprintf("Owlid: %s denied your agent's request on %s: %s. Do not retry it; ask them if you need another way.", req.DecidedBy, device, action)
 	}
 	ns := s.store.Notifications(ctx)
-	if wh := ns.Webhook; wh.Enabled && wh.URL != "" && wh.Secret != "" {
-		body, _ := json.Marshal(map[string]any{"type": eventRequestDecided, "timestamp": req.DecidedAt.UTC().Format(time.RFC3339),
-			"data": map[string]any{"request_id": req.ID, "requester": owner.Name, "device": device, "action": action,
-				"approved": req.Status == StatusApproved, "decided_by": req.DecidedBy, "via": req.Via}})
-		go s.deliver(ctx, &subscription{URL: wh.URL, Secret: wh.Secret}, body, "evt_"+req.ID+"_decided")
-	}
-	if ns.Claude {
-		switch err := s.fireRoutine(ctx, owner, text); {
-		case err == nil:
-			s.log.Info("requester told", "id", req.ID, "user", owner.Name, "via", "claude")
-		case !errors.Is(err, errNoRoutine):
-			s.log.Error("requester claude alert failed", "user", owner.Name, "err", err)
-		}
-	}
-	if ns.WhatsApp && owner.Phone != "" && s.cfg.WhatsApp != nil {
-		cfg := *s.cfg.WhatsApp
-		cfg.To = []string{owner.Phone}
-		title := "Owlid: request " + map[bool]string{true: "approved", false: "denied"}[req.Status == StatusApproved]
-		if err := notify.NewWhatsApp(cfg, device).Message(ctx, title, text); err != nil {
-			s.log.Error("requester whatsapp alert failed", "user", owner.Name, "err", err)
-		} else {
-			s.log.Info("requester told", "id", req.ID, "user", owner.Name, "via", "whatsapp")
-		}
-	}
+	s.companyEvent(ctx, ns, eventRequestDecided, "evt_"+req.ID+"_decided", req.DecidedAt, map[string]any{"request_id": req.ID,
+		"requester": owner.Name, "device": device, "action": action, "approved": req.Status == StatusApproved, "decided_by": req.DecidedBy, "via": req.Via})
+	title := "Owlid: request " + map[bool]string{true: "approved", false: "denied"}[req.Status == StatusApproved]
+	s.tellPerson(ctx, ns, owner, title, text, "request decided")
 }

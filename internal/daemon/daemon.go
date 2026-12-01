@@ -18,8 +18,10 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/approval"
 	"github.com/EfraHdz-git/owlid/internal/attention"
 	"github.com/EfraHdz-git/owlid/internal/audit"
+	"github.com/EfraHdz-git/owlid/internal/bundles"
 	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/gateway"
 	"github.com/EfraHdz-git/owlid/internal/hub"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/policy"
@@ -57,6 +59,9 @@ type Daemon struct {
 	// hub, when this device is enrolled, receives escalations routed to
 	// approver groups and learns about requests answered locally.
 	hub Hub
+
+	company *gateway.Company // company MCP servers (see company.go)
+	context bundles.Context  // latest company rules and skills (see context.go)
 }
 
 // Hub is the daemon's view of an Owlid hub (see internal/hubclient).
@@ -137,6 +142,12 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 			return ipc.Response{URL: u}
 		}
 		return ipc.Response{Error: "the local UI is not running"}
+	case ipc.TypeCatalog:
+		return d.companyCatalog()
+	case ipc.TypeCallTool:
+		return d.callCompanyTool(ctx, req)
+	case ipc.TypeContext:
+		return d.companyContext()
 	case ipc.TypeResolve:
 		by := "local:" + d.user
 		if err := d.Resolve(req.ID, req.Approve, by, event.SurfaceLocalUI); err != nil {

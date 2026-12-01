@@ -61,6 +61,7 @@ export function RequestsPage() {
               ["Risk", <Pill tone={tierTone(sel.tier)}>{sel.tier}</Pill>],
               ["Why", sel.message],
               ["Rule", sel.rule],
+              ["Lead agent", sel.lead && !sel.lead.error ? `${sel.lead.decision} (${Math.round(sel.lead.confidence * 100)}%): ${sel.lead.reason}` : ""],
               ["Approvers", (sel.approvers ?? []).join(", ") || "the owner"],
               ["Requested by", `${sel.owner} on ${sel.device}`],
               ["Agent", `${sel.agent} · ${sel.tool}`],

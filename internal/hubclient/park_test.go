@@ -14,6 +14,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/approval"
 	"github.com/EfraHdz-git/owlid/internal/audit"
 	"github.com/EfraHdz-git/owlid/internal/daemon"
+	"github.com/EfraHdz-git/owlid/internal/desktop"
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/hub/hubtest"
 	"github.com/EfraHdz-git/owlid/internal/paths"
@@ -68,7 +69,19 @@ func TestParkedRequestApprovedLaterBecomesGrant(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
+	var toasts []string
+	toasted := make(chan struct{}, 1)
+	desktop.Sent = func(title, text string) { toasts = append(toasts, title+": "+text); toasted <- struct{}{} }
+	t.Cleanup(func() { desktop.Sent = nil })
 	staff.Decide(first.ID, "approve", 200)
+	select {
+	case <-toasted:
+		if !strings.Contains(toasts[0], "sam approved") || !strings.Contains(toasts[0], "npm install zod") || !strings.Contains(toasts[0], "continue") {
+			t.Fatalf("toast: %v", toasts)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the developer must get a desktop notification when a parked request is decided")
+	}
 
 	// The decision arrives over the long poll and becomes a grant.
 	deadline := time.Now().Add(10 * time.Second)

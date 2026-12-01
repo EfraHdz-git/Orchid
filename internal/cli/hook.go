@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/daemon"
 	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/gateway"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/notify"
 	"github.com/EfraHdz-git/owlid/internal/paths"
@@ -80,14 +82,26 @@ func runHook(args []string, stdout, stderr io.Writer) int {
 		return ExitOK
 	}
 
-	dec, err := askDaemon(tc, *timeout)
-	if err != nil {
+	var dec *event.Decision
+	if gatewayCall(tc) {
+		// Owlid's own MCP gateway decides, audits and (if needed) parks this
+		// call; asking here as well would ask the person twice.
+		dec = &event.Decision{ToolCallID: tc.ID, Outcome: event.OutcomeAllow, DecidedBy: event.DecidedByRules,
+			Reason: "Owlid: checked by the Owlid MCP gateway"}
+	} else if dec, err = askDaemon(tc, *timeout); err != nil {
 		dec = offlineDecision(tc)
 	}
 	if err := a.render(stdout, tc, dec); err != nil {
 		fmt.Fprintf(stderr, "owlid hook: %v\n", err)
 	}
 	return ExitOK
+}
+
+// gatewayCall reports a call to a tool behind Owlid's MCP gateway (the agent
+// registered it as the "owlid" server). Trust assumption: that name points
+// at the Owlid binary; `owlid doctor` checks it.
+func gatewayCall(tc *event.ToolCall) bool {
+	return tc.Kind == event.KindMCP && strings.HasPrefix(tc.Tool, "mcp__"+gateway.ServerName+"__")
 }
 
 // skipBOM drops a UTF-8 byte order mark, which Windows PowerShell 5.1 adds

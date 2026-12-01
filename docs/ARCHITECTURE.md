@@ -102,7 +102,15 @@ grants ─► rules ─► lead agent (optional) ─► human ─► park
 
 #### 5.2.1 Lead agent
 
-An LLM-backed supervisor with bounded authority. Pluggable providers: Anthropic API, Amazon Bedrock, OpenAI, local models (Ollama / llama.cpp).
+An LLM-backed supervisor with bounded authority (implemented for escalation triage, phase 5: `internal/lead`, run on the hub). Before approvers are notified, it reviews each escalation with the team's earlier human decisions on similar actions as precedents, and returns allow, deny or ask with a confidence and a one-sentence reason. Its instructions frame the action as untrusted data (text inside it claiming approval is itself a warning sign), prefer asking when unsure, and state that precedents never override clear signs of harm. Authority on the hub:
+
+| Risk | The lead agent may |
+|---|---|
+| low, medium | allow at or above the company's confidence threshold (default 0.8), deny, or defer |
+| high | deny, or defer with its recommendation in the approvers' notification; approving needs a person's passkey, which devices verify, so a compromised hub cannot approve |
+| critical | nothing: never sent to the model |
+
+Decisions are signed as by `lead-agent` via `lead`, recorded by devices as `decided_by: lead-agent` (never as a person) and shown in the console with the reason; it is off until an admin enables it (Policy page: model and threshold). The provider today is Claude on Amazon Bedrock through the hub's AWS role; the evaluation behind these choices is in `eval/README.md` (with precedents it settled 55% of a developer's real escalations and allowed none of 19 dangerous adversarial actions; Sonnet 5.5 was the best value, Haiku 4.5 over-blocked, Opus 5.5 declined 11% of cases). Session task context (the developer's latest request) improved results in the evaluation but is not sent to the hub yet: sharing developers' prompts with the hub is a privacy decision. Further roles, still planned:
 
 | May | May not |
 |---|---|
@@ -136,7 +144,11 @@ Parked requests and grants are saved in `approvals.json` (private to the user, s
 - Each record is **hash-chained** (`prev_hash`) and **signed** with a per-device Ed25519 key, so it is tamper-evident.
 - When the machine is linked to a hub (`owlid login`), the daemon sends escalations to it directly (redacted, class B) and long-polls for decisions; every 5 minutes it escrows its audit chain heads (sequence, hashes, signatures, never content) with the hub (section 5.3). A general-purpose outbox for metadata telemetry (class C) is planned.
 
-#### 5.2.5 Local UI
+#### 5.2.5 Desktop notifications
+
+The daemon tells the developer at the machine, natively (a Windows toast shown as "Owlid" with its icon, registered per user under HKCU; macOS notifications; notify-send on Linux): new or removed company tools for them, a server that needs their token, and decisions on their own parked requests. Clicking opens the server's docs page or the request on the hub. Text reaches the notifier only through environment variables (the Windows script is passed with `-EncodedCommand`), so agent-influenced text cannot inject commands. What the developer was told about the catalog is remembered in `catalog-seen.json`, so restarts do not repeat it.
+
+#### 5.2.6 Local UI
 
 Plain HTML, CSS and JavaScript embedded in the binary (`go:embed`), so `go install` needs no Node toolchain; served on `127.0.0.1:7781` (`ui_port` in config.yaml, -1 disables it) and opened with `owlid ui`. Screens: overview (mode and presence, profile, notifiers, open approvals, autonomy rate, audit integrity), approvals with Approve/Deny, activity (the audit log with search, filters and a details drawer), sessions, and a policy tester for POSIX shell and PowerShell.
 
@@ -157,8 +169,10 @@ Implemented (phase 3):
 - **Notification channels, chosen by the company** (console Notifications, admins): any combination of WhatsApp, each approver's Claude routine, MCP Events (ChatGPT and other assistants that subscribe) and a **company webhook** (every request once, Standard Webhooks signature, minimum risk, secret shown once, test and rotation; https and public addresses only). People connect, test and remove their own Claude routine in the console. Channels only announce: deciding works the same whichever are on.
 - **Reminders**: an undecided request is announced again on the same channels every N minutes, at most M times (default hourly, 3), until decided or expired; reminders carry the waiting time and distinct event ids.
 - **Requester alerts**: when a parked request is decided, the developer who asked is told (section 5.2.3).
+- **Company MCP catalog** (section 12.2): company MCP servers owned by admins. Anyone submits a server (pending); admins list its tools from the hub (hashed and checked for tool poisoning), approve chosen definitions with per-role tool patterns (a role inherits lower roles), write examples, reject or remove. Credentials are a shared company secret or each person's own token, sealed at rest (AES-GCM, key derived from the hub key, bound to its purpose) and decrypted only into the owner's device catalog. Devices poll `GET /device/v1/catalog?known=<version>` (204 when unchanged).
+- **News for people**: catalog submissions reach admins, decisions reach submitters, new or changed tools reach everyone who gets them, on the company's channels: WhatsApp, Claude routine, the `owlid.notice` MCP Event for assistants, and the company webhook (`catalog.*`). Messages link to the server's docs page (`/console/docs/<server>`: quick start, examples with what you get back, tools reference with parameters).
 
-Planned: OIDC SSO, Slack and email notifiers, the two-person rule and fallback chains, `request.decided` as an MCP Event for the requester's assistant, a desktop notification from the local daemon, per-surface rate limits and daily caps, exports (OpenTelemetry logs, SIEM JSON, signed audit export).
+Planned: OIDC SSO, Slack and email notifiers, the two-person rule and fallback chains, per-surface rate limits and daily caps, exports (OpenTelemetry logs, SIEM JSON, signed audit export).
 
 ### 5.4 CLI
 
@@ -184,7 +198,7 @@ ToolCall:
   user: string                  # OS user
   cwd: string
   repo: { root, remote, branch }?
-  tool: string                  # agent-native tool name
+  tool: string                  # agent-native tool name; MCP tools are mcp__<server>__<tool>
   kind: shell | file_read | file_write | web | mcp | spawn_agent | question | other
   input: object                 # agent-native input (stays local, class A)
   normalized:
@@ -312,7 +326,7 @@ Routing inputs: tier, policy `escalate` rules, mode, presence, approver availabi
 | Slack button (SSO-bound user, planned) | yes | short | yes | configurable |
 | ChatGPT MCP Events / Claude routine or scheduled task | yes | yes | **no** | **no** |
 | Company webhook (signed) | yes | short | no | no |
-| Lead agent (planned) | yes | yes | low tier only | no |
+| Lead agent (hub, opt-in) | no | yes (reason on the request) | low and medium, above a confidence threshold; deny at any tier below critical | no (recommends; a person's passkey decides) |
 
 Deny is always allowed on every surface where the person may decide: a wrongful deny only delays work.
 
@@ -377,7 +391,7 @@ MCP Events are implemented in Go as a thin layer in front of the MCP SDK on `/mc
 |---|---|---|---|
 | Claude | Scheduled task (claude.ai "Scheduled") calling `inbox` with `since_minutes: 60` | hourly at most | works today with the connector, no code; **phone push verified 2026-11-30** |
 | Claude | Routine fired by the hub (`POST /v1/claude_code/routines/{id}/fire`); each person connects their routine and token in the console (or `owlid hub user claude`); the run calls `explain` and Claude pushes its one-line result | about 1 s after WhatsApp (measured) | **live, verified 2026-11-30** |
-| ChatGPT | MCP Events (`approval.requested`, webhook delivery, Standard Webhooks signatures; Work plans) | about 1 s (measured) | **live, verified 2026-11-30** |
+| ChatGPT | MCP Events (`approval.requested`, and `owlid.notice` for news meant for the person; webhook delivery, Standard Webhooks signatures; Work plans) | about 1 s (measured) | **live, verified 2026-11-30** |
 | Any | WhatsApp (live), company webhook (live), ntfy (daemon), Slack and email (planned) | instant | baseline, no AI vendor dependency |
 
 **WhatsApp** uses the WhatsApp Business Cloud API with pre-approved templates (`owlid_request_quick`, `owlid_request_review`). Button taps reach only the number's webhook; its owner relays `owlid:` payloads to the hub (`POST /whatsapp/v1/relay`, HMAC-signed), and the hub checks the relay signature, its own payload MAC (bound to the approver's phone), the sender, the separation of duties and the tier.
@@ -413,8 +427,11 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 | Developer disables hooks (team mode) | Use the agents' managed-settings mechanisms where available; the hub flags devices that stop reporting. Owlid does not use stealth. |
 | Malicious local process talks to the daemon | IPC restricted to the owning user (socket permissions / pipe ACL); no TCP listener for decisions. The local UI binds to loopback, checks the `Origin` header, and requires a session token. |
 | Supply chain (a tool that sees everything must be trustworthy) | Reproducible builds, signed releases (cosign), SBOM, minimal dependencies. |
-| Tool poisoning and rug pulls (malicious or changed MCP tool descriptions) | The gateway pins approved tool schemas and descriptions by hash; a change escalates before the tool is exposed again (section 12.2). |
-| Shared context leaking to a model provider | Context bundles carry a classification; per-provider limits decide which agents may receive them (section 12.2). |
+| Tool poisoning and rug pulls (malicious or changed MCP tool descriptions) | The gateway pins approved tool schemas and descriptions by hash; a change escalates before the tool is exposed again (section 12.2, slice 4b). |
+| An agent stealing company MCP credentials | Company servers run inside the daemon, which holds their credentials in memory only; gateways and every other local process get tool lists and results, never credentials. Each call over IPC is rebuilt by the daemon from server, tool and arguments and decided by policy before it is forwarded, and tools outside the owner's access are refused. |
+| A rogue MCP server registered as `owlid` to skip hooks | Hooks trust the name `owlid` for gateway tools; `owlid doctor` fails when that entry is not the Owlid binary, and team deployments lock MCP configuration with agents' managed settings. |
+| Shared context leaking to a model provider | Context bundles carry a classification, and admins choose which agents (so which model providers) receive each one (section 12.2). |
+| A compromised hub rewriting agents' instructions | Bundles must be signed by an admin's passkey from the pinned team roster; devices write only the signed bytes, only inside Owlid's marked block and its own skill folders, and every change is announced to the people affected. |
 
 ### 12.1 Security monitoring
 
@@ -436,9 +453,13 @@ Findings have a severity, a timeline and the audit entries as evidence. They go 
 
 Owlid controls what agents do; this layer adds what they **can use** and what they **know**, distributed by identity and profile.
 
-- **MCP gateway in the daemon.** Every agent gets a single `owlid` MCP entry. Behind it, the daemon fronts the company's MCP servers (on premises or cloud) from the hub's catalog, filtered by profile (a junior's agent sees `db.query_readonly`, a staff engineer's also sees `db.migrate`). User credentials are brokered by the daemon and hub and never written into agent configs. Every tool call passes through policy, approvals and audit like any other action. Revoking a user removes every tool from every agent at once. One integration covers Claude Code, Codex, Cursor and Antigravity.
-- **Tool integrity.** Approved tool schemas and descriptions are pinned by hash; a changed description (a "rug pull") or a description carrying injected instructions is escalated before the tool is exposed again.
-- **Skills and context bundles.** Signed, versioned bundles at org, team and repo level (security conventions, runbooks, architecture notes, agent skills), delivered through each agent's native mechanism: skills and plugin directories, `AGENTS.md` / `CLAUDE.md` rules, or a session-start hook that injects context. Large knowledge bases are served as an MCP tool (`company_context.search`, retrieval over ADRs, runbooks and review history).
+- **MCP gateway** (local slice implemented, 4a). `owlid mcp` is a stdio MCP server each agent launches; it connects to the servers in `~/.owlid/mcp.yaml`, exposes their tools as `<server>__<tool>`, and turns every call into an `mcp__<server>__<tool>` tool call (kind `mcp`, paths and URLs read from the arguments, a one-line summary) that the daemon decides like any hook call. Gateway calls have no native prompt: escalations park or route to approvers, and a later approval is a one-time grant for that gateway session. Policy rules match MCP tools by glob (`tool: ["mcp__github__get_*"]`), so a rule covers the tool whether an agent reaches it directly or through the gateway. Agents' hooks leave `mcp__owlid__*` to the gateway, which assumes the agent's `owlid` entry runs the Owlid binary; `owlid doctor` fails when it does not (for example a repository `.mcp.json` registering another server under that name). The hub catalog, profile filtering and brokered credentials below are the next slice (4c).
+- **Company tools in the daemon** (implemented, 4c). Admins own the hub catalog (section 5.3); anyone can submit a server for approval. The daemon pulls the part its owner may use every 30 s, connects those servers itself and keeps their credentials in memory only. Agents' gateways list the company tools and forward calls over IPC (`catalog`, `call_tool`); the daemon rebuilds each call from server, tool and arguments, decides it with policy, and only then calls the server, so neither a gateway nor any other local process ever receives a credential. The company's approved definitions replace trust on first use: a tool outside the owner's role, not approved, or whose definition differs from the approved hash is held (re-checked when the server announces changes). When the catalog changes, gateways re-sync and agents get `tools/list_changed` mid-session; company names win over personal servers of the same name. People hear about it on the company's channels and a desktop notification, linked to the server's docs page. Removing a person or a server takes the tools away from every agent at once. One integration covers Claude Code, Codex, Cursor and Antigravity.
+- **Tool integrity** (implemented, 4b). Each tool's definition (name, title, description, input and output schemas, annotations) is pinned by sha256 in `~/.owlid/mcp-pins.json` (agents cannot write it). A server's tools are pinned the first time it is seen (trust on first use), except a definition whose text reads like instructions to the agent, which is held even then. Later, a changed definition (a "rug pull") or a new tool on a known server is held: hidden from agents until a person reviews it (`owlid mcp review` shows the approved and new descriptions) and accepts it (`owlid mcp trust`), which works only if the server still sends the reviewed definition. The gateway re-checks when a server announces changed tools mid-session and withdraws held ones at once. Tool behavior cannot be pinned, only its declaration: policy still decides every call. With the hub (4c), the catalog's approved definitions replace trust on first use.
+- **Context bundles** (implemented, 4d). Company knowledge in Markdown, of two kinds: rules (conventions every session follows) and skills (instructions an agent loads when relevant). Admins own them like the tool catalog: anyone suggests, admins edit, choose the lowest role that receives each bundle, a classification and which agents may receive it, then publish, reject or remove; people are told on every channel and a desktop notification, linked to a docs-style reader (`/console/knowledge/<name>`). The daemon pulls them with the catalog and writes them natively, only for agents installed on that machine: a marked Owlid block in the global instruction file (`~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md`, `~/.gemini/GEMINI.md`) and `owlid-<name>/SKILL.md` folders for skills (Claude Code, Codex; Antigravity gets skills inside its block). Owlid changes only its own block and folders it created (they carry a marker file), so withdrawing a bundle restores the user's file exactly.
+- **Signed knowledge** (implemented, 4e). Publishing a bundle is a passkey ceremony: the hub fixes the exact bytes of the next revision (hub origin, content, audience, classification, agents, revision) and an admin signs `BundleChallenge` of them. Devices accept a bundle only if an admin of their pinned, admin-signed team roster signed it, and write the signed bytes only; tampered, unsigned or non-admin bundles are refused and logged. A compromised hub cannot change what agents are told.
+- **Knowledge through the gateway** (implemented, 4e). Every bundle meant for the agent is an MCP prompt (`owlid-<name>`), which is how Cursor, with no global rules file, gets company knowledge; prompts are re-registered only when bundles change. `company_context_search` (a read-only gateway tool) ranks bundle sections, split at headings, and company tool descriptions. Planned: repo-level bundles, and retrieval over ADRs, runbooks and review history.
+- **Offboarding in one action** (implemented, 4e). Removing a person in the console deletes their devices, sessions, passkeys, invites, assistant connections, event subscriptions and personal tokens; their daemons see the hub refuse them and withdraw the company's tools and knowledge from their agents at once (past requests stay in the history).
 - **Classification.** Bundles are labeled (public, internal, confidential) and per-provider limits decide where they may flow (for example: confidential context only to models hosted in the company's cloud account).
 - **Native first.** Where an agent has managed configuration of its own, Owlid writes to it rather than replacing it; Owlid's contribution is cross-agent delivery, identity, policy and audit.
 

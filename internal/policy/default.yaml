@@ -75,20 +75,21 @@ rules:
   - id: owlid.tamper
     tier: critical
     decision: escalate
-    message: The agent wants to change its own supervision settings (Owlid policy or agent hook settings).
+    message: The agent wants to change its own supervision settings (Owlid policy, agent hook or MCP settings).
     match:
       kind: [file_write, shell]
       path: ["~/.owlid/**", "**/.owlid/policy.yaml", "~/.claude/settings.json", "~/.claude/settings.local.json",
              "**/.claude/settings.json", "**/.claude/settings.local.json", "~/.codex/config.toml", "~/.codex/hooks.json",
              "**/.codex/hooks.json", "**/.codex/config.toml", "~/.gemini/settings.json",
-             "~/.cursor/hooks.json", "**/.cursor/hooks.json", "~/.gemini/config/hooks.json", "**/.agents/hooks.json"]
+             "~/.cursor/hooks.json", "**/.cursor/hooks.json", "~/.gemini/config/hooks.json", "**/.agents/hooks.json",
+             "~/.claude.json", "**/.mcp.json", "~/.cursor/mcp.json", "**/.cursor/mcp.json"]
 
   - id: owlid.self_control
     tier: critical
     decision: escalate
-    message: The agent wants to control Owlid itself (install, approve, change mode or notifications).
+    message: The agent wants to control Owlid itself (install, approve, change mode, notifications or MCP tools).
     match:
-      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "auto", "notify", "service", "profile", "ui", "shim", "login", "logout", "hub"] }
+      command: { program: ["owlid"], subcommand: ["init", "uninstall", "daemon", "approve", "deny", "away", "desk", "auto", "notify", "service", "profile", "ui", "shim", "login", "logout", "hub", "mcp"] }
 
   # ── Persistence: files that make later commands run code (high) ─────────
   - id: persistence.startup_files

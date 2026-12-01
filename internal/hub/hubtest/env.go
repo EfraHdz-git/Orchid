@@ -252,6 +252,20 @@ func (d *Device) Decisions() []hub.Decision {
 
 // SignRoster has p (an admin) sign the current team roster with their
 // passkey, as on the hub's Team page. want is the begin step's status.
+// PublishBundle signs and publishes a bundle with the person's passkey.
+func (p *Person) PublishBundle(name string, body any, want int) map[string]json.RawMessage {
+	p.E.T.Helper()
+	begin := p.Post("/api/console/bundles/"+name+"/publish/begin", body, want)
+	if want != 200 || string(begin["unchanged"]) == "true" {
+		return begin
+	}
+	assertion, err := p.Auth.Get(begin["options"])
+	if err != nil {
+		p.E.T.Fatal(err)
+	}
+	return p.PostRaw("/api/console/bundles/"+name+"/publish/finish?ceremony="+Str(begin["ceremony"]), assertion, 200)
+}
+
 func (p *Person) SignRoster(want int) {
 	p.E.T.Helper()
 	begin := p.Post("/api/roster/sign/begin", map[string]string{}, want)

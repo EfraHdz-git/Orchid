@@ -38,16 +38,24 @@ func (d *Daemon) routeToHub(ctx context.Context, tc *event.ToolCall, h policy.Hi
 			"Stop and tell the user; once it is approved, retry exactly the same action once.", message(h), groups, req.ID, d.hub.URL(), req.ID)
 	case out.Approved:
 		dec.Outcome = event.OutcomeAllow
-		dec.DecidedBy = event.DecidedByHuman(out.By)
+		dec.DecidedBy = decidedBy(out.By)
 		dec.Surface = out.Surface
 		dec.Reason = "Owlid: approved by " + out.By
 	default:
 		dec.Outcome = event.OutcomeDeny
-		dec.DecidedBy = event.DecidedByHuman(out.By)
+		dec.DecidedBy = decidedBy(out.By)
 		dec.Surface = out.Surface
 		dec.Reason = "Owlid: denied by " + out.By
 	}
 	return dec
+}
+
+// decidedBy records the hub's lead agent as itself, never as a person.
+func decidedBy(by string) event.DecidedBy {
+	if strings.TrimPrefix(by, "hub:") == hub.LeadAgentName {
+		return event.DecidedByLeadAgent
+	}
+	return event.DecidedByHuman(by)
 }
 
 // ResolveFromHub applies a verified hub decision. The hub enforces that a
@@ -79,6 +87,12 @@ func (d *Daemon) ResolveFromHub(dec hub.Decision) error {
 		surface = event.SurfaceMCPCode
 	case hub.ViaMCPApp:
 		surface = event.SurfaceMCPApp
+	case hub.ViaLead:
+		surface = "" // automatic: decided by the lead agent, not a person
 	}
-	return d.Resolve(dec.RequestID, dec.Approved, "hub:"+dec.By, surface)
+	err := d.Resolve(dec.RequestID, dec.Approved, "hub:"+dec.By, surface)
+	if err == nil && i >= 0 && open[i].Parked {
+		d.toastParkedDecision(open[i], dec.Approved, dec.By)
+	}
+	return err
 }

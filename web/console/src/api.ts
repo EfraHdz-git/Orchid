@@ -53,6 +53,7 @@ export interface Req {
   via?: string;
   created: string;
   decided_at: string;
+  lead?: { decision: string; confidence: number; reason: string; model: string; error?: string };
 }
 
 export interface DeviceRow {
@@ -93,11 +94,35 @@ export interface Notifications {
   people: { name: string; display: string; role: string; whatsapp: boolean; claude: boolean; events: number }[];
 }
 
+export interface CatalogTool { name: string; description: string; hash: string; suspicious?: string; input?: unknown }
+
+export interface CatalogExample { prompt: string; result?: string }
+
+export interface CatalogServer {
+  name: string; title: string; description: string; url?: string; command?: string; args?: string[];
+  auth: "none" | "shared" | "personal"; access: Record<string, string[]>; tools: CatalogTool[]; discovered?: CatalogTool[];
+  status: string; submitted_by: string; reason?: string; decided_by?: string; note?: string; examples?: CatalogExample[]; created: string; updated: string;
+  has_secret: boolean; my_tools: string[]; has_credential: boolean;
+}
+
+export interface Catalog { servers: CatalogServer[]; can_manage: boolean; version: number }
+
+export interface Bundle {
+  name: string; title: string; description: string; kind: "rules" | "skill"; content: string; min_role: string;
+  classification: string; agents?: string[]; status: string; revision: number; submitted_by: string; reason?: string;
+  decided_by?: string; note?: string; created: string; updated: string; mine: boolean;
+}
+
+export interface Bundles { bundles: Bundle[]; can_manage: boolean; agents: string[] }
+
+export interface LeadSettings { enabled: boolean; model: string; threshold: number }
+
 export const viaLabel: Record<string, string> = {
   passkey: "Passkey",
   whatsapp: "WhatsApp",
   mcp: "Assistant + code",
   "mcp-app": "Chat card",
+  lead: "Lead agent",
 };
 
 export function ago(t: string): string {

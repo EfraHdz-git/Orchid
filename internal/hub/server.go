@@ -21,6 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/EfraHdz-git/owlid/internal/config"
+	"github.com/EfraHdz-git/owlid/internal/lead"
 )
 
 //go:embed web
@@ -47,6 +48,8 @@ type Config struct {
 	// AllowPrivateWebhooks lets event callbacks reach private addresses and
 	// plain http (tests only; never read from hub.yaml).
 	AllowPrivateWebhooks bool `yaml:"-"`
+	// LeadJudge replaces the Bedrock lead agent (tests).
+	LeadJudge lead.Judge `yaml:"-"`
 }
 
 // LoadConfig reads hub.yaml from dir.
@@ -157,8 +160,25 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("POST /api/console/people", s.consoleAddPerson)
 	web.HandleFunc("POST /api/console/people/{name}/role", s.consoleSetRole)
 	web.HandleFunc("POST /api/console/people/{name}/invite", s.consoleInvite)
+	web.HandleFunc("POST /api/console/people/{name}/remove", s.consoleRemovePerson)
 	web.HandleFunc("GET /api/console/policy", s.consolePolicy)
+	web.HandleFunc("GET /api/console/lead", s.consoleLead)
+	web.HandleFunc("POST /api/console/lead", s.consoleSetLead)
 	web.HandleFunc("GET /api/console/notifications", s.consoleNotifications)
+	web.HandleFunc("GET /api/console/bundles", s.consoleBundles)
+	web.HandleFunc("POST /api/console/bundles", s.consoleSuggestBundle)
+	web.HandleFunc("POST /api/console/bundles/{name}/publish/begin", s.consolePublishBegin)
+	web.HandleFunc("POST /api/console/bundles/{name}/publish/finish", s.consolePublishFinish)
+	web.HandleFunc("POST /api/console/bundles/{name}/reject", s.consoleBundleStatus(CatalogRejected))
+	web.HandleFunc("POST /api/console/bundles/{name}/remove", s.consoleBundleStatus(CatalogRemoved))
+	web.HandleFunc("GET /api/console/catalog", s.consoleCatalog)
+	web.HandleFunc("POST /api/console/catalog", s.consoleSubmit)
+	web.HandleFunc("POST /api/console/catalog/{name}/discover", s.consoleDiscover)
+	web.HandleFunc("POST /api/console/catalog/{name}/approve", s.consoleApprove)
+	web.HandleFunc("POST /api/console/catalog/{name}/reject", s.consoleCatalogStatus(CatalogRejected))
+	web.HandleFunc("POST /api/console/catalog/{name}/remove", s.consoleCatalogStatus(CatalogRemoved))
+	web.HandleFunc("POST /api/console/catalog/{name}/secret", s.consoleSharedSecret)
+	web.HandleFunc("POST /api/console/catalog/{name}/credential", s.consoleMyCredential)
 	web.HandleFunc("POST /api/console/notifications", s.consoleSetNotifications)
 	web.HandleFunc("POST /api/console/notifications/test", s.consoleTestWebhook)
 	web.HandleFunc("POST /api/console/people/{name}/claude", s.consolePersonClaude)
@@ -178,6 +198,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /device/v1/events", s.deviceAuth(s.deviceEvents))
 	mux.Handle("POST /device/v1/ack", s.deviceAuth(s.deviceAck))
 	mux.Handle("GET /device/v1/roster", s.deviceAuth(s.deviceRoster))
+	mux.Handle("GET /device/v1/catalog", s.deviceAuth(s.deviceCatalog))
+	mux.Handle("GET /device/v1/context", s.deviceAuth(s.deviceContext))
 	mux.Handle("POST /device/v1/audit/key", s.deviceAuth(s.deviceAuditKey))
 	mux.Handle("GET /device/v1/audit/head", s.deviceAuth(s.deviceAuditHead))
 	mux.Handle("POST /device/v1/audit", s.deviceAuth(s.deviceAuditAppend))

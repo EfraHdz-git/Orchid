@@ -30,6 +30,9 @@ const (
 	TypeApprovals = "approvals"
 	TypeResolve   = "resolve"
 	TypeUI        = "ui"
+	TypeCatalog   = "catalog"   // company MCP tools for a gateway (no credentials)
+	TypeCallTool  = "call_tool" // decide and forward a call to a company MCP server
+	TypeContext   = "context"   // company rules and skills (bundles.Context)
 )
 
 // Request is sent by a client.
@@ -39,6 +42,11 @@ type Request struct {
 	Mode     config.Mode     `json:"mode,omitempty"`    // set_mode
 	ID       string          `json:"id,omitempty"`      // resolve
 	Approve  bool            `json:"approve,omitempty"` // resolve
+	// call_tool: the company server, its tool and the arguments; ToolCall
+	// carries the agent, session and working directory.
+	Server  string          `json:"server,omitempty"`
+	MCPTool string          `json:"mcp_tool,omitempty"`
+	Args    json.RawMessage `json:"args,omitempty"`
 }
 
 // Status describes the running daemon.
@@ -65,7 +73,10 @@ type Response struct {
 	Version   string             `json:"version,omitempty"`
 	Status    *Status            `json:"status,omitempty"`
 	Approvals []approval.Request `json:"approvals,omitempty"`
-	URL       string             `json:"url,omitempty"` // ui: the local web UI address
+	URL       string             `json:"url,omitempty"`         // ui: the local web UI address
+	Catalog   json.RawMessage    `json:"catalog,omitempty"`     // catalog: gateway.CompanyListing
+	Result    json.RawMessage    `json:"tool_result,omitempty"` // call_tool: an mcp.CallToolResult
+	Context   json.RawMessage    `json:"context,omitempty"`     // context: bundles.Context
 	Error     string             `json:"error,omitempty"`
 }
 

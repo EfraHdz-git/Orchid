@@ -2,7 +2,7 @@
 
 **An open-source supervision layer for AI coding agents.** Rules settle the obvious, a lead agent triages the ambiguous, and humans are asked only about what is actually risky, wherever they are: the terminal, a phone, Slack, or their AI assistant (Claude, ChatGPT, Gemini).
 
-> **Status: v1 rewrite in Go, phases 1 to 3 of 6 complete.** Local supervision works for Claude Code, Codex, Cursor and Antigravity CLI (live-validated on Windows). The hub routes risky actions to the right approvers, who are alerted on WhatsApp, Claude or ChatGPT and decide with a passkey, a WhatsApp button, a walk-up QR or from inside their AI assistant; devices verify high-risk approvals themselves, so even a compromised hub cannot approve them. Demo: https://owlid.codetrend.com. Next: the tools and context layer. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: v1 rewrite in Go, phases 1 to 4 of 6 complete; phase 5 (lead agent and evaluation) in progress.** Local supervision works for Claude Code, Codex, Cursor and Antigravity CLI (live-validated on Windows). The hub routes risky actions to the right approvers, who are alerted on WhatsApp, Claude or ChatGPT and decide with a passkey, a WhatsApp button, a walk-up QR or from inside their AI assistant; devices verify high-risk approvals themselves, so even a compromised hub cannot approve them. Demo: https://owlid.codetrend.com. Evaluation results: eval/README.md. See [docs/ROADMAP.md](docs/ROADMAP.md).
 >
 > Owlid was previously developed as *Orchid*, a Python prototype for Claude Code only. That code is preserved under the [`v0-python`](https://github.com/EfraHdz-git/owlid/tree/v0-python) tag.
 
@@ -46,7 +46,10 @@ Every decision lands in a tamper-evident audit log (hash chain plus Ed25519 sign
 - **Tamper-proof by design.** Devices verify high-risk approvals against a team roster an admin signed with their passkey, and escrow their audit chain with the hub (hashes only, never content).
 - **Real-time alerts where people already are.** The company picks the channels in the console: WhatsApp, a Claude push (each person's routine), ChatGPT (MCP Events), a signed company webhook, or any mix. Undecided requests are reminded on a schedule.
 - **Nobody waits on a slow approver.** If no one answers within a few minutes the agent stops that task and the developer moves on; a later approval becomes a one-time pass for exactly that action (it survives restarts), and the developer is told to let the agent continue.
-- **Team console** at `/console`: requests, devices with audit status, people and roles, notifications, policy per profile.
+- **Company tools for every agent.** One `owlid` MCP entry per agent fronts the company's MCP servers: admins approve servers and decide which roles get which tools (anyone can suggest one), credentials stay in the hub and the local daemon (never in agent configs), every call is checked and audited, and tool definitions are pinned so a server cannot silently change them. Each server gets a docs page with examples.
+- **Company knowledge, signed.** Admins publish rules and skills; Owlid writes them into each agent's own files (CLAUDE.md, AGENTS.md, GEMINI.md, skills) and serves them as MCP prompts and a search tool. Devices only accept knowledge an admin signed with their passkey.
+- **Offboarding in one action.** Removing a person takes the company's tools and knowledge away from every agent on their machines.
+- **Team console** at `/console`: requests, devices with audit status, people and roles, company tools and their docs, notifications, policy per profile.
 
 ## Quick start
 
@@ -77,6 +80,8 @@ Codex and Antigravity ask you to trust a new hook once (`/hooks` inside each age
 | `owlid profile list\|show\|use\|clear` | Choose a policy profile |
 | `owlid policy test "<cmd>"` (`--pwsh`, `--read`, `--write`) | Explain a decision |
 | `owlid run [--wait] -- <cmd>` / `owlid shim add <tool>` | Supervise tools without hooks |
+| `owlid mcp install <agent>` / `owlid mcp check` | MCP gateway: company and personal MCP servers behind one `owlid` entry, every tool call checked and audited |
+| `owlid mcp review` / `owlid mcp trust <server>` | Review MCP tools held because their definition changed or looks poisoned |
 | `owlid notify setup` | Phone notifications (ntfy, WhatsApp) |
 | `owlid audit verify\|tail` / `owlid replay` | Audit integrity and policy evaluation |
 | `owlid login <hub>` / `owlid logout` | Link this machine to a hub (routed approvals, passkeys) |

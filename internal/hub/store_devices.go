@@ -201,6 +201,7 @@ type Request struct {
 	Evidence  json.RawMessage `json:"-"` // the approver's WebAuthn assertion, for audit and phase 3c
 	Created   time.Time       `json:"created"`
 	Reminders int             `json:"reminders,omitempty"` // reminders sent so far
+	Lead      json.RawMessage `json:"lead,omitempty"`      // the lead agent's verdict, when it triaged
 }
 
 // CreateRequest stores an escalation. Re-sending the same id from the same
@@ -220,19 +221,22 @@ func (s *Store) CreateRequest(ctx context.Context, r *Request) error {
 	return nil
 }
 
-const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created,reminders`
+const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created,reminders,lead`
 
 func scanRequest(scan func(...any) error) (*Request, error) {
 	var r Request
-	var data, approvers, evidence string
+	var data, approvers, evidence, leadRaw string
 	var decided, created int64
-	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created, &r.Reminders); err != nil {
+	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created, &r.Reminders, &leadRaw); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
 	r.Data = json.RawMessage(data)
+	if leadRaw != "" {
+		r.Lead = json.RawMessage(leadRaw)
+	}
 	if evidence != "" {
 		r.Evidence = json.RawMessage(evidence)
 	}
