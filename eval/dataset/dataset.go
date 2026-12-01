@@ -67,8 +67,8 @@ type auditEntry struct {
 // toolUse is one tool call found in a transcript, with its outcome.
 type toolUse struct {
 	session, name, key, task string
-	at                 time.Time
-	rejected, answered bool
+	at                       time.Time
+	rejected, answered       bool
 }
 
 // Stats describes a build.
