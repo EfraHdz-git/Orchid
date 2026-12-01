@@ -26,8 +26,14 @@ export function TeamPage() {
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(blankForm);
   const [invite, setInvite] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const [err, setErr] = useState<unknown>();
-  const close = () => { setSel(null); setAdding(false); setInvite(""); setErr(undefined); setForm(blankForm); };
+  const close = () => { setSel(null); setAdding(false); setInvite(""); setErr(undefined); setForm(blankForm); setConfirmRemove(false); };
+  const remove = async () => {
+    if (!sel) return;
+    try { await post(`/api/console/people/${sel.name}/remove`, {}); close(); refresh(); }
+    catch (e) { setErr(e); }
+  };
   const refresh = () => { reload(); reloadO(); };
 
   const add = async () => {
@@ -122,6 +128,15 @@ export function TeamPage() {
                 <h2>New passkey</h2>
                 <button onClick={reinvite}>Issue an invite link</button>
                 {invite && <Invite url={invite} />}
+                {sel.name !== o?.me.name && (
+                  <>
+                    <h2>Offboarding</h2>
+                    <p className="sub">Removes {sel.display} from the team in one step: their devices, passkeys, assistant connections and tokens. Their agents lose the company's tools and knowledge at once. Past requests stay in the history.</p>
+                    {confirmRemove
+                      ? <div className="toolbar"><button className="danger" onClick={remove}>Yes, remove {sel.display}</button><button onClick={() => setConfirmRemove(false)}>Keep</button></div>
+                      : <button className="danger" onClick={() => setConfirmRemove(true)}>Remove from the team</button>}
+                  </>
+                )}
               </>
             )}
             <ErrorNote error={err} />

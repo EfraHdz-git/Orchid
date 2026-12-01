@@ -38,8 +38,15 @@ func (c *Client) fetchVersioned(ctx context.Context, path string, known int, out
 	case http.StatusOK:
 		return true, json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(out)
 	}
+	if res.StatusCode == http.StatusUnauthorized {
+		return false, ErrRevoked
+	}
 	return false, fmt.Errorf("hub %s: status %d", path, res.StatusCode)
 }
+
+// ErrRevoked means the hub no longer accepts this device: it was revoked
+// or its owner was removed from the team.
+var ErrRevoked = errors.New("this device was revoked or its owner removed from the team")
 
 // FetchCatalog returns the company catalog for this device's owner, or nil
 // when it is still at version known.
@@ -102,6 +109,21 @@ func (c *Client) WatchCatalog(ctx context.Context, log *slog.Logger, apply func(
 	for {
 		cat, err := c.FetchCatalog(ctx, known)
 		switch {
+		case errors.Is(err, ErrRevoked):
+			if known != -2 { // offboarded: withdraw the company's tools and knowledge once
+				apply(gateway.CompanyCatalog{Version: -2})
+				if applyContext != nil {
+					applyContext(bundles.Context{Version: -2, Bundles: []bundles.Bundle{}})
+				}
+				known, knownCtx = -2, -2
+				log.Warn("removed from the hub: company tools and knowledge withdrawn from this machine's agents")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(catalogRefresh):
+			}
+			continue
 		case err != nil:
 			log.Warn("company catalog not refreshed", "err", err)
 		case cat != nil:

@@ -157,6 +157,7 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("POST /api/console/people", s.consoleAddPerson)
 	web.HandleFunc("POST /api/console/people/{name}/role", s.consoleSetRole)
 	web.HandleFunc("POST /api/console/people/{name}/invite", s.consoleInvite)
+	web.HandleFunc("POST /api/console/people/{name}/remove", s.consoleRemovePerson)
 	web.HandleFunc("GET /api/console/policy", s.consolePolicy)
 	web.HandleFunc("GET /api/console/notifications", s.consoleNotifications)
 	web.HandleFunc("GET /api/console/bundles", s.consoleBundles)
