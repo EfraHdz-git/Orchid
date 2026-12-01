@@ -111,7 +111,7 @@ func (s *Server) consoleRequests(w http.ResponseWriter, r *http.Request) {
 			switch err := MayDecide(u, req); {
 			case err == nil:
 				v.CanDecide = true
-			case len(req.Approvers) == 0:
+			case len(req.Approvers) == 0 && req.OwnerID != u.ID:
 				v.Why = "Only " + v.Owner + " can decide this: it was escalated to them, not to approvers."
 			default:
 				v.Why = sentence(err.Error())

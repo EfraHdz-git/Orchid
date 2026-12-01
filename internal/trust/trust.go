@@ -163,6 +163,21 @@ func (s *Store) VerifyBundle(signed []byte, signer string, a *hub.Assertion) err
 	return s.verify(cred, hub.BundleChallenge(signed), *a)
 }
 
+// Role is a person's role in the pinned roster, or "" when unknown.
+func (s *Store) Role(user string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.roster == nil {
+		return ""
+	}
+	for _, e := range s.roster.Entries {
+		if strings.EqualFold(e.User, user) {
+			return e.Role
+		}
+	}
+	return ""
+}
+
 // Origin is the hub origin the roster and signatures are bound to.
 func (s *Store) Origin() string { return s.origin }
 

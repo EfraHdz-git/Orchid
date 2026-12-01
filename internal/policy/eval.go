@@ -3,6 +3,7 @@ package policy
 import (
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/EfraHdz-git/owlid/internal/event"
@@ -55,6 +56,23 @@ func NewEvaluator(p *Policy) *Evaluator {
 // Evaluate decides a tool call. Shell calls are decided per simple command
 // and the most severe command decides the call.
 func (ev *Evaluator) Evaluate(tc *event.ToolCall) Verdict {
+	v := ev.evaluate(tc)
+	ev.routeTier(&v.Hit)
+	return v
+}
+
+// routeTier gives an escalation without approvers the approvers its tier is
+// routed to, if the policy routes that tier.
+func (ev *Evaluator) routeTier(h *Hit) {
+	if h.Decision != Escalate || len(h.Approvers) > 0 {
+		return
+	}
+	if groups := ev.policy.RouteTiers[h.Tier]; len(groups) > 0 {
+		h.Approvers = slices.Clone(groups)
+	}
+}
+
+func (ev *Evaluator) evaluate(tc *event.ToolCall) Verdict {
 	e := &env{cwd: slashClean(tc.Cwd), home: ev.home, caseInsensitive: ev.caseInsensitive}
 	if tc.Kind != event.KindShell {
 		return Verdict{Hit: ev.decide(func(r *Rule) (bool, bool) { return r.matchesCall(tc, e) }, false)}

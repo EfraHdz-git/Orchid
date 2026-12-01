@@ -12,6 +12,13 @@ opaque:
   decision: escalate
   tier: high
 
+# Any other high or critical escalation (rules added later, unanalyzable
+# shell, secrets use, Owlid's own files) goes to a more senior person,
+# never back to the junior.
+route_tiers:
+  high: ["@senior"]
+  critical: ["@staff"]
+
 route:
   packages.install: ["@senior"]
   network.fetch: ["@senior"]

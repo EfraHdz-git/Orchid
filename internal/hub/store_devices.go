@@ -8,6 +8,9 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/policy"
 )
 
 // ErrPending means a device code has not been approved yet.
@@ -310,6 +313,13 @@ var ErrSelfApproval = errors.New("a requester cannot approve their own request")
 func MayDecide(u *User, r *Request) error {
 	switch {
 	case len(r.Approvers) == 0 && r.OwnerID == u.ID:
+		// The hub's own check, whatever the device sent: a role whose profile
+		// routes this tier elsewhere cannot decide it alone (an old daemon or
+		// a weakened local profile would otherwise let a junior approve their
+		// own critical action).
+		if groups := tierApprovers(u.Role, r.Tier); len(groups) > 0 {
+			return errors.New("as " + u.Role + " you cannot decide your own " + r.Tier + "-risk request; it needs " + strings.Join(groups, " or "))
+		}
 		return nil
 	case len(r.Approvers) == 0:
 		return errors.New("this request is for its owner only")
@@ -354,4 +364,14 @@ func (s *Store) Ack(ctx context.Context, deviceID string, ids []string) error {
 		}
 	}
 	return nil
+}
+
+// tierApprovers is who a role's profile routes escalations of a tier to
+// (policy route_tiers), or nil.
+func tierApprovers(role, tier string) []string {
+	prof, err := policy.Profile(role)
+	if err != nil {
+		return nil
+	}
+	return prof.RouteTiers[event.Tier(tier)]
 }

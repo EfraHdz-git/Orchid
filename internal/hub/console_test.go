@@ -101,7 +101,8 @@ func TestConsoleCanDecide(t *testing.T) {
 	jo := e.Person("jo", "junior")
 	sam := e.Person("sam", "staff")
 	dev := e.Enroll(jo)
-	dev.EscalateTier("own-1", event.TierCritical)         // asked of jo while away
+	dev.EscalateTier("own-1", event.TierMedium)           // asked of jo while away
+	dev.EscalateTier("own-2", event.TierCritical)         // an old daemon sent it without approvers
 	dev.EscalateTier("staff-1", event.TierHigh, "@staff") // routed to staff
 	view := func(p *hubtest.Person, id string) (bool, string) {
 		var rows []struct {
@@ -124,6 +125,10 @@ func TestConsoleCanDecide(t *testing.T) {
 	if ok, why := view(ada, "own-1"); ok || !strings.HasPrefix(why, "Only ") {
 		t.Fatalf("an admin cannot decide another person's own request: %v %q", ok, why)
 	}
+	if ok, why := view(jo, "own-2"); ok || !strings.Contains(why, "@staff") {
+		t.Fatalf("a junior never decides their own critical request, even unrouted: %v %q", ok, why)
+	}
+	jo.Post("/api/requests/own-2/decide/begin", map[string]string{"action": "approve"}, http.StatusForbidden)
 	if ok, _ := view(sam, "staff-1"); !ok {
 		t.Fatal("staff decide what is routed to them")
 	}

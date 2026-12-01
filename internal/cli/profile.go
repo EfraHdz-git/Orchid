@@ -39,20 +39,24 @@ func runProfile(args []string, stdout, stderr io.Writer) int {
 	}
 	switch {
 	case sub == "list" && len(args) <= 1:
+		active := policy.Effective(cfg.Profile)
 		for _, name := range policy.Profiles() {
 			marker := "  "
-			if name == cfg.Profile {
+			if name == active {
 				marker = "* "
 			}
 			fmt.Fprintln(stdout, marker+name)
 		}
-		if cfg.Profile == "" {
+		switch {
+		case active == "":
 			fmt.Fprintln(stdout, "(no active profile: built-in defaults plus your own layers)")
+		case active != cfg.Profile:
+			fmt.Fprintf(stdout, "(%s is set by your team role; you may choose a stricter profile, not a more permissive one)\n", active)
 		}
 		return ExitOK
 
 	case sub == "show" && len(args) <= 2:
-		name := cfg.Profile
+		name := policy.Effective(cfg.Profile)
 		if len(args) == 2 {
 			name = args[1]
 		}
@@ -74,6 +78,10 @@ func runProfile(args []string, stdout, stderr io.Writer) int {
 			name = args[1]
 			if !slices.Contains(policy.Profiles(), name) {
 				fmt.Fprintf(stderr, "owlid profile: unknown profile %q\n", name)
+				return ExitError
+			}
+			if floor := policy.Floor(); policy.Effective(name) != name {
+				fmt.Fprintf(stderr, "owlid profile: your team role is %s; on this machine you may choose %s or a stricter profile\n", floor, floor)
 				return ExitError
 			}
 			// The profile must merge with the user and repo layers on top.

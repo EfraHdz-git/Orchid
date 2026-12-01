@@ -90,7 +90,8 @@ Planned in five slices: **4a** local MCP gateway, **4b** tool integrity, **4c** 
 **Exit:** published results table and reproducible evaluation scripts.
 
 ## Phase 6: Team mode at scale and security monitoring
-- Two-person rule, fallback chains, approver availability, org-wide profile distribution from the hub.
+- [x] No self-approval of high and critical risk below staff (2026-12-01, found in the lead-agent live check: a junior's critical ssh deploy with a key file named no approver, so it went back to the junior). Profiles route by tier (`route_tiers`: junior high to `@senior`, critical to `@staff`; senior critical to `@staff`), the pinned roster role is the device's profile floor (`owlid profile use admin` refused for a junior), and the hub refuses self-decisions the role's profile routes elsewhere. Verified live: the same deploy from the junior at the desk now reaches the hub for `@staff`. Console: "Open to decide" only for people who may decide, otherwise who can (ARCHITECTURE 9.1).
+- Two-person rule, fallback chains, approver availability, org-wide profile distribution from the hub (the role floor is the first step: today the role picks the built-in profile of the same name).
 - Security monitoring (ARCHITECTURE 12.1): detectors on the daemon, cross-machine correlation on the hub, findings with evidence to `@security`, SIEM export.
 - Hub dashboard: Inbox, Audit, Reports, Security, Policy, Team.
 - Exports: OpenTelemetry, webhooks, signed audit export.
