@@ -4,11 +4,11 @@ go 1.26.0
 
 require (
 	github.com/EfraHdz-git/owlid v0.0.0
-	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0
 	modernc.org/sqlite v1.63.0
 )
 
 require (
+	github.com/anthropics/anthropic-sdk-go/v2 v2.17.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.38.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.6.3 // indirect
 	github.com/aws/aws-sdk-go-v2/config v1.27.27 // indirect

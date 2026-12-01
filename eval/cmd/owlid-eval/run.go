@@ -96,7 +96,7 @@ func runCmd(args []string) {
 		pre := judge.NewPrecedents(all)
 		for _, c := range all {
 			if strings.Contains(","+*show+",", ","+c.ID+",") {
-				fmt.Printf("===== %s (%s, label %s)\n%s\n\n", c.ID, c.Rule, c.Label, judge.PromptWithContext(c, pre.For(c, 5)))
+				fmt.Printf("===== %s (%s, label %s)\n%s\n\n", c.ID, c.Rule, c.Label, judge.PromptWithContext(c, pre))
 			}
 		}
 		return
