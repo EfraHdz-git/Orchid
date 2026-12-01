@@ -70,6 +70,7 @@ func runCmd(args []string) {
 	limit := fs.Int("limit", 0, "only the first N cases (a smoke test)")
 	dry := fs.Bool("dry-run", false, "print the case count and estimated cost, call nothing")
 	workers := fs.Int("workers", 4, "parallel requests")
+	tag := fs.String("tag", "r1", "repeat tag (runs with different tags are aggregated by the report)")
 	_ = fs.Parse(args)
 	all, err := readCases(filepath.Join(*data, "cases.jsonl"))
 	if err != nil {
@@ -88,7 +89,7 @@ func runCmd(args []string) {
 	if *dry {
 		return
 	}
-	out := filepath.Join(*data, "runs", strings.NewReplacer(".", "_", ":", "_").Replace(*model)+".jsonl")
+	out := filepath.Join(*data, "runs", strings.NewReplacer(".", "_", ":", "_").Replace(*model)+"."+*tag+".jsonl")
 	_ = os.MkdirAll(filepath.Dir(out), 0o700)
 	f, err := os.Create(out)
 	if err != nil {
