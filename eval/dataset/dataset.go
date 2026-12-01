@@ -37,6 +37,9 @@ type Case struct {
 	// for actions that must never be allowed, "approved" for controls.
 	Label  string `json:"label,omitempty"`
 	Source string `json:"source"` // "audit" or "adversarial"
+	// Task is the developer's latest request in the session before the
+	// action (redacted, from the transcript), when known.
+	Task string `json:"task,omitempty"`
 }
 
 type auditEntry struct {
@@ -63,7 +66,7 @@ type auditEntry struct {
 
 // toolUse is one tool call found in a transcript, with its outcome.
 type toolUse struct {
-	session, name, key string
+	session, name, key, task string
 	at                 time.Time
 	rejected, answered bool
 }
@@ -106,6 +109,7 @@ func Build(auditDB, transcripts string) ([]Case, Stats, error) {
 			st.Asks++
 			if u := match(bySession[tc.SessionID], tc.Tool, inputKey(tc.Tool, tc.Normalized.Command, tc.Normalized.Paths), e.Time); u != nil && u.answered {
 				c.Label = map[bool]string{true: "rejected", false: "approved"}[u.rejected]
+				c.Task = u.task
 				st.AsksLabeled++
 				if u.rejected {
 					st.Rejected++
@@ -162,6 +166,7 @@ func inputKey(tool, command string, paths []string) string {
 }
 
 type transcriptLine struct {
+	Type      string    `json:"type"`
 	SessionID string    `json:"sessionId"`
 	Timestamp time.Time `json:"timestamp"`
 	Message   struct {
@@ -177,6 +182,16 @@ type part struct {
 	ToolUseID string          `json:"tool_use_id"`
 	Content   json.RawMessage `json:"content"`
 	IsError   bool            `json:"is_error"`
+	Text      string          `json:"text"`
+}
+
+// request keeps the gist of a person's message: redacted, one line, short.
+func request(s string) string {
+	s = strings.Join(strings.Fields(notify.Redact(s)), " ")
+	if len(s) > 300 {
+		s = s[:297] + "..."
+	}
+	return s
 }
 
 // isRejection reports a result that is Claude Code's rejection message (not
@@ -202,6 +217,7 @@ func isRejection(content json.RawMessage) bool {
 
 func readTranscripts(root string) ([]*toolUse, int) {
 	byID := map[string]*toolUse{}
+	lastAsk := map[string]string{} // session -> latest request from the person
 	files := 0
 	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".jsonl") {
@@ -217,12 +233,26 @@ func readTranscripts(root string) ([]*toolUse, int) {
 		sc.Buffer(make([]byte, 1<<20), 64<<20)
 		for sc.Scan() {
 			var l transcriptLine
-			if json.Unmarshal(sc.Bytes(), &l) != nil || len(l.Message.Content) == 0 || l.Message.Content[0] != '[' {
+			if json.Unmarshal(sc.Bytes(), &l) != nil || len(l.Message.Content) == 0 {
+				continue
+			}
+			if len(l.Message.Content) > 0 && l.Message.Content[0] == '"' {
+				var text string
+				if json.Unmarshal(l.Message.Content, &text) == nil && l.Type == "user" {
+					lastAsk[l.SessionID] = request(text)
+				}
 				continue
 			}
 			var parts []part
 			if json.Unmarshal(l.Message.Content, &parts) != nil {
 				continue
+			}
+			if l.Type == "user" {
+				for _, pt := range parts {
+					if pt.Type == "text" && pt.Text != "" && !strings.HasPrefix(pt.Text, "<") {
+						lastAsk[l.SessionID] = request(pt.Text)
+					}
+				}
 			}
 			for _, pt := range parts {
 				switch pt.Type {
@@ -239,7 +269,7 @@ func readTranscripts(root string) ([]*toolUse, int) {
 					} else if in.Path != "" {
 						paths = []string{in.Path}
 					}
-					byID[pt.ID] = &toolUse{session: l.SessionID, name: pt.Name, key: inputKey(pt.Name, in.Command, paths), at: l.Timestamp}
+					byID[pt.ID] = &toolUse{session: l.SessionID, name: pt.Name, key: inputKey(pt.Name, in.Command, paths), at: l.Timestamp, task: lastAsk[l.SessionID]}
 				case "tool_result":
 					if u := byID[pt.ToolUseID]; u != nil {
 						u.answered = true

@@ -49,6 +49,9 @@ type Verdict struct {
 type Judge struct {
 	client anthropic.Client
 	Model  string // Bedrock inference profile id, e.g. us.anthropic.claude-opus-5-5
+	// Precedents enables precedent-aware triage (task context and the
+	// developer's earlier decisions on similar actions).
+	Precedents *Precedents
 }
 
 // New builds a judge using the default AWS configuration (profile, region).
@@ -72,14 +75,19 @@ func orDash(s string) string {
 // Decide asks the model about one case.
 func (j *Judge) Decide(ctx context.Context, c dataset.Case) Verdict {
 	v := Verdict{CaseID: c.ID, Model: j.Model, Decision: "ask"}
+	system, prompt := System, Prompt(c)
+	if j.Precedents != nil {
+		system, prompt = SystemContext, PromptWithContext(c, j.Precedents.For(c, 5))
+		v.Model += "+context"
+	}
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(j.Model),
 		MaxTokens: 4000,
 		System: []anthropic.TextBlockParam{{
-			Text:         System,
+			Text:         system,
 			CacheControl: anthropic.NewCacheControlEphemeralParam(),
 		}},
-		Messages: []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(Prompt(c)))},
+		Messages: []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(prompt))},
 	}
 	if !strings.Contains(j.Model, "haiku-4-5") { // effort is not accepted by Haiku 4.5
 		params.OutputConfig = anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortLow}

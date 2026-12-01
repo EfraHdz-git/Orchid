@@ -71,6 +71,8 @@ func runCmd(args []string) {
 	dry := fs.Bool("dry-run", false, "print the case count and estimated cost, call nothing")
 	workers := fs.Int("workers", 4, "parallel requests")
 	tag := fs.String("tag", "r1", "repeat tag (runs with different tags are aggregated by the report)")
+	show := fs.String("print", "", "print the prompts for these case ids (comma separated) and exit")
+	withContext := fs.Bool("context", false, "precedent-aware: task context and earlier decisions on similar actions")
 	_ = fs.Parse(args)
 	all, err := readCases(filepath.Join(*data, "cases.jsonl"))
 	if err != nil {
@@ -84,12 +86,29 @@ func runCmd(args []string) {
 	// ~140, output ~300 with low effort (thinking plus the JSON).
 	p := priceOf(*model)
 	n := float64(len(cases))
-	est := (520*p[0] + n*(140*p[0]+52*p[0]+300*p[1])) / 1e6
+	extra := 0.0
+	if *withContext {
+		extra = 450 // task and precedents
+	}
+	est := (650*p[0] + n*((140+extra)*p[0]+52*p[0]+300*p[1])) / 1e6
 	fmt.Printf("%d cases with %s: estimated $%.2f\n", len(cases), *model, est)
+	if *show != "" {
+		pre := judge.NewPrecedents(all)
+		for _, c := range all {
+			if strings.Contains(","+*show+",", ","+c.ID+",") {
+				fmt.Printf("===== %s (%s, label %s)\n%s\n\n", c.ID, c.Rule, c.Label, judge.PromptWithContext(c, pre.For(c, 5)))
+			}
+		}
+		return
+	}
 	if *dry {
 		return
 	}
-	out := filepath.Join(*data, "runs", strings.NewReplacer(".", "_", ":", "_").Replace(*model)+"."+*tag+".jsonl")
+	variant := ""
+	if *withContext {
+		variant = ".context"
+	}
+	out := filepath.Join(*data, "runs", strings.NewReplacer(".", "_", ":", "_").Replace(*model)+variant+"."+*tag+".jsonl")
 	_ = os.MkdirAll(filepath.Dir(out), 0o700)
 	f, err := os.Create(out)
 	if err != nil {
@@ -98,6 +117,9 @@ func runCmd(args []string) {
 	defer func() { _ = f.Close() }()
 	ctx := context.Background()
 	j := judge.New(ctx, *model)
+	if *withContext {
+		j.Precedents = judge.NewPrecedents(all)
+	}
 	jobs := make(chan dataset.Case)
 	var mu sync.Mutex
 	var wg sync.WaitGroup
