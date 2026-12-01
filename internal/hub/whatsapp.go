@@ -104,7 +104,7 @@ func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
 	if o, err := s.store.User(ctx, req.OwnerID); err == nil {
 		owner = o.Display
 	}
-	action := truncate(fmt.Sprintf("%s (rule %s, %s risk)", rawAction(ar), ar.Hit.RuleID, req.Tier), 300)
+	action := truncate(fmt.Sprintf("%s (rule %s, %s risk).%s", rawAction(ar), ar.Hit.RuleID, req.Tier, leadNote(req)), 400)
 	who := owner + " on " + device
 	wa, b := s.whatsAppClient(), s.cfg.Buttons
 	ns := s.store.Notifications(ctx)

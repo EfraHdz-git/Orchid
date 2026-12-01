@@ -103,7 +103,15 @@ func (s *Server) deviceRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("request received", "id", req.ID, "device", d.Name, "tier", req.Tier, "approvers", strings.Join(req.Approvers, ","))
-	go s.notify(context.WithoutCancel(r.Context()), req)
+	go func(ctx context.Context) {
+		if s.triage(ctx, req) {
+			return // the lead agent settled it: nobody is interrupted
+		}
+		if fresh, err := s.store.Request(ctx, req.ID); err == nil {
+			req = fresh // carries the lead agent's recommendation
+		}
+		s.notify(ctx, req)
+	}(context.WithoutCancel(r.Context()))
 	writeJSON(w, map[string]string{"url": s.cfg.URL + "/r/" + req.ID})
 }
 

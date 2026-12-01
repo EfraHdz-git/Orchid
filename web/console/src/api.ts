@@ -53,6 +53,7 @@ export interface Req {
   via?: string;
   created: string;
   decided_at: string;
+  lead?: { decision: string; confidence: number; reason: string; model: string; error?: string };
 }
 
 export interface DeviceRow {
@@ -114,11 +115,14 @@ export interface Bundle {
 
 export interface Bundles { bundles: Bundle[]; can_manage: boolean; agents: string[] }
 
+export interface LeadSettings { enabled: boolean; model: string; threshold: number }
+
 export const viaLabel: Record<string, string> = {
   passkey: "Passkey",
   whatsapp: "WhatsApp",
   mcp: "Assistant + code",
   "mcp-app": "Chat card",
+  lead: "Lead agent",
 };
 
 export function ago(t: string): string {

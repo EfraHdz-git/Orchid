@@ -1,7 +1,42 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useLoad } from "../App";
-import { type PolicyRule } from "../api";
+import { post, type LeadSettings, type Overview, type PolicyRule } from "../api";
 import { Empty, ErrorNote, Pill, tierTone } from "../ui";
+
+const models: [string, string][] = [["us.anthropic.claude-sonnet-5-5", "Claude Sonnet 5.5 (recommended: measured best value)"], ["us.anthropic.claude-opus-5-5", "Claude Opus 5.5"]];
+
+// LeadAgent is the company switch for the lead agent and its limits.
+function LeadAgent() {
+  const { data, error, reload } = useLoad<LeadSettings>("/api/console/lead");
+  const { data: o } = useLoad<Overview>("/api/console/overview");
+  const admin = o?.me.role === "admin";
+  const [f, setF] = useState<LeadSettings>({ enabled: false, model: models[0][0], threshold: 0.8 });
+  const [err, setErr] = useState<unknown>();
+  useEffect(() => { if (data) setF(data); }, [data]);
+  const save = async (next: LeadSettings) => {
+    setF(next);
+    try { await post("/api/console/lead", next); setErr(undefined); reload(); } catch (e) { setErr(e); }
+  };
+  return (
+    <div className="card form" style={{ marginBottom: 18 }}>
+      <div className="banner" style={{ margin: 0 }}>
+        <strong>Lead agent</strong>
+        <button role="switch" aria-checked={f.enabled} aria-label="Lead agent" className={`switch ${f.enabled ? "on" : ""}`} disabled={!admin} onClick={() => save({ ...f, enabled: !f.enabled })}><span /></button>
+      </div>
+      <p className="sub" style={{ margin: 0 }}>
+        Before anyone is interrupted, a model reviews each escalation with the team's earlier decisions as precedents. It may allow low and medium risk when confident,
+        deny clear harm, or pass it on with its recommendation. High risk always needs a person's passkey; critical never reaches the model. Every decision is signed and listed in Requests.
+      </p>
+      {error ? <ErrorNote error={error} /> : (
+        <div className="toolbar" style={{ margin: 0 }}>
+          <label className="count">Model <select value={f.model} disabled={!admin} onChange={(e) => save({ ...f, model: e.target.value })}>{models.map(([id, l]) => <option key={id} value={id}>{l}</option>)}</select></label>
+          <label className="count">Allow only at confidence <select value={f.threshold} disabled={!admin} onChange={(e) => save({ ...f, threshold: Number(e.target.value) })}>{[0.7, 0.8, 0.9].map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+        </div>
+      )}
+      <ErrorNote error={err} />
+    </div>
+  );
+}
 
 const decisionTone = (d: string) => (d === "allow" ? "allow" : d === "deny" ? "deny" : "ask");
 
@@ -15,6 +50,7 @@ export function PolicyPage() {
     <>
       <h1>Policy</h1>
       <p className="sub">What each profile's agents may do, as devices enforce it: the built-in pack merged with the profile, with routes to approvers. Read-only; teams change it in policy files under review.</p>
+      <LeadAgent />
       <div className="toolbar">
         {names.map((n) => <button key={n} aria-pressed={n === profile} className={n === profile ? "primary" : ""} onClick={() => setProfile(n)}>{n}</button>)}
         <input type="search" placeholder="Search rules" value={q} onChange={(e) => setQ(e.target.value)} />

@@ -21,6 +21,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/EfraHdz-git/owlid/internal/config"
+	"github.com/EfraHdz-git/owlid/internal/lead"
 )
 
 //go:embed web
@@ -47,6 +48,8 @@ type Config struct {
 	// AllowPrivateWebhooks lets event callbacks reach private addresses and
 	// plain http (tests only; never read from hub.yaml).
 	AllowPrivateWebhooks bool `yaml:"-"`
+	// LeadJudge replaces the Bedrock lead agent (tests).
+	LeadJudge lead.Judge `yaml:"-"`
 }
 
 // LoadConfig reads hub.yaml from dir.
@@ -159,6 +162,8 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("POST /api/console/people/{name}/invite", s.consoleInvite)
 	web.HandleFunc("POST /api/console/people/{name}/remove", s.consoleRemovePerson)
 	web.HandleFunc("GET /api/console/policy", s.consolePolicy)
+	web.HandleFunc("GET /api/console/lead", s.consoleLead)
+	web.HandleFunc("POST /api/console/lead", s.consoleSetLead)
 	web.HandleFunc("GET /api/console/notifications", s.consoleNotifications)
 	web.HandleFunc("GET /api/console/bundles", s.consoleBundles)
 	web.HandleFunc("POST /api/console/bundles", s.consoleSuggestBundle)

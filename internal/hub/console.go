@@ -44,6 +44,8 @@ type consoleRequest struct {
 	Via       string    `json:"via,omitempty"`
 	Created   time.Time `json:"created"`
 	DecidedAt time.Time `json:"decided_at"`
+	// Lead is the lead agent's verdict, when it triaged the request.
+	Lead json.RawMessage `json:"lead,omitempty"`
 }
 
 func (s *Server) consoleView(ctx context.Context, r *Request, names map[string]string, devices map[string]string) consoleRequest {
@@ -60,6 +62,7 @@ func (s *Server) consoleView(ctx context.Context, r *Request, names map[string]s
 	if r.Status == StatusApproved || r.Status == StatusDenied {
 		v.Via = r.Via
 	}
+	v.Lead = r.Lead
 	return v
 }
 
