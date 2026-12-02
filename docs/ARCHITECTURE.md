@@ -314,7 +314,7 @@ Owlid complements, not replaces, each agent's own sandbox and permission system.
 
 ## 9. Human decision routing and authority
 
-Routing inputs: tier, policy `escalate` rules, mode, presence, approver availability. Fallback chain: primary approvers, then backups, then park.
+Routing inputs: tier, policy `escalate` rules, mode, presence, approver availability. Fallback chain: primary approvers, then backups, then park. Implemented on the hub: the first wave is the request's own group (role, or an extra group such as `security`) minus people who marked themselves unavailable; after the company's fallback delay (default 15 minutes) everyone else who may approve is told; nobody available in the group means the backups hear at once. Notification order only: who may approve is what devices verify.
 
 **Authority matrix** (what each surface can do):
 

@@ -22,7 +22,7 @@ export const post = <T>(path: string, data: unknown) => api<T>(path, { method: "
 export type Tier = "low" | "medium" | "high" | "critical";
 
 export interface Overview {
-  me: { name: string; display: string; role: string; groups?: string[] };
+  me: { name: string; display: string; role: string; groups?: string[]; away?: boolean };
   open_by_tier: Partial<Record<Tier, number>>;
   by_status: Record<string, number>;
   by_via: Record<string, number>;
@@ -91,6 +91,7 @@ export interface Notifications {
   events: boolean;
   webhook: { enabled: boolean; url: string; min_risk: string };
   reminders: { enabled: boolean; every_minutes: number; max: number };
+  fallback: { enabled: boolean; after_minutes: number };
   has_secret: boolean;
   available: Record<string, boolean>;
   people: { name: string; display: string; role: string; whatsapp: boolean; claude: boolean; events: number }[];

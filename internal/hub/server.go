@@ -166,6 +166,7 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("GET /api/console/lead", s.consoleLead)
 	web.HandleFunc("POST /api/console/lead", s.consoleSetLead)
 	web.HandleFunc("GET /api/console/findings", s.consoleFindings)
+	web.HandleFunc("POST /api/console/me/availability", s.consoleAvailability)
 	web.HandleFunc("POST /api/console/findings/{id}/resolve", s.consoleResolveFinding)
 	web.HandleFunc("GET /api/console/notifications", s.consoleNotifications)
 	web.HandleFunc("GET /api/console/bundles", s.consoleBundles)
@@ -245,6 +246,7 @@ func (s *Server) Serve(ctx context.Context) error {
 				s.store.Purge(ctx)
 			case <-rt.C:
 				s.Remind(ctx)
+				s.Fallbacks(ctx)
 				s.CoverageGaps(ctx)
 			}
 		}

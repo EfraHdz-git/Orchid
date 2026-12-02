@@ -67,6 +67,18 @@ export function TeamPage() {
           {o.roster.pending && isAdmin && <LinkButton href="/team" primary>Sign with my passkey</LinkButton>}
         </div>
       )}
+      {o && (
+        <div className="card banner" style={{ marginBottom: 16 }}>
+          <span>
+            <strong>{o.me.away ? "You are unavailable." : "You are available."}</strong>{" "}
+            <span className="count">{o.me.away
+              ? "Requests for your group go to the others in it, or straight to the backups."
+              : "Requests for your group reach you first. Mark yourself unavailable when you are out."}</span>
+          </span>
+          <button role="switch" aria-checked={!o.me.away} aria-label="Available" className={`switch ${o.me.away ? "" : "on"}`}
+            onClick={() => post("/api/console/me/availability", { away: !o.me.away }).then(reloadO, setErr)}><span /></button>
+        </div>
+      )}
       <div className="toolbar">
         {isAdmin && <button className="primary" onClick={() => { close(); setAdding(true); }}>Add person</button>}
         <span className="count">{people?.length ?? 0} people</span>

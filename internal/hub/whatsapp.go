@@ -93,12 +93,13 @@ func samePhone(a, b string) bool { return a != "" && normPhone(a) == normPhone(b
 // link for high and critical. Without button templates it falls back to
 // the plain notification template with a link.
 func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
-	s.notifyPeople(ctx, req, nil)
+	s.notifyPeople(ctx, req, nil, true)
 }
 
-// notifyPeople tells the people who may decide req, except those in skip
-// (user ids: they get a digest instead). The company webhook always hears.
-func (s *Server) notifyPeople(ctx context.Context, req *Request, skip map[string]bool) {
+// notifyPeople tells the people who may decide req (its first wave until the
+// fallback has run, see fallback.go), except those in skip (user ids: a
+// digest, or already told). The company webhook hears when webhook is set.
+func (s *Server) notifyPeople(ctx context.Context, req *Request, skip map[string]bool, webhook bool) {
 	users, err := s.store.Users(ctx)
 	if err != nil {
 		return
@@ -114,9 +115,12 @@ func (s *Server) notifyPeople(ctx context.Context, req *Request, skip map[string
 	who := owner + " on " + device
 	wa, b := s.whatsAppClient(), s.cfg.Buttons
 	ns := s.store.Notifications(ctx)
-	s.sendWebhook(ctx, ns.Webhook, req, owner, device)
+	if webhook {
+		s.sendWebhook(ctx, ns.Webhook, req, owner, device)
+	}
+	wave := s.firstWave(ctx, req, users)
 	for _, u := range users {
-		if MayDecide(u, req) != nil || skip[u.ID] {
+		if MayDecide(u, req) != nil || skip[u.ID] || !wave[u.ID] {
 			continue
 		}
 		if ns.Claude {

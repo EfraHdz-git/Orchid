@@ -89,7 +89,7 @@ export function NotificationsPage() {
 
   const save = async (patch: Partial<Notifications>, rotate = false) => {
     if (!data) return;
-    const next = { whatsapp: data.whatsapp, claude: data.claude, events: data.events, webhook: data.webhook, reminders: data.reminders, ...patch };
+    const next = { whatsapp: data.whatsapp, claude: data.claude, events: data.events, webhook: data.webhook, reminders: data.reminders, fallback: data.fallback, ...patch };
     try {
       const r = await post<{ secret: string }>("/api/console/notifications", { ...next, rotate_secret: rotate });
       if (r.secret) setSecret(r.secret);
@@ -174,6 +174,22 @@ export function NotificationsPage() {
               </td>
               <td className="num"><Switch label="Reminders" on={data.reminders.enabled} disabled={!isAdmin}
                 onChange={(v) => save({ reminders: { ...data.reminders, enabled: v } })} /></td>
+            </tr>
+            <tr>
+              <td><strong>Escalate to backups when nobody answers</strong>
+                <div className="count">A request goes to its own group first (for @staff: staff), skipping anyone who marked themselves unavailable. If nobody decides in time, everyone else who may approve (higher roles) is told too.</div>
+                {data.fallback.enabled && (
+                  <div className="toolbar" style={{ margin: "10px 0 0" }}>
+                    <span className="count">After</span>
+                    <select aria-label="Escalate after" value={data.fallback.after_minutes} disabled={!isAdmin}
+                      onChange={(e) => save({ fallback: { ...data.fallback, after_minutes: Number(e.target.value) } })}>
+                      {[5, 10, 15, 30, 60, 120].map((m) => <option key={m} value={m}>{m < 60 ? `${m} minutes` : `${m / 60} hour${m > 60 ? "s" : ""}`}</option>)}
+                    </select>
+                  </div>
+                )}
+              </td>
+              <td className="num"><Switch label="Escalate to backups" on={data.fallback.enabled} disabled={!isAdmin}
+                onChange={(v) => save({ fallback: { ...data.fallback, enabled: v } })} /></td>
             </tr>
           </tbody>
         </table>
