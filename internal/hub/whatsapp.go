@@ -128,7 +128,8 @@ func (s *Server) notifyPeople(ctx context.Context, req *Request, skip map[string
 		if !ns.WhatsApp || u.Phone == "" || s.cfg.WhatsApp == nil {
 			continue
 		}
-		if wa != nil && b != nil && b.TemplateQuick != "" && b.TemplateReview != "" {
+		question := len(questionsOf(req)) > 0 // answered on its page: Approve/Deny buttons do not fit
+		if !question && wa != nil && b != nil && b.TemplateQuick != "" && b.TemplateReview != "" {
 			err := wa.send(ctx, s.approvalTemplate(u, req, who, action))
 			if err == nil {
 				continue
@@ -138,8 +139,11 @@ func (s *Server) notifyPeople(ctx context.Context, req *Request, skip map[string
 		}
 		cfg := *s.cfg.WhatsApp
 		cfg.To = []string{u.Phone}
-		summary := reminderNote(req) + notify.DescribeLine(ar, device) + ". Review and decide: " + s.cfg.URL + "/r/" + req.ID
-		if err := notify.NewWhatsApp(cfg, device).Message(ctx, "Owlid approval needed ("+req.Tier+")", summary); err != nil {
+		title, summary := "Owlid approval needed ("+req.Tier+")", reminderNote(req)+notify.DescribeLine(ar, device)+". Review and decide: "+s.cfg.URL+"/r/"+req.ID
+		if question {
+			title, summary = "Owlid: your agent is asking", reminderNote(req)+who+": "+truncate(action, 400)+" Answer it: "+s.cfg.URL+"/r/"+req.ID
+		}
+		if err := notify.NewWhatsApp(cfg, device).Message(ctx, title, summary); err != nil {
 			s.log.Error("whatsapp notify failed", "user", u.Name, "err", err)
 		}
 	}
