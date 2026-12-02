@@ -11,6 +11,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/approval"
 	"github.com/EfraHdz-git/owlid/internal/hub"
 	"github.com/EfraHdz-git/owlid/internal/notify"
+	"github.com/EfraHdz-git/owlid/internal/task"
 	"github.com/EfraHdz-git/owlid/internal/trust"
 )
 
@@ -24,6 +25,7 @@ const rosterRefresh = 10 * time.Minute
 func outbound(r approval.Request) approval.Request {
 	r.ToolCall = r.ToolCall.Shareable()
 	r.ToolCall.Normalized.Command = notify.Redact(r.ToolCall.Normalized.Command)
+	r.Task = task.Clean(r.Task) // already clean; a second pass costs nothing
 	return r
 }
 

@@ -168,6 +168,9 @@ func (d *Daemon) status() *ipc.Status {
 	}
 	if d.hub != nil {
 		s.Hub, s.HubURL, s.Roster = d.hub.User()+" at "+d.hub.URL(), d.hub.URL(), d.hub.RosterVersion()
+		if t, ok := d.hub.(interface{ SharesTask() bool }); ok {
+			s.SharesTask = t.SharesTask()
+		}
 	}
 	open := d.approvals.Open()
 	s.Open = len(open)
@@ -267,14 +270,14 @@ func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 			"Do not retry now; end your turn. Once they approve, the same action will be allowed once.", req.ID, message(v.Hit))
 	case out.Approved:
 		dec.Outcome = event.OutcomeAllow
-		dec.DecidedBy = event.DecidedByHuman(out.By)
+		dec.DecidedBy = decidedBy(out.By)
 		dec.Surface = out.Surface
 		dec.Reason = "Owlid: approved by " + out.By
 	default:
 		dec.Outcome = event.OutcomeDeny
-		dec.DecidedBy = event.DecidedByHuman(out.By)
+		dec.DecidedBy = decidedBy(out.By)
 		dec.Surface = out.Surface
-		dec.Reason = "Owlid: the user denied this action (" + out.By + ")"
+		dec.Reason = "Owlid: denied by " + out.By
 	}
 	return dec
 }

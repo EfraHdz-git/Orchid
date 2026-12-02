@@ -30,6 +30,16 @@ type Request struct {
 	// Requester is the person whose agent asked (the OS user today, the
 	// hub identity in team mode).
 	Requester string `json:"requester,omitempty"`
+	// Task is the developer's latest request in the session, redacted and
+	// short, for the lead agent. Set only when the notifier shares tasks
+	// (the company turned on task context); otherwise it never leaves.
+	Task string `json:"task,omitempty"`
+}
+
+// TaskSharer is a notifier that may carry the developer's task with a
+// request. TaskFor returns it, or "" when task context is off.
+type TaskSharer interface {
+	TaskFor(tc *event.ToolCall) string
 }
 
 // ErrSelfApproval means the requester tried to approve a request that is
@@ -157,6 +167,9 @@ func (m *Manager) EscalateVia(ctx context.Context, tc *event.ToolCall, hit polic
 		key:     GrantKey(tc),
 		done:    make(chan Resolution, 1),
 		waiting: true,
+	}
+	if ts, ok := n.(TaskSharer); ok {
+		e.req.Task = ts.TaskFor(tc)
 	}
 	m.mu.Lock()
 	m.purgeLocked()

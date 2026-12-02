@@ -82,6 +82,9 @@ func printStatus(w io.Writer, s *ipc.Status) {
 			roster = fmt.Sprintf("team roster v%d pinned", s.Roster)
 		}
 		fmt.Fprintf(w, "hub:       %s (%s)\n", s.Hub, roster)
+		if s.SharesTask {
+			fmt.Fprintln(w, "sharing:   your latest request in a session goes with each escalation to the company's lead agent (secrets masked, 300 characters)")
+		}
 	}
 	for _, a := range s.Attention {
 		fmt.Fprintf(w, "attention: [%s] %s\n", a.Kind, a.Summary)
@@ -134,7 +137,7 @@ func runResolve(approve bool) func([]string, io.Writer, io.Writer) int {
 			fmt.Fprintf(stderr, "owlid %s: %v\n", verb, err)
 			return ExitError
 		}
-		fmt.Fprintf(stdout, "%sd %s\n", verb, args[0])
+		fmt.Fprintf(stdout, "%s %s\n", map[bool]string{true: "approved", false: "denied"}[approve], args[0])
 		return ExitOK
 	}
 }

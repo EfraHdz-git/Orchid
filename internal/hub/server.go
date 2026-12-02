@@ -198,6 +198,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /device/v1/events", s.deviceAuth(s.deviceEvents))
 	mux.Handle("POST /device/v1/ack", s.deviceAuth(s.deviceAck))
 	mux.Handle("GET /device/v1/roster", s.deviceAuth(s.deviceRoster))
+	mux.Handle("GET /device/v1/settings", s.deviceAuth(s.deviceSettings))
 	mux.Handle("GET /device/v1/catalog", s.deviceAuth(s.deviceCatalog))
 	mux.Handle("GET /device/v1/context", s.deviceAuth(s.deviceContext))
 	mux.Handle("POST /device/v1/audit/key", s.deviceAuth(s.deviceAuditKey))

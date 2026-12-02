@@ -1,6 +1,6 @@
 # Owlid v1 Architecture
 
-> Status: design, pre-implementation. Owlid was previously developed as "Orchid" (v0, Python);
+> Status: implemented through phase 4; phase 5 (lead agent, evaluation) in progress, see docs/ROADMAP.md. Owlid was previously developed as "Orchid" (v0, Python);
 > that implementation is preserved under the `v0-python` tag. Project home: https://owlid.codetrend.com
 
 ## 1. Purpose
@@ -361,6 +361,16 @@ Illustrative profile defaults (teams define their own):
 
 Profile rules use the same schema as any policy, plus an `approvers` routing target on escalations. Repo layers still apply on top (a payments repository can be stricter for everyone).
 
+**No self-approval of high and critical risk below staff.** A profile routes rules by id (`route`) and, for everything else, by tier (`route_tiers`): any escalation without approvers of its own, including the opaque verdict and rules added later, goes to the tier's approvers. Juniors route high to `@senior` and critical to `@staff`; seniors route critical to `@staff`; staff and admins decide their own (logged). Without it, a junior's critical action that names no approver (using a key file, editing Owlid's policy) went back to the junior, at the desk through the agent's prompt. Three layers hold the line:
+
+| Layer | Check |
+|---|---|
+| Profile | `route_tiers` is locked like the rest of the profile: user and repo layers cannot re-route a tier back. |
+| Device | On a machine linked to a hub, the owner's role in the pinned, admin-signed roster is the profile floor: `owlid profile use admin` is refused for a junior, and an unset or more permissive profile runs as the role's. |
+| Hub | Whatever a device sends, a person whose role's profile routes a tier elsewhere cannot decide their own request of that tier (an old daemon or a tampered local profile fails closed). |
+
+The device layers live on the developer's machine and can be undone by its administrator; the hub layer and the audit (a critical action decided at the desk by a junior is visible) are what make that bypass accountable (see Enforcement below).
+
 **Enforcement, stated honestly.** A register is locked-down hardware; a developer laptop usually is not, and an administrator of their own machine can remove any hook. Team deployments therefore combine: agents' managed settings where available (for Claude Code, admin-managed settings that users cannot override), device management, the hub flagging devices that stop reporting, and the fact that every bypass is visible. Profiles are guardrails with accountability, not a sandbox.
 
 In solo mode none of this applies: the developer is their own supervisor.
@@ -425,6 +435,7 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 | Data exfiltration through Owlid itself (hub, AI vendors) | Class A never leaves; redaction before queueing; minimal event payloads to AI platforms; self-hosted hub option. |
 | Compromised hub | Hub cannot execute anything on machines; it can only deliver decisions for requests the daemon originated. High and critical approvals must carry the approver's passkey assertion, which the daemon verifies itself: challenge bound to the request, action and content shown, origin and relying party, user verification, signature, and the approver's role, against a **team roster** an admin signed with their own passkey. Daemons pin the roster at `owlid login` and then accept only versions signed by an admin of the roster they trust, so a hub that adds or promotes a key is refused. Daemons also escrow their audit chain to the hub (heads only: hashes and signatures, never content); the hub refuses gaps, rewritten history and replayed entries. Implemented and tested against forged rosters, misbound and missing evidence, renamed approvers, self-approval and under-privileged keys. |
 | Developer disables hooks (team mode) | Use the agents' managed-settings mechanisms where available; the hub flags devices that stop reporting. Owlid does not use stealth. |
+| A junior approving their own risky action (an unrouted critical rule, or a more permissive local profile) | Profiles route high and critical by tier; the pinned roster role is the device's profile floor; the hub refuses self-decisions the role's profile routes elsewhere (section 9.1). |
 | Malicious local process talks to the daemon | IPC restricted to the owning user (socket permissions / pipe ACL); no TCP listener for decisions. The local UI binds to loopback, checks the `Origin` header, and requires a session token. |
 | Supply chain (a tool that sees everything must be trustworthy) | Reproducible builds, signed releases (cosign), SBOM, minimal dependencies. |
 | Tool poisoning and rug pulls (malicious or changed MCP tool descriptions) | The gateway pins approved tool schemas and descriptions by hash; a change escalates before the tool is exposed again (section 12.2, slice 4b). |

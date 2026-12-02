@@ -125,3 +125,31 @@ func TestLeadAgentBoundedAuthority(t *testing.T) {
 		t.Fatalf("earlier human decisions are precedents: %v", last)
 	}
 }
+
+// A device that sends the developer's task while the company has task
+// context off (an outdated daemon, say) has it dropped before storage.
+func TestHubDropsTaskUnlessSharing(t *testing.T) {
+	e := hubtest.NewEnvWith(t, func(c *hub.Config) { c.LeadJudge = &scripted{} }) // never a real model in tests
+	admin := e.Person("ad", "admin")
+	dev := e.Enroll(e.Person("jo", "junior"))
+	send := func(id string) string {
+		r := hubtest.ForcePush(id, event.TierHigh, "@staff")
+		r.Task = "migrate the users table"
+		dev.Call(http.MethodPost, "/device/v1/requests", r, 200)
+		got, _ := e.Store.Request(context.Background(), id)
+		return string(got.Data)
+	}
+	if strings.Contains(send("t-off"), "migrate") {
+		t.Fatal("task stored while task context is off")
+	}
+	if s := string(dev.Call(http.MethodGet, "/device/v1/settings", nil, 200)); !strings.Contains(s, `"task_context":false`) {
+		t.Fatalf("settings: %s", s)
+	}
+	admin.Post("/api/console/lead", map[string]any{"enabled": true, "model": "us.anthropic.claude-sonnet-5-5", "threshold": 0.8, "task_context": true}, 200)
+	if !strings.Contains(send("t-on"), "migrate") {
+		t.Fatal("task kept once the company shares it")
+	}
+	if s := string(dev.Call(http.MethodGet, "/device/v1/settings", nil, 200)); !strings.Contains(s, `"task_context":true`) {
+		t.Fatalf("settings: %s", s)
+	}
+}

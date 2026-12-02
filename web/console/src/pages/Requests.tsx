@@ -70,9 +70,9 @@ export function RequestsPage() {
               ["Decided", sel.decided_by ? `${sel.decided_by} via ${viaLabel[sel.via ?? ""] ?? sel.via}, after ${duration((new Date(sel.decided_at).getTime() - new Date(sel.created).getTime()) / 1000)}` : ""],
               ["Request id", <span className="mono">{sel.id}</span>],
             ]} />
-            {sel.status === "open" && (
-              <p style={{ marginTop: 18 }}><LinkButton href={`/r/${sel.id}`} primary>Open to decide</LinkButton></p>
-            )}
+            {sel.status === "open" && (sel.can_decide
+              ? <p style={{ marginTop: 18 }}><LinkButton href={`/r/${sel.id}`} primary>Open to decide</LinkButton></p>
+              : <p className="sub" style={{ marginTop: 18 }}>{sel.why}</p>)}
           </>
         )}
       </Drawer>

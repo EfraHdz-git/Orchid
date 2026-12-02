@@ -8,6 +8,7 @@ import (
 
 	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/paths"
+	"github.com/EfraHdz-git/owlid/internal/policy"
 )
 
 func TestProfileCommands(t *testing.T) {
@@ -83,5 +84,23 @@ func TestJuniorProfileThroughTheHook(t *testing.T) {
 	_ = os.WriteFile(filepath.Join(repo, ".owlid", "policy.yaml"), []byte("version: 1\nallow: [packages.install]\nrules: []\n"), 0o600)
 	if got, _ := runHookWith(t, hookPayload("Bash", `{"command":"npm install left-pad"}`, repo)); got == "allow" {
 		t.Fatal("repo layer relaxed the junior profile")
+	}
+}
+
+// On a machine linked to a team, the owner's role is the floor: a junior
+// cannot switch their agents to a more permissive profile.
+func TestProfileTeamFloor(t *testing.T) {
+	shortHome(t)
+	floor := policy.RoleFloor
+	t.Cleanup(func() { policy.RoleFloor = floor })
+	policy.RoleFloor = func() string { return "junior" }
+	if code, _, errOut := run("profile", "use", "admin"); code != ExitError || !strings.Contains(errOut, "team role is junior") {
+		t.Fatalf("downgrade refused: %d %q", code, errOut)
+	}
+	if code, out, _ := run("profile", "list"); code != ExitOK || !strings.Contains(out, "* junior") || !strings.Contains(out, "set by your team role") {
+		t.Fatalf("list shows the role's profile: %q", out)
+	}
+	if code, _, _ := run("profile", "use", "junior"); code != ExitOK {
+		t.Fatal("the role's own profile is allowed")
 	}
 }

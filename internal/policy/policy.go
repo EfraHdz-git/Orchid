@@ -62,7 +62,12 @@ type File struct {
 	Allow []string `yaml:"allow,omitempty"`
 	// Route assigns approvers to existing escalation rules by id.
 	Route map[string][]string `yaml:"route,omitempty"`
-	Rules []Rule              `yaml:"rules"`
+	// RouteTiers assigns approvers by risk tier to every escalation that has
+	// none (including the default and opaque verdicts), so a profile covers
+	// rules added later too: a junior's critical actions go to @staff
+	// instead of back to the junior.
+	RouteTiers map[event.Tier][]string `yaml:"route_tiers,omitempty"`
+	Rules      []Rule                  `yaml:"rules"`
 
 	// Source names the layer in error messages (for example a file path).
 	Source string `yaml:"-"`
@@ -117,9 +122,10 @@ type CommandMatch struct {
 
 // Policy is the merged, validated result of all layers.
 type Policy struct {
-	Default Fallback
-	Opaque  Fallback
-	Rules   []Rule
+	Default    Fallback
+	Opaque     Fallback
+	Rules      []Rule
+	RouteTiers map[event.Tier][]string
 }
 
 // Parse decodes and validates one policy layer. Unknown fields are errors.
@@ -183,6 +189,14 @@ func (f *File) Validate() error {
 			bad("route %s: approvers must be a non-empty list of @groups", id)
 		}
 	}
+	for tier, groups := range f.RouteTiers {
+		if !tier.Valid() {
+			bad("route_tiers: unknown tier %q", tier)
+		}
+		if err := validApprovers(groups); err != nil || len(groups) == 0 {
+			bad("route_tiers %s: approvers must be a non-empty list of @groups", tier)
+		}
+	}
 	return errors.Join(errs...)
 }
 
@@ -240,6 +254,7 @@ func Merge(layers ...*File) (*Policy, error) {
 	removed := map[int]bool{}
 	lockedBy := map[int]string{} // rule index -> locked layer that declared or last set it
 	var floorDefault, floorOpaque *Fallback
+	tierLockedBy := map[event.Tier]string{}
 	permanent := func(i int, verb, id string, f *File) error {
 		if p.Rules[i].Tier == event.TierCritical {
 			return fmt.Errorf("%s: cannot %s critical rule %q", f.Source, verb, id)
@@ -311,6 +326,18 @@ func Merge(layers ...*File) (*Policy, error) {
 			p.Rules[i].Approvers = slices.Clone(groups)
 			if f.Locked {
 				lockedBy[i] = f.Source
+			}
+		}
+		for tier, groups := range f.RouteTiers {
+			if src, ok := tierLockedBy[tier]; ok && !f.Locked {
+				return nil, fmt.Errorf("%s: cannot re-route tier %s from locked profile %s", f.Source, tier, src)
+			}
+			if p.RouteTiers == nil {
+				p.RouteTiers = map[event.Tier][]string{}
+			}
+			p.RouteTiers[tier] = slices.Clone(groups)
+			if f.Locked {
+				tierLockedBy[tier] = f.Source
 			}
 		}
 	}

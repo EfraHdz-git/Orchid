@@ -51,15 +51,50 @@ func Profile(name string) (*File, error) {
 	return f, nil
 }
 
-// activeProfile is the profile configured in config.yaml, or "".
+// strictness orders profiles from strictest to most permissive. A team
+// role names the profile of the same name.
+var strictness = []string{"junior", "senior", "staff", "admin"}
+
+// RoleFloor, when set, returns the device owner's role in the team roster
+// this machine pinned from its hub (admin-signed), or "". The active
+// profile is never more permissive than that role: a junior cannot make
+// their agents run as an admin's with "owlid profile use admin". Set by the
+// CLI at start-up (the policy package does not depend on the hub).
+var RoleFloor func() string
+
+// Floor reports the team role that bounds the profile, or "".
+func Floor() string {
+	if RoleFloor == nil {
+		return ""
+	}
+	if r := RoleFloor(); slices.Contains(strictness, r) {
+		return r
+	}
+	return ""
+}
+
+// Effective returns the profile in force: the configured one, unless the
+// team role is stricter (or none is configured), then the role's profile.
+func Effective(configured string) string {
+	floor := Floor()
+	if floor == "" {
+		return configured
+	}
+	if i := slices.Index(strictness, configured); i < 0 || slices.Index(strictness, floor) < i {
+		return floor
+	}
+	return configured
+}
+
+// activeProfile is the profile in force for this user, or "".
 func activeProfile() string {
 	dir, err := paths.Dir()
 	if err != nil {
-		return ""
+		return Effective("")
 	}
 	cfg, err := config.Load(dir)
 	if err != nil {
-		return ""
+		return Effective("")
 	}
-	return cfg.Profile
+	return Effective(cfg.Profile)
 }

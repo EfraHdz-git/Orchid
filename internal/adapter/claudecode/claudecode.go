@@ -18,6 +18,7 @@ const HookEvent = "PreToolUse"
 
 type hookInput struct {
 	SessionID     string          `json:"session_id"`
+	Transcript    string          `json:"transcript_path"`
 	Cwd           string          `json:"cwd"`
 	HookEventName string          `json:"hook_event_name"`
 	ToolName      string          `json:"tool_name"`
@@ -54,6 +55,8 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 		Kind:      kindOf(in.ToolName),
 		Presence:  event.PresenceUnknown,
 		Input:     in.ToolInput,
+
+		Transcript: in.Transcript,
 	}
 	tc.Normalized = normalize(tc.Kind, in.ToolName, input, in.Cwd)
 	return tc, nil

@@ -92,3 +92,47 @@ func TestConsoleServed(t *testing.T) {
 	// The console's data needs a passkey session.
 	get(t, anon, "/api/console/overview", http.StatusUnauthorized)
 }
+
+// The console tells each viewer whether they may decide an open request,
+// and who can when they cannot (no dead "Open to decide" buttons).
+func TestConsoleCanDecide(t *testing.T) {
+	e := hubtest.NewEnv(t)
+	ada := e.Person("ada", "admin")
+	jo := e.Person("jo", "junior")
+	sam := e.Person("sam", "staff")
+	dev := e.Enroll(jo)
+	dev.EscalateTier("own-1", event.TierMedium)           // asked of jo while away
+	dev.EscalateTier("own-2", event.TierCritical)         // an old daemon sent it without approvers
+	dev.EscalateTier("staff-1", event.TierHigh, "@staff") // routed to staff
+	view := func(p *hubtest.Person, id string) (bool, string) {
+		var rows []struct {
+			ID        string `json:"id"`
+			CanDecide bool   `json:"can_decide"`
+			Why       string `json:"why"`
+		}
+		_ = json.Unmarshal([]byte(get(t, p, "/api/console/requests", 200)), &rows)
+		for _, r := range rows {
+			if r.ID == id {
+				return r.CanDecide, r.Why
+			}
+		}
+		t.Fatalf("%s not visible", id)
+		return false, ""
+	}
+	if ok, _ := view(jo, "own-1"); !ok {
+		t.Fatal("the owner decides their own away request")
+	}
+	if ok, why := view(ada, "own-1"); ok || !strings.HasPrefix(why, "Only ") {
+		t.Fatalf("an admin cannot decide another person's own request: %v %q", ok, why)
+	}
+	if ok, why := view(jo, "own-2"); ok || !strings.Contains(why, "@staff") {
+		t.Fatalf("a junior never decides their own critical request, even unrouted: %v %q", ok, why)
+	}
+	jo.Post("/api/requests/own-2/decide/begin", map[string]string{"action": "approve"}, http.StatusForbidden)
+	if ok, _ := view(sam, "staff-1"); !ok {
+		t.Fatal("staff decide what is routed to them")
+	}
+	if ok, why := view(jo, "staff-1"); ok || why == "" {
+		t.Fatalf("a requester cannot approve their own routed request: %v %q", ok, why)
+	}
+}

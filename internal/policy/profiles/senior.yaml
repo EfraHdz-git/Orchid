@@ -14,6 +14,10 @@ allow:
   - fs.delete
   - agent.question
 
+# Any other critical escalation (secrets use, Owlid's own files) goes to staff.
+route_tiers:
+  critical: ["@staff"]
+
 route:
   git.force_push: ["@staff"]
   git.force_refspec: ["@staff"]
