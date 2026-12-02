@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
+	"github.com/EfraHdz-git/owlid/internal/task"
 )
 
 type deviceKey struct{}
@@ -84,6 +85,11 @@ func (s *Server) deviceToken(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]string{"device_id": d.ID, "token": tok, "user": u.Name, "hub_key": s.signer.Public()})
 }
 
+// deviceSettings tells a device the company settings it acts on.
+func (s *Server) deviceSettings(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, map[string]bool{"task_context": s.store.LeadSettings(r.Context()).sharesTask()})
+}
+
 // deviceRequest receives an escalation (class B data, redacted by the daemon).
 func (s *Server) deviceRequest(w http.ResponseWriter, r *http.Request) {
 	d := deviceOf(r)
@@ -96,6 +102,10 @@ func (s *Server) deviceRequest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "a request with an id is required")
 		return
 	}
+	if !s.store.LeadSettings(r.Context()).sharesTask() {
+		body.Task = "" // the company did not ask for it: never stored
+	}
+	body.Task = task.Clean(body.Task)
 	data, _ := json.Marshal(body)
 	req := &Request{ID: body.ID, DeviceID: d.ID, OwnerID: d.UserID, Data: data, Approvers: body.Hit.Approvers, Tier: string(body.Hit.Tier)}
 	if err := s.store.CreateRequest(r.Context(), req); err != nil {

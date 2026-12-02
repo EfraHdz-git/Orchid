@@ -168,6 +168,9 @@ func (d *Daemon) status() *ipc.Status {
 	}
 	if d.hub != nil {
 		s.Hub, s.HubURL, s.Roster = d.hub.User()+" at "+d.hub.URL(), d.hub.URL(), d.hub.RosterVersion()
+		if t, ok := d.hub.(interface{ SharesTask() bool }); ok {
+			s.SharesTask = t.SharesTask()
+		}
 	}
 	open := d.approvals.Open()
 	s.Open = len(open)

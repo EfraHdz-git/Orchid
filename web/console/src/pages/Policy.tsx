@@ -10,7 +10,7 @@ function LeadAgent() {
   const { data, error, reload } = useLoad<LeadSettings>("/api/console/lead");
   const { data: o } = useLoad<Overview>("/api/console/overview");
   const admin = o?.me.role === "admin";
-  const [f, setF] = useState<LeadSettings>({ enabled: false, model: models[0][0], threshold: 0.8 });
+  const [f, setF] = useState<LeadSettings>({ enabled: false, model: models[0][0], threshold: 0.8, task_context: false });
   const [err, setErr] = useState<unknown>();
   useEffect(() => { if (data) setF(data); }, [data]);
   const save = async (next: LeadSettings) => {
@@ -33,6 +33,15 @@ function LeadAgent() {
           <label className="count">Allow only at confidence <select value={f.threshold} disabled={!admin} onChange={(e) => save({ ...f, threshold: Number(e.target.value) })}>{[0.7, 0.8, 0.9].map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
         </div>
       )}
+      <label className="count" style={{ display: "flex", gap: 8, alignItems: "center", margin: 0 }}>
+        <input type="checkbox" checked={f.task_context} disabled={!admin} onChange={(e) => save({ ...f, task_context: e.target.checked })} />
+        Share the developer's latest request with each escalation
+      </label>
+      <p className="sub" style={{ margin: 0 }}>
+        {f.enabled && f.task_context
+          ? "On: when an agent escalates, its device sends what the developer last asked for in that session (secrets masked, at most 300 characters). Only the lead agent reads it; it is not shown to approvers. In the evaluation it settled 55% of escalations instead of 34%."
+          : "Off: prompts never leave developers' machines. Turning it on lets the lead agent judge an action against the work in progress (55% of escalations settled instead of 34% in the evaluation)."}
+      </p>
       <ErrorNote error={err} />
     </div>
   );

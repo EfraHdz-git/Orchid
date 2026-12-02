@@ -61,7 +61,10 @@ type Status struct {
 	Hub              string         `json:"hub,omitempty"` // "<user> at <url>" when linked
 	HubURL           string         `json:"hub_url,omitempty"`
 	Roster           int            `json:"roster,omitempty"` // pinned team roster version (0: none)
-	Open             int            `json:"open"`             // waiting or parked approvals
+	// SharesTask: the company's lead agent receives the developer's latest
+	// request with each escalation (shown so it is never a surprise).
+	SharesTask bool `json:"shares_task,omitempty"`
+	Open       int  `json:"open"` // waiting or parked approvals
 	// Attention lists signals worth a look (waiting requests, cross-session
 	// file conflicts, agents stuck retrying a blocked action).
 	Attention []attention.Signal `json:"attention,omitempty"`

@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
+	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
 // Channel is a notifier that can also send a setup test.
@@ -30,6 +31,19 @@ type Multi []Named
 // Notify implements approval.Notifier.
 func (m Multi) Notify(ctx context.Context, r approval.Request) error {
 	return m.each(func(c Channel) error { return c.Notify(ctx, r) })
+}
+
+// TaskFor implements approval.TaskSharer when one of the channels does (the
+// hub): the task goes with the request only if that channel shares it.
+func (m Multi) TaskFor(tc *event.ToolCall) string {
+	for _, n := range m {
+		if ts, ok := n.Channel.(approval.TaskSharer); ok {
+			if t := ts.TaskFor(tc); t != "" {
+				return t
+			}
+		}
+	}
+	return ""
 }
 
 // Test sends a test through every channel and reports each failure.

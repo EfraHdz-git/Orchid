@@ -3,10 +3,10 @@ package notify
 import (
 	"fmt"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
+	"github.com/EfraHdz-git/owlid/internal/redact"
 )
 
 // Describe renders a request for a human in plain text. Everything passes
@@ -49,25 +49,8 @@ func DescribeLine(r approval.Request, machine string) string {
 		tc.Agent, machine, filepath.Base(tc.Cwd), tc.Tool, truncate(strings.Join(strings.Fields(what), " "), 300), rule, r.Hit.Tier, r.ID))
 }
 
-var secretPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`(?i)\b([A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|PWD|CREDENTIALS?))(\s*[=:]\s*)("[^"]*"|'[^']*'|\S+)`),
-	regexp.MustCompile(`(?i)(authorization:\s*(?:bearer|basic)\s+)\S+`),
-	regexp.MustCompile(`\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}`),
-	regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}`),
-	regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b`),
-	regexp.MustCompile(`\bxox[abprs]-[A-Za-z0-9-]{10,}`),
-	regexp.MustCompile(`://[^/\s:@]+:[^/\s@]+@`),
-}
-
 // Redact masks credentials that commonly appear in commands.
-func Redact(s string) string {
-	s = secretPatterns[0].ReplaceAllString(s, "$1$2***")
-	s = secretPatterns[1].ReplaceAllString(s, "$1***")
-	for _, re := range secretPatterns[2 : len(secretPatterns)-1] {
-		s = re.ReplaceAllString(s, "***")
-	}
-	return secretPatterns[len(secretPatterns)-1].ReplaceAllString(s, "://***@")
-}
+func Redact(s string) string { return redact.String(s) }
 
 func truncate(s string, n int) string {
 	if len(s) <= n {

@@ -65,6 +65,8 @@ type Client struct {
 	http  *http.Client
 	poll  *http.Client
 	trust *trust.Store
+
+	settings settingsCache
 }
 
 // New returns a client for an enrolled device.

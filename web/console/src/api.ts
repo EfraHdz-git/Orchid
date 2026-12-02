@@ -117,7 +117,7 @@ export interface Bundle {
 
 export interface Bundles { bundles: Bundle[]; can_manage: boolean; agents: string[] }
 
-export interface LeadSettings { enabled: boolean; model: string; threshold: number }
+export interface LeadSettings { enabled: boolean; model: string; threshold: number; task_context: boolean }
 
 export const viaLabel: Record<string, string> = {
   passkey: "Passkey",

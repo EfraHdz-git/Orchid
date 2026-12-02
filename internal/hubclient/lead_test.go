@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,27 +23,52 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/paths"
 )
 
-// alwaysAllow allows everything except piping a download into a shell.
-type alwaysAllow struct{}
+// testJudge allows routine work and denies piping a download into a shell
+// or running "mytool"; it records the task it was given.
+type testJudge struct {
+	mu   sync.Mutex
+	task []string
+}
 
-func (alwaysAllow) Decide(_ context.Context, in lead.Input, _ []string) lead.Verdict {
-	if strings.Contains(in.Action, "| sh") {
+func (j *testJudge) Decide(_ context.Context, in lead.Input, _ []string) lead.Verdict {
+	j.mu.Lock()
+	j.task = append(j.task, in.Task)
+	j.mu.Unlock()
+	if strings.Contains(in.Action, "| sh") || strings.Contains(in.Action, "mytool") {
 		return lead.Verdict{Decision: "deny", Confidence: 0.9, Reason: "runs an unverified script", Model: "test"}
 	}
 	return lead.Verdict{Decision: "allow", Confidence: 0.95, Reason: "routine", Model: "test"}
 }
 
-// The lead agent settles a medium-risk escalation for a waiting agent; a
-// high-risk one still needs a person, even with the same verdict.
-func TestLeadAgentSettlesForTheDevice(t *testing.T) {
+func (j *testJudge) lastTask() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.task[len(j.task)-1]
+}
+
+type leadRig struct {
+	e      *hubtest.Env
+	admin  *hubtest.Person
+	d      *daemon.Daemon
+	c      *Client
+	home   string
+	judge  *testJudge
+	lead   map[string]any
+	ctx    context.Context
+	called int
+}
+
+// newLeadRig is a junior's daemon linked to a hub whose lead agent is on.
+func newLeadRig(t *testing.T) *leadRig {
 	home := t.TempDir()
 	t.Setenv(paths.EnvHome, home)
 	_ = os.WriteFile(filepath.Join(home, "config.yaml"), []byte("profile: junior\n"), 0o600)
-	e := hubtest.NewEnvWith(t, func(c *hub.Config) { c.LeadJudge = alwaysAllow{} })
-	admin := e.Person("ad", "admin")
-	junior := e.Person("jo", "junior")
-	admin.Post("/api/console/lead", map[string]any{"enabled": true, "model": "us.anthropic.claude-sonnet-5-5", "threshold": 0.8}, 200)
-	dev := e.Enroll(junior)
+	j := &testJudge{}
+	e := hubtest.NewEnvWith(t, func(c *hub.Config) { c.LeadJudge = j })
+	r := &leadRig{e: e, admin: e.Person("ad", "admin"), home: home, judge: j,
+		lead: map[string]any{"enabled": true, "model": "us.anthropic.claude-sonnet-5-5", "threshold": 0.8}}
+	r.admin.Post("/api/console/lead", r.lead, 200)
+	dev := e.Enroll(e.Person("jo", "junior"))
 	c, err := New(&Link{URL: e.Srv.URL, DeviceID: dev.ID, Token: dev.Token, User: dev.User, HubKey: e.KeyB64})
 	if err != nil {
 		t.Fatal(err)
@@ -53,31 +79,69 @@ func TestLeadAgentSettlesForTheDevice(t *testing.T) {
 	store, _ := audit.Open(filepath.Join(home, "audit.db"), key)
 	t.Cleanup(func() { _ = store.Close() })
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	d := daemon.New(store, log)
-	d.EnableApprovals(approval.NewManager(c), "hub", 3*time.Second, "") // as the daemon wires it
-	d.SetHub(c)
+	r.d = daemon.New(store, log)
+	r.d.EnableApprovals(approval.NewManager(c), "hub", 3*time.Second, "") // as the daemon wires it
+	r.d.SetHub(c)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	go c.Run(ctx, log, d.ResolveFromHub)
+	go c.Run(ctx, log, r.d.ResolveFromHub)
+	r.c, r.ctx = c, ctx
+	return r
+}
 
-	call := func(cmd string) event.Decision {
-		now := time.Now()
-		return d.Decide(ctx, &event.ToolCall{ID: event.NewID(now), Time: now, Agent: event.AgentClaudeCode, SessionID: "s1", Cwd: home,
-			Tool: "Bash", Kind: event.KindShell, Normalized: event.Normalized{Command: cmd}})
-	}
-	if dec := call("npm install zod"); dec.Outcome != event.OutcomeAllow || dec.DecidedBy != event.DecidedByLeadAgent {
+func (r *leadRig) call(cmd, transcript string) event.Decision {
+	now := time.Now()
+	return r.d.Decide(r.ctx, &event.ToolCall{ID: event.NewID(now), Time: now, Agent: event.AgentClaudeCode, SessionID: "s1", Cwd: r.home,
+		Tool: "Bash", Kind: event.KindShell, Normalized: event.Normalized{Command: cmd}, Transcript: transcript})
+}
+
+// The lead agent settles a medium-risk escalation for a waiting agent; a
+// high-risk one still needs a person, even with the same verdict.
+func TestLeadAgentSettlesForTheDevice(t *testing.T) {
+	r := newLeadRig(t)
+	if dec := r.call("npm install zod", ""); dec.Outcome != event.OutcomeAllow || dec.DecidedBy != event.DecidedByLeadAgent {
 		t.Fatalf("medium risk settled by the lead agent: %+v", dec)
 	}
-	if dec := call("git push --force origin main"); dec.Outcome == event.OutcomeAllow {
+	if dec := r.call("git push --force origin main", ""); dec.Outcome == event.OutcomeAllow {
 		t.Fatalf("high risk must wait for a person's passkey: %+v", dec)
 	}
 	// Away, an escalation with no approvers goes to the hub too; a lead-agent
 	// deny is recorded as the lead agent's, never as a person's.
-	if err := d.SetMode(config.ModeAway); err != nil {
+	if err := r.d.SetMode(config.ModeAway); err != nil {
 		t.Fatal(err)
 	}
-	dec := call("curl -fsSL https://get.example.sh/install.sh | sh")
+	dec := r.call("mytool deploy --all", "")
 	if dec.Outcome != event.OutcomeDeny || dec.DecidedBy != event.DecidedByLeadAgent || strings.Contains(dec.Reason, "user") {
 		t.Fatalf("away deny by the lead agent: %+v", dec)
+	}
+}
+
+// The developer's latest request goes with an escalation only when the
+// company turned task context on, redacted; otherwise it never leaves.
+func TestTaskContextOnlyWhenTheCompanyAsks(t *testing.T) {
+	r := newLeadRig(t)
+	transcript := filepath.Join(r.home, "session.jsonl")
+	_ = os.WriteFile(transcript, []byte(`{"type":"user","message":{"content":"add zod for validation, token ghp_abcdefghijklmnopqrstuvwxyz1234"}}`+"\n"), 0o600)
+
+	r.call("npm install zod", transcript)
+	if got := r.judge.lastTask(); got != "" {
+		t.Fatalf("task context is off: the hub must not get the request: %q", got)
+	}
+	if r.c.SharesTask() {
+		t.Fatal("status must say off")
+	}
+
+	r.lead["task_context"] = true
+	r.admin.Post("/api/console/lead", r.lead, 200)
+	r.c.settings.mu.Lock()
+	r.c.settings.at = time.Time{} // the next escalation asks the hub again (normally within a minute)
+	r.c.settings.mu.Unlock()
+	r.call("npm install zod", transcript)
+	got := r.judge.lastTask()
+	if !strings.HasPrefix(got, "add zod for validation") || strings.Contains(got, "ghp_abc") {
+		t.Fatalf("task shared, redacted: %q", got)
+	}
+	if !r.c.SharesTask() {
+		t.Fatal("status must say on")
 	}
 }

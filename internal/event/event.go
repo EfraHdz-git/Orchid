@@ -120,6 +120,9 @@ type ToolCall struct {
 	// Input is the agent-native tool input. It is data class A: it never
 	// leaves the machine. Use Shareable before sending a ToolCall anywhere.
 	Input json.RawMessage `json:"input,omitempty"`
+	// Transcript is the session transcript's path on this machine (class A,
+	// removed by Shareable); the lead agent's task context is read from it.
+	Transcript string `json:"transcript,omitempty"`
 }
 
 // Shareable returns a copy of the call without class A data, safe to queue
@@ -127,6 +130,7 @@ type ToolCall struct {
 func (tc ToolCall) Shareable() ToolCall {
 	out := tc
 	out.Input = nil
+	out.Transcript = ""
 	if tc.Repo != nil {
 		r := *tc.Repo
 		out.Repo = &r

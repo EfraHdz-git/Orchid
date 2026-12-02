@@ -33,7 +33,14 @@ type LeadSettings struct {
 	Enabled   bool    `json:"enabled"`
 	Model     string  `json:"model"`     // Bedrock inference profile
 	Threshold float64 `json:"threshold"` // confidence needed to allow
+	// TaskContext: devices send the developer's latest request with each
+	// escalation (redacted, at most 300 characters) and the lead agent
+	// judges the action against it. Off unless an admin turns it on;
+	// everyone can see the setting in the console.
+	TaskContext bool `json:"task_context"`
 }
+
+func (l LeadSettings) sharesTask() bool { return l.Enabled && l.TaskContext }
 
 func defaultLead() LeadSettings {
 	return LeadSettings{Model: "us.anthropic.claude-sonnet-5-5", Threshold: 0.8}
@@ -95,6 +102,9 @@ func (s *Server) triage(ctx context.Context, req *Request) bool {
 	_ = json.Unmarshal(req.Data, &ar)
 	in := lead.Input{Agent: string(ar.ToolCall.Agent), Tool: ar.ToolCall.Tool, Kind: string(ar.ToolCall.Kind),
 		Action: rawAction(ar), Rule: ar.Hit.RuleID, Tier: req.Tier, Reason: ar.Hit.Message}
+	if ls.TaskContext {
+		in.Task = ar.Task
+	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	// Every decided request is in the past: no leakage on a live hub.
@@ -177,6 +187,6 @@ func (s *Server) consoleSetLead(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.log.Info("lead agent settings", "enabled", in.Enabled, "model", in.Model, "threshold", in.Threshold, "by", admin.Name)
+	s.log.Info("lead agent settings", "enabled", in.Enabled, "model", in.Model, "threshold", in.Threshold, "task_context", in.TaskContext, "by", admin.Name)
 	writeJSON(w, in)
 }

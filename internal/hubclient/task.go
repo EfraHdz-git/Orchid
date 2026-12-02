@@ -1,0 +1,58 @@
+package hubclient
+
+import (
+	"context"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/task"
+)
+
+// DeviceSettings are the company settings a device needs to know.
+type DeviceSettings struct {
+	// TaskContext: the company's lead agent receives the developer's latest
+	// request with each escalation (redacted, short).
+	TaskContext bool `json:"task_context"`
+}
+
+// settingsTTL is how long a fetched setting is used before asking again.
+const settingsTTL = time.Minute
+
+type settingsCache struct {
+	mu      sync.Mutex
+	at      time.Time
+	current DeviceSettings
+}
+
+// Settings returns the company's device settings, cached for a minute. If
+// the hub cannot be reached, the last known settings apply (off until the
+// hub has said otherwise).
+func (c *Client) Settings(ctx context.Context) DeviceSettings {
+	c.settings.mu.Lock()
+	defer c.settings.mu.Unlock()
+	if time.Since(c.settings.at) < settingsTTL {
+		return c.settings.current
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	var s DeviceSettings
+	if err := c.call(ctx, c.http, http.MethodGet, "/device/v1/settings", nil, &s); err == nil {
+		c.settings.current = s
+	}
+	c.settings.at = time.Now()
+	return c.settings.current
+}
+
+// SharesTask reports whether task context is on (for status output).
+func (c *Client) SharesTask() bool { return c.Settings(context.Background()).TaskContext }
+
+// TaskFor implements approval.TaskSharer: the developer's latest request in
+// the session, only when the company turned on task context.
+func (c *Client) TaskFor(tc *event.ToolCall) string {
+	if tc.Transcript == "" || !c.Settings(context.Background()).TaskContext {
+		return ""
+	}
+	return task.Latest(tc.Transcript)
+}

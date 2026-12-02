@@ -17,6 +17,7 @@ import (
 	_ "modernc.org/sqlite" // the audit log is SQLite
 
 	"github.com/EfraHdz-git/owlid/internal/notify"
+	"github.com/EfraHdz-git/owlid/internal/task"
 )
 
 // Case is one decision to evaluate.
@@ -186,13 +187,7 @@ type part struct {
 }
 
 // request keeps the gist of a person's message: redacted, one line, short.
-func request(s string) string {
-	s = strings.Join(strings.Fields(notify.Redact(s)), " ")
-	if len(s) > 300 {
-		s = s[:297] + "..."
-	}
-	return s
-}
+func request(s string) string { return task.Clean(s) } // as the daemon sends it
 
 // isRejection reports a result that is Claude Code's rejection message (not
 // any output that merely mentions it, such as a grep for it).
