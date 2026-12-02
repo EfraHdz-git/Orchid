@@ -62,6 +62,9 @@ func TestPeopleAnswerQuestionsWithTheAgentsOwnOptions(t *testing.T) {
 	dev := e.Enroll(jo)
 
 	askQuestion(dev, "q-1")
+	if got := get(t, jo, "/api/console/requests", 200); !strings.Contains(got, `"action":"Which framework? [one of: React | Vue]"`) {
+		t.Fatalf("the console names the question (its clickable label): %s", got)
+	}
 	jo.Post("/api/requests/q-1/answer", map[string]any{"answers": map[string]string{"Which framework?": "Svelte"}}, http.StatusBadRequest)
 	jo.Post("/api/requests/q-1/answer", map[string]any{"answers": map[string]string{}}, http.StatusBadRequest)
 	jo.Post("/api/requests/q-1/answer", map[string]any{"answers": map[string]string{"Which framework?": "React"}}, 200)

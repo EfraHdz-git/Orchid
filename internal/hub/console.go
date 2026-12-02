@@ -54,11 +54,7 @@ type consoleRequest struct {
 func (s *Server) consoleView(ctx context.Context, r *Request, names map[string]string, devices map[string]string) consoleRequest {
 	var ar approval.Request
 	_ = json.Unmarshal(r.Data, &ar)
-	n := ar.ToolCall.Normalized
-	action := n.Command
-	if action == "" {
-		action = strings.Join(n.Paths, " ")
-	}
+	action := rawAction(ar) // the command, the paths, or a question with its options
 	v := consoleRequest{ID: r.ID, Status: r.Status, Tier: r.Tier, Rule: ar.Hit.RuleID, Message: ar.Hit.Message, Action: action,
 		Tool: ar.ToolCall.Tool, Agent: string(ar.ToolCall.Agent), Project: ar.ToolCall.Cwd, Owner: names[r.OwnerID],
 		Device: devices[r.DeviceID], Approvers: r.Approvers, DecidedBy: cmp.Or(names["@"+r.DecidedBy], r.DecidedBy), Created: r.Created, DecidedAt: r.DecidedAt}
