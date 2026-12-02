@@ -1,6 +1,7 @@
 package hub_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -76,4 +77,22 @@ func TestDeviceFindingStored(t *testing.T) {
 		t.Fatalf("findings: %s", got)
 	}
 	dev.Call(http.MethodPost, "/device/v1/signals", hub.Signals{}, http.StatusBadRequest)
+}
+
+// A device silent for longer than a weekend is a coverage gap, raised once.
+func TestCoverageGap(t *testing.T) {
+	e := hubtest.NewEnv(t)
+	admin := e.Person("ad", "admin")
+	quiet := e.Enroll(e.Person("jo", "junior"))
+	busy := e.Enroll(e.Person("kim", "junior"))
+	quiet.Call(http.MethodGet, "/device/v1/events?wait=0", nil, 200)
+	busy.Call(http.MethodGet, "/device/v1/events?wait=0", nil, 200)
+	e.Store.BackdateDevice(t, quiet.ID, 4*24*time.Hour)
+	e.Store.BackdateDevice(t, busy.ID, 2*24*time.Hour) // a weekend: not a gap
+	e.Hub.CoverageGaps(context.Background())
+	e.Hub.CoverageGaps(context.Background())
+	got := get(t, admin, "/api/console/findings", 200)
+	if strings.Count(got, `"kind":"coverage_gap"`) != 1 || !strings.Contains(got, "4 days") {
+		t.Fatalf("one gap for the silent device: %s", got)
+	}
 }

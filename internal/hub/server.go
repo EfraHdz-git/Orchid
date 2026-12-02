@@ -245,6 +245,7 @@ func (s *Server) Serve(ctx context.Context) error {
 				s.store.Purge(ctx)
 			case <-rt.C:
 				s.Remind(ctx)
+				s.CoverageGaps(ctx)
 			}
 		}
 	}()

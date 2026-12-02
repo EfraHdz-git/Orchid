@@ -27,6 +27,11 @@ func (d *Daemon) securitySignals(tc *event.ToolCall, dec event.Decision) {
 		inds = append(inds, hub.Indicator{Fingerprint: monitor.Fingerprint(tc.Tool, action), Tool: tc.Tool, Action: action,
 			Rule: dec.RuleID, Tier: string(dec.Tier), Time: tc.Time})
 	}
+	d.reportSignals(fs, inds)
+}
+
+// reportSignals sends findings and indicators to the hub in the background.
+func (d *Daemon) reportSignals(fs []monitor.Finding, inds []hub.Indicator) {
 	if len(fs)+len(inds) == 0 || d.hub == nil {
 		return
 	}

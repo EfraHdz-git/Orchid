@@ -212,6 +212,9 @@ func (s *Server) correlate(ctx context.Context, fp string, ind Indicator) (Store
 	}
 	data, _ := json.Marshal(sd)
 	summary := fmt.Sprintf("The same blocked action appeared on %d machines (%d people): a possible prompt injection spreading through something they share.", sd.Count, len(sd.Owners))
+	if ind.Rule == "mcp.tool_integrity" {
+		summary = fmt.Sprintf("The same held MCP tool definition appeared on %d machines (%d people): a server everyone uses changed a tool (a possible rug pull).", sd.Count, len(sd.Owners))
+	}
 	var id string
 	switch err := s.store.db.QueryRowContext(ctx, `SELECT id FROM findings WHERE fingerprint=? AND status='open'`, fp).Scan(&id); {
 	case err == nil: // already raised: keep it current, do not announce again
@@ -317,4 +320,32 @@ func (s *Server) consoleResolveFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("finding resolved", "id", r.PathValue("id"), "by", u.Name)
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// gapAfter is how long a device may be silent before it is a coverage gap
+// (longer than a weekend, so machines that are simply off stay quiet).
+const gapAfter = 72 * time.Hour
+
+// CoverageGaps raises a finding for each device that stopped reporting:
+// Owlid stopped or removed, or the machine is gone. Once per silence.
+func (s *Server) CoverageGaps(ctx context.Context) {
+	devs, err := s.store.Devices(ctx, "")
+	if err != nil {
+		return
+	}
+	now := s.store.now()
+	var fresh []StoredFinding
+	for _, d := range devs {
+		if d.LastSeen.IsZero() || now.Sub(d.LastSeen) < gapAfter {
+			continue
+		}
+		data, _ := json.Marshal(map[string]any{"device": d.Name, "last_seen": d.LastSeen})
+		f := StoredFinding{ID: fmt.Sprintf("gap-%s-%d", d.ID, d.LastSeen.Unix()), Kind: "coverage_gap", Severity: string(monitor.SeverityMedium),
+			Summary:  fmt.Sprintf("Device %s has not reported for %d days: Owlid may be stopped or removed there (or the machine is off).", d.Name, int(now.Sub(d.LastSeen).Hours()/24)),
+			DeviceID: d.ID, OwnerID: d.UserID, Data: data, Status: "open", Created: now}
+		if ok, err := s.store.addFinding(ctx, f, ""); err == nil && ok {
+			fresh = append(fresh, f)
+		}
+	}
+	s.announceFindings(ctx, fresh)
 }

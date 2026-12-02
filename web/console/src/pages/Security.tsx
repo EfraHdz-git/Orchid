@@ -9,6 +9,8 @@ const kindLabel: Record<string, string> = {
   tampering: "Tampering with Owlid",
   evasion: "Hidden commands",
   exfiltration: "Secrets, then network",
+  tool_integrity: "MCP tool held",
+  coverage_gap: "Device stopped reporting",
 };
 
 export function SecurityPage() {
