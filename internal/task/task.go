@@ -31,7 +31,7 @@ func Clean(s string) string {
 	return s
 }
 
-// Latest returns the developer's latest request in a Claude Code session
+// Latest returns the developer's latest request in a Claude Code or Codex session
 // transcript (JSONL), cleaned, or "" when there is none or the file cannot
 // be read. Only lines that are the person's own messages are used.
 func Latest(path string) string {
@@ -85,8 +85,28 @@ func userText(line []byte) string {
 		Message struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"message"`
+		Payload struct { // Codex rollout: a response_item holding a message
+			Type    string `json:"type"`
+			Role    string `json:"role"`
+			Content []struct {
+				Type string `json:"type"`
+				Text string `json:"text"`
+			} `json:"content"`
+		} `json:"payload"`
 	}
-	if json.Unmarshal(line, &l) != nil || l.Type != "user" || len(l.Message.Content) == 0 {
+	if json.Unmarshal(line, &l) != nil {
+		return ""
+	}
+	if l.Type == "response_item" && l.Payload.Type == "message" && l.Payload.Role == "user" {
+		var out []string
+		for _, c := range l.Payload.Content {
+			if c.Type == "input_text" && c.Text != "" && !strings.HasPrefix(strings.TrimSpace(c.Text), "<") {
+				out = append(out, c.Text)
+			}
+		}
+		return strings.Join(out, " ")
+	}
+	if l.Type != "user" || len(l.Message.Content) == 0 {
 		return ""
 	}
 	var text string

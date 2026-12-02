@@ -93,6 +93,12 @@ func samePhone(a, b string) bool { return a != "" && normPhone(a) == normPhone(b
 // link for high and critical. Without button templates it falls back to
 // the plain notification template with a link.
 func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
+	s.notifyPeople(ctx, req, nil)
+}
+
+// notifyPeople tells the people who may decide req, except those in skip
+// (user ids: they get a digest instead). The company webhook always hears.
+func (s *Server) notifyPeople(ctx context.Context, req *Request, skip map[string]bool) {
 	users, err := s.store.Users(ctx)
 	if err != nil {
 		return
@@ -110,7 +116,7 @@ func (s *Server) notifyApprovers(ctx context.Context, req *Request) {
 	ns := s.store.Notifications(ctx)
 	s.sendWebhook(ctx, ns.Webhook, req, owner, device)
 	for _, u := range users {
-		if MayDecide(u, req) != nil {
+		if MayDecide(u, req) != nil || skip[u.ID] {
 			continue
 		}
 		if ns.Claude {

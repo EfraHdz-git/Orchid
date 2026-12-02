@@ -2,8 +2,13 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
+
+	"github.com/EfraHdz-git/owlid/internal/approval"
 )
 
 // Reminders: a request nobody has decided is announced again on the same
@@ -66,10 +71,67 @@ func (s *Server) Remind(ctx context.Context) {
 		s.log.Error("reminders", "err", err)
 		return
 	}
+	digested := s.digest(ctx, due)
 	for _, req := range due {
 		s.log.Info("reminder", "id", req.ID, "n", req.Reminders, "waiting", time.Since(req.Created).Round(time.Minute))
-		s.notify(ctx, req)
+		if len(digested) == 0 {
+			s.notify(ctx, req)
+		} else {
+			s.notifyPeople(ctx, req, digested)
+		}
 	}
+}
+
+// digest sends one summary to each person with two or more requests due
+// for a reminder, instead of a ping per request: most severe first, how
+// long each has waited, the lead agent's suggestion, and the inbox link.
+// It returns who got one.
+func (s *Server) digest(ctx context.Context, due []*Request) map[string]bool {
+	if len(due) < 2 {
+		return nil
+	}
+	users, err := s.store.Users(ctx)
+	if err != nil {
+		return nil
+	}
+	ns := s.store.Notifications(ctx)
+	sent := map[string]bool{}
+	for _, u := range users {
+		var mine []*Request
+		for _, r := range due {
+			if MayDecide(u, r) == nil {
+				mine = append(mine, r)
+			}
+		}
+		if len(mine) < 2 {
+			continue
+		}
+		s.tellPerson(ctx, ns, u, fmt.Sprintf("Owlid: %d requests waiting for you", len(mine)), s.digestText(ctx, mine), "digest")
+		sent[u.ID] = true
+		s.log.Info("digest", "user", u.Name, "requests", len(mine))
+	}
+	return sent
+}
+
+func (s *Server) digestText(ctx context.Context, reqs []*Request) string {
+	slices.SortStableFunc(reqs, func(a, b *Request) int {
+		if d := tierRank[b.Tier] - tierRank[a.Tier]; d != 0 {
+			return d
+		}
+		return a.Created.Compare(b.Created)
+	})
+	var b strings.Builder
+	for _, r := range reqs {
+		var ar approval.Request
+		_ = json.Unmarshal(r.Data, &ar)
+		owner := r.OwnerID
+		if o, err := s.store.User(ctx, r.OwnerID); err == nil {
+			owner = o.Display
+		}
+		fmt.Fprintf(&b, "- [%s] %s (%s, %s).%s\n", r.Tier, truncate(strings.Join(strings.Fields(rawAction(ar)), " "), 120), owner, waited(time.Since(r.Created)), leadNote(r))
+	}
+	b.WriteString("Open your inbox: " + s.cfg.URL + "/")
+	return b.String()
 }
 
 // reminderNote prefixes a reminder ("" for the first announcement).

@@ -71,3 +71,43 @@ func TestRemindersForUndecidedRequests(t *testing.T) {
 		t.Fatalf("at most 2 reminders, got %d deliveries", hook.count())
 	}
 }
+
+// With several requests due at once, each approver gets one digest (most
+// severe first) instead of a reminder per request; the company webhook
+// still hears about each request.
+func TestReminderDigest(t *testing.T) {
+	e := hubtest.NewEnvWith(t, func(c *hub.Config) { c.AllowPrivateWebhooks = true })
+	admin := e.Person("ad", "admin")
+	staff := e.Person("st", "staff")
+	access, _ := connect(t, e, staff)
+	news, newsSrv := newReceiver(t, true)
+	asks, asksSrv := newReceiver(t, true)
+	for name, rc := range map[string]*receiver{"owlid.notice": news, "approval.requested": asks} {
+		url := map[string]string{"owlid.notice": newsSrv.URL, "approval.requested": asksSrv.URL}[name]
+		rpc(t, e, access, "events/subscribe", map[string]any{"name": name, "arguments": map[string]any{},
+			"delivery": map[string]any{"mode": "webhook", "url": url, "secret": rc.secret}})
+	}
+	admin.Post("/api/console/notifications", map[string]any{"events": true,
+		"reminders": map[string]any{"enabled": true, "every_minutes": 30, "max": 2}}, 200)
+	dev := e.Enroll(e.Person("jo", "junior"))
+	dev.EscalateTier("dg-1", event.TierMedium, "@staff")
+	dev.EscalateTier("dg-2", event.TierCritical, "@staff")
+	waitFor(func() bool { return asks.count() == 2 })
+	for _, id := range []string{"dg-1", "dg-2"} {
+		e.Store.Backdate(t, id, 31*time.Minute)
+	}
+	e.Hub.Remind(context.Background())
+	waitFor(func() bool { return news.count() == 1 })
+	time.Sleep(150 * time.Millisecond)
+	if asks.count() != 2 {
+		t.Fatalf("the digest replaces per-request reminders for staff: %d approval events", asks.count())
+	}
+	d, _ := news.events[0]["data"].(map[string]any)
+	text, _ := d["text"].(string)
+	if title, _ := d["title"].(string); !strings.Contains(title, "2 requests waiting") {
+		t.Fatalf("digest title: %v", d)
+	}
+	if strings.Index(text, "[critical]") > strings.Index(text, "[medium]") || !strings.Contains(text, "/") {
+		t.Fatalf("most severe first, with the inbox link: %q", text)
+	}
+}

@@ -47,3 +47,19 @@ func TestLatestReadsTheTail(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// Codex keeps sessions as rollouts: response_item lines holding messages;
+// injected context (environment_context) is not the person's request.
+func TestLatestCodexRollout(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "rollout-x.jsonl")
+	lines := []string{
+		`{"type":"session_meta","payload":{"id":"x"}}`,
+		`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"<environment_context><cwd>/r</cwd></environment_context>"}]}}`,
+		`{"type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"fix the flaky login test"}]}}`,
+		`{"type":"response_item","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"on it"}]}}`,
+	}
+	_ = os.WriteFile(p, []byte(strings.Join(lines, "\n")+"\n"), 0o600)
+	if got := Latest(p); got != "fix the flaky login test" {
+		t.Fatalf("got %q", got)
+	}
+}
