@@ -165,17 +165,29 @@ The check found one defect: decisions by the lead agent on requests escalated in
 
 ## 8. Related work
 
-*(To be completed with full citations before submission; verify each reference.)*
-
-- **Prompt injection against LLM-integrated applications**, including indirect injection through retrieved content (Greshake et al., 2023), and benchmarks for agents under injection (AgentDojo, Debenedetti et al., 2024). Owlid does not try to make the model immune; it bounds what a fooled model can do.
-- **Design-level defenses** that separate control flow from untrusted data (CaMeL, Debenedetti et al., 2025). Owlid's authority matrix is a coarser, deployment-level analogue: untrusted text may inform a recommendation but cannot reach the approval path for high-risk actions.
-- **Emulated risk evaluation for tool-using agents** (ToolEmu, Ruan et al., 2023) and **LLM-as-a-judge** (Zheng et al., 2023). Owlid's judge is evaluated against real developer behavior rather than synthetic trajectories or human preference ratings.
-- **MCP tool poisoning and rug pulls** reported by security researchers in 2025; Owlid's pinning and company catalog address them at the gateway.
+- **Prompt injection against LLM-integrated applications**, including indirect injection through retrieved content [1], and dynamic environments that evaluate agents under injection (AgentDojo [2]). Owlid does not try to make the model immune; it bounds what a fooled model can do.
+- **Design-level defenses** that separate control flow from untrusted data (CaMeL [3]). Owlid's authority matrix is a coarser, deployment-level analogue: untrusted text may inform a recommendation but cannot reach the approval path for high-risk actions.
+- **Emulated risk evaluation for tool-using agents** (ToolEmu [4]) and **LLM-as-a-judge** [5]. Owlid's judge is evaluated against real developer behavior rather than synthetic trajectories or human preference ratings.
+- **MCP tool poisoning and rug pulls**, tool descriptions that instruct the agent or change after approval [6]; Owlid's pinning and company catalog address them at the gateway.
 - **Agent permission systems**: native prompts and modes in Claude Code, Codex and Cursor, and their managed settings. Owlid builds on their hooks rather than replacing them.
 
 ## 9. Conclusion
 
 A supervisor for coding agents does not have to choose between interrupting the developer for everything and trusting a model with everything. Rules settle the obvious, a model settles a large share of the rest when it knows what the developer is doing and what the team decided before, and a cryptographic bound keeps the risky decisions with people. In our evaluation, that combination halved interruptions without allowing a single dangerous action. The open questions are empirical: whether the result holds across developers and teams, live rather than replayed, and against adversaries other than the author.
+
+## References
+
+[1] Kai Greshake, Sahar Abdelnabi, Shailesh Mishra, Christoph Endres, Thorsten Holz, Mario Fritz. "Not what you've signed up for: Compromising Real-World LLM-Integrated Applications with Indirect Prompt Injection." AISec '23 (ACM CCS Workshop); arXiv:2302.12173, 2023. https://arxiv.org/abs/2302.12173
+
+[2] Edoardo Debenedetti, Jie Zhang, Mislav Balunović, Luca Beurer-Kellner, Marc Fischer, Florian Tramèr. "AgentDojo: A Dynamic Environment to Evaluate Prompt Injection Attacks and Defenses for LLM Agents." NeurIPS 2024 Datasets and Benchmarks Track; arXiv:2406.13352, 2024. https://arxiv.org/abs/2406.13352
+
+[3] Edoardo Debenedetti et al. "Defeating Prompt Injections by Design." arXiv:2503.18813, 2025. https://arxiv.org/abs/2503.18813
+
+[4] Yangjun Ruan et al. "Identifying the Risks of LM Agents with an LM-Emulated Sandbox." ICLR 2024; arXiv:2309.15817, 2023. https://arxiv.org/abs/2309.15817
+
+[5] Lianmin Zheng et al. "Judging LLM-as-a-Judge with MT-Bench and Chatbot Arena." NeurIPS 2023 Datasets and Benchmarks Track; arXiv:2306.05685, 2023. https://arxiv.org/abs/2306.05685
+
+[6] Luca Beurer-Kellner, Marc Fischer (Invariant Labs). "MCP Security Notification: Tool Poisoning Attacks." Invariant Labs blog, April 1, 2025. https://invariantlabs.ai/blog/mcp-security-notification
 
 ## Reproducibility
 

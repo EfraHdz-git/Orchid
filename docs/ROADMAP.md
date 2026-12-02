@@ -88,7 +88,7 @@ Planned in five slices: **4a** local MCP gateway, **4b** tool integrity, **4c** 
 - [x] Questions answered remotely (2026-12-02): `AskUserQuestion` asked while away is answered on the request page among the agent's own options, or by the lead agent when confident (earlier human answers as precedents); answers signed (`owlid-decision/v3`), validated on the hub and the device, and returned through Claude Code's `updatedInput.answers`. Fixed on the way: a remote "approve" of a question used to leave the agent at an empty terminal. Live: the lead agent declined a matter-of-taste question (test runner) at 0.20, as instructed.
 - [x] Triage digest for reminders (2026-12-02): one summary per person when two or more requests are due, most severe first, with the lead agent's suggestions.
 - Later: more providers (Anthropic API, OpenAI, local models); a digest of end-of-turn events, not only reminders; answering questions from WhatsApp and assistants (today: the request page).
-- [~] Paper draft: `docs/paper/owlid.md` (2026-12-01; related work citations to verify) and write-up (can progress in parallel with phases 3 and 4: the audit data keeps accumulating).
+- [x] Paper draft: `docs/paper/owlid.md` (2026-12-01; citations verified against arXiv, proceedings and the original post 2026-12-02; next: multi-developer data before submission) and write-up (can progress in parallel with phases 3 and 4: the audit data keeps accumulating).
 
 **Exit:** published results table and reproducible evaluation scripts.
 
