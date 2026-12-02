@@ -25,4 +25,8 @@ allow:
 route:
   infra.mutate: ["@staff"]
 
+# Changing live infrastructure needs two other people's approval (staff or
+# admin), each with their own passkey.
+two_person: [infra.mutate]
+
 rules: []

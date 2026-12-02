@@ -24,6 +24,9 @@ type Hit struct {
 	// Approvers is set when the escalation must be decided by a group other
 	// than the requester (profiles, team mode).
 	Approvers []string `json:"approvers,omitempty"`
+	// Quorum is how many different approvers must approve (two-person
+	// rule); 0 or 1 means one.
+	Quorum int `json:"quorum,omitempty"`
 }
 
 // CommandVerdict explains the decision for one simple shell command.
@@ -160,7 +163,7 @@ func (ev *Evaluator) fallback() Hit {
 }
 
 func ruleHit(r *Rule) Hit {
-	return Hit{Decision: r.Decision, Tier: r.Tier, RuleID: r.ID, Message: r.Message, Approvers: r.Approvers}
+	return Hit{Decision: r.Decision, Tier: r.Tier, RuleID: r.ID, Message: r.Message, Approvers: r.Approvers, Quorum: r.Quorum}
 }
 
 // moreSevere orders hits by decision, then tier. Ties keep the earlier hit.

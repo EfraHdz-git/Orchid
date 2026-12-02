@@ -119,7 +119,7 @@ func (s *Server) triage(ctx context.Context, req *Request) bool {
 		return false
 	case v.Decision == "deny":
 		return s.leadDecide(ctx, req, false, v) == nil
-	case v.Decision == "allow" && v.Confidence >= ls.Threshold && leadMayAllow(req.Tier):
+	case v.Decision == "allow" && v.Confidence >= ls.Threshold && leadMayAllow(req.Tier) && quorumOf(req) < 2:
 		return s.leadDecide(ctx, req, true, v) == nil
 	}
 	return false

@@ -206,6 +206,7 @@ type Request struct {
 	Reminders int               `json:"reminders,omitempty"` // reminders sent so far
 	Lead      json.RawMessage   `json:"lead,omitempty"`      // the lead agent's verdict, when it triaged
 	Answers   map[string]string `json:"answers,omitempty"`   // a question's answers, when answered
+	Cosigners []Cosign          `json:"-"`                   // earlier approvers of a two-person request
 }
 
 // CreateRequest stores an escalation. Re-sending the same id from the same
@@ -225,19 +226,22 @@ func (s *Store) CreateRequest(ctx context.Context, r *Request) error {
 	return nil
 }
 
-const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created,reminders,lead,answers`
+const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created,reminders,lead,answers,cosigners`
 
 func scanRequest(scan func(...any) error) (*Request, error) {
 	var r Request
-	var data, approvers, evidence, leadRaw, answers string
+	var data, approvers, evidence, leadRaw, answers, cosigners string
 	var decided, created int64
-	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created, &r.Reminders, &leadRaw, &answers); err != nil {
+	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created, &r.Reminders, &leadRaw, &answers, &cosigners); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
 	r.Data = json.RawMessage(data)
+	if cosigners != "" {
+		_ = json.Unmarshal([]byte(cosigners), &r.Cosigners)
+	}
 	if answers != "" {
 		_ = json.Unmarshal([]byte(answers), &r.Answers)
 	}
@@ -339,8 +343,13 @@ func MayDecide(u *User, r *Request) error {
 func (s *Store) Decide(ctx context.Context, id string, approved bool, by, via string, at time.Time, evidence []byte, signature string) error {
 	status := map[bool]string{true: StatusApproved, false: StatusDenied}[approved]
 	if approved {
-		if r, err := s.Request(ctx, id); err == nil && len(questionsOf(r)) > 0 && len(r.Answers) == 0 {
-			return ErrNeedsAnswers
+		if r, err := s.Request(ctx, id); err == nil {
+			if len(questionsOf(r)) > 0 && len(r.Answers) == 0 {
+				return ErrNeedsAnswers
+			}
+			if len(r.Cosigners)+1 < quorumOf(r) {
+				return ErrNeedsQuorum
+			}
 		}
 	}
 	res, err := s.db.ExecContext(ctx, `UPDATE requests SET status=?, decided_by=?, via=?, decided_at=?, evidence=?, signature=? WHERE id=? AND status='open'`,

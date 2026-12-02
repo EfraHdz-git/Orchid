@@ -60,16 +60,23 @@ type leadRig struct {
 }
 
 // newLeadRig is a junior's daemon linked to a hub whose lead agent is on.
-func newLeadRig(t *testing.T) *leadRig {
+func newLeadRig(t *testing.T) *leadRig { return newRig(t, "junior", nil) }
+
+// newRig is a daemon with the given profile linked to a hub; before runs
+// with the env before the device enrolls (to add people, sign the roster).
+func newRig(t *testing.T, profile string, before func(*hubtest.Env)) *leadRig {
 	home := t.TempDir()
 	t.Setenv(paths.EnvHome, home)
-	_ = os.WriteFile(filepath.Join(home, "config.yaml"), []byte("profile: junior\n"), 0o600)
+	_ = os.WriteFile(filepath.Join(home, "config.yaml"), []byte("profile: "+profile+"\n"), 0o600)
 	j := &testJudge{}
 	e := hubtest.NewEnvWith(t, func(c *hub.Config) { c.LeadJudge = j })
 	r := &leadRig{e: e, admin: e.Person("ad", "admin"), home: home, judge: j,
 		lead: map[string]any{"enabled": true, "model": "us.anthropic.claude-sonnet-5-5", "threshold": 0.8}}
 	r.admin.Post("/api/console/lead", r.lead, 200)
 	r.jo = e.Person("jo", "junior")
+	if before != nil {
+		before(e)
+	}
 	dev := e.Enroll(r.jo)
 	c, err := New(&Link{URL: e.Srv.URL, DeviceID: dev.ID, Token: dev.Token, User: dev.User, HubKey: e.KeyB64})
 	if err != nil {

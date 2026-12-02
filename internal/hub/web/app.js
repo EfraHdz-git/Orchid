@@ -164,7 +164,9 @@ const pages = {
     const questions = n.questions || [];
     if (questions.length) return pages.question(id, v, questions);
     const rows = [["Requested by", v.owner], ["Device", v.device], ["Agent", tc.agent], ["Tool", tc.tool + (n.shell ? ` (${n.shell})` : "")],
-      ["Project", tc.cwd], ["Rule", hit.rule_id || "policy default"], ["Approvers", (v.approvers || []).join(", ") || "the owner"], ["Asked", ago(v.created)]];
+      ["Project", tc.cwd], ["Rule", hit.rule_id || "policy default"], ["Approvers", (v.approvers || []).join(", ") || "the owner"],
+      ["Two-person rule", v.quorum ? `${(v.approvals || []).length} of ${v.quorum} approvals` + ((v.approvals || []).length ? ` (${v.approvals.join(", ")})` : "") : ""],
+      ["Asked", ago(v.created)]];
     fill(main, 
       h("div", { class: "row" }, pill(v.status === "open" ? v.tier : v.status, v.status === "open" ? `${v.tier} risk` : v.status)),
       h("h1", {}, hit.message || "Needs a decision"),
@@ -177,7 +179,9 @@ const pages = {
           ? [h("div", { class: "actions" },
               h("button", { class: "danger", onclick: decide("deny") }, "Deny"),
               h("button", { class: "primary", onclick: decide("approve") }, "Approve")),
-            h("p", { class: "meta" }, "You will confirm with your passkey. Approving lets the agent run this exact action once.")]
+            h("p", { class: "meta" }, v.quorum
+              ? `You will confirm with your passkey. This needs ${v.quorum} different people to approve; the agent runs it once the last one does.`
+              : "You will confirm with your passkey. Approving lets the agent run this exact action once.")]
           : h("p", { class: "sub" }, v.why || "You cannot decide this request."));
   },
 

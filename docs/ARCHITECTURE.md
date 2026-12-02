@@ -361,7 +361,7 @@ Illustrative profile defaults (teams define their own):
 | Package installs, network requests | escalate to `@senior` | allow | allow |
 | Push to feature branches | escalate to `@senior` | allow | allow |
 | Push to protected branches, force push | escalate to `@staff` | escalate to `@staff` | escalate, self-approval logged |
-| Infrastructure and production data | deny | escalate to `@staff` | escalate, two-person rule |
+| Infrastructure and production data | deny | escalate to `@staff` | escalate, two-person rule (implemented: `two_person` in the profile; two different approvers' passkeys, each verified by the device) |
 | Secrets, raw disks | deny | deny | deny |
 
 Profile rules use the same schema as any policy, plus an `approvers` routing target on escalations. Repo layers still apply on top (a payments repository can be stricter for everyone).
