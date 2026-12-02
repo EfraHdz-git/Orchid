@@ -203,7 +203,7 @@ func (s *Server) consoleOverview(w http.ResponseWriter, r *http.Request) {
 		roster = map[string]any{"version": v, "signer": sr.Signer, "issued": cur.Issued, "pending": !sameEntries(cur, draft)}
 	}
 	writeJSON(w, map[string]any{
-		"me":           map[string]string{"name": u.Name, "display": u.Display, "role": u.Role},
+		"me":           map[string]any{"name": u.Name, "display": u.Display, "role": u.Role, "groups": u.Groups},
 		"open_by_tier": openByTier, "by_status": byStatus, "by_via": byVia, "top_rules": rules,
 		"decided_today": decidedToday, "median_seconds": median(waits), "median_seconds_by_via": medianVia,
 		"devices": len(devs), "silent_devices": silent, "roster": roster, "window_days": 30,

@@ -10,6 +10,7 @@ import { NotificationsPage } from "./pages/Notifications";
 import { ToolsPage } from "./pages/Tools";
 import { DocsPage } from "./pages/Docs";
 import { KnowledgePage } from "./pages/Knowledge";
+import { SecurityPage } from "./pages/Security";
 
 const pages = [
   { id: "overview", label: "Overview", el: () => <OverviewPage /> },
@@ -19,6 +20,7 @@ const pages = [
   { id: "tools", label: "Tools", el: () => <ToolsPage /> },
   { id: "docs", label: "Docs", el: () => <DocsPage /> },
   { id: "knowledge", label: "Knowledge", el: () => <KnowledgePage /> },
+  { id: "security", label: "Security", el: () => <SecurityPage /> },
   { id: "notifications", label: "Notifications", el: () => <NotificationsPage /> },
   { id: "policy", label: "Policy", el: () => <PolicyPage /> },
 ] as const;
@@ -65,7 +67,7 @@ export function App() {
     <div className="shell">
       <nav className="side" aria-label="Sections">
         <div className="brand"><img src="/assets/favicon.svg" alt="" /><span>owlid</span></div>
-        {pages.map((p) => (
+        {pages.filter((p) => p.id !== "security" || me?.me.role === "admin" || me?.me.groups?.includes("security")).map((p) => (
           <button key={p.id} className={`nav ${p.id === page ? "on" : ""}`} aria-current={p.id === page ? "page" : undefined} onClick={() => go(p.id)}>
             <Icon name={p.id} /> {p.label}
           </button>

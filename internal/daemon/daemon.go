@@ -24,6 +24,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/gateway"
 	"github.com/EfraHdz-git/owlid/internal/hub"
 	"github.com/EfraHdz-git/owlid/internal/ipc"
+	"github.com/EfraHdz-git/owlid/internal/monitor"
 	"github.com/EfraHdz-git/owlid/internal/policy"
 	"github.com/EfraHdz-git/owlid/internal/presence"
 	"github.com/EfraHdz-git/owlid/internal/version"
@@ -55,6 +56,7 @@ type Daemon struct {
 	uiURL string // the local web UI, with its session token (see api.go)
 
 	attention *attention.Router
+	monitor   *monitor.Monitor
 
 	// hub, when this device is enrolled, receives escalations routed to
 	// approver groups and learns about requests answered locally.
@@ -99,6 +101,7 @@ func New(store *audit.Store, log *slog.Logger) *Daemon {
 		awayAfter: config.DefaultAwayAfter,
 		approvals: approval.NewManager(nil),
 		attention: attention.New(),
+		monitor:   monitor.New(),
 	}
 }
 
@@ -230,6 +233,7 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 		// Never block the agent on bookkeeping, but make the gap visible.
 		d.log.Error("audit append failed", "err", err, "tool_call", tc.ID)
 	}
+	d.securitySignals(tc, dec)
 	for _, s := range d.attention.Observe(tc, dec) {
 		d.log.Info("attention", "kind", s.Kind, "summary", s.Summary)
 	}

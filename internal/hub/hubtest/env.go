@@ -82,7 +82,13 @@ func (e *Env) Person(name, role string) *Person { return e.PersonWithPhone(name,
 // PersonWithPhone is Person with a WhatsApp number.
 func (e *Env) PersonWithPhone(name, role, phone string) *Person {
 	e.T.Helper()
-	_, invite, err := e.Store.AddUser(context.Background(), name, "", role, phone, nil, time.Hour)
+	return e.PersonIn(name, role, phone, nil)
+}
+
+// PersonIn is PersonWithPhone with extra groups (e.g. "security").
+func (e *Env) PersonIn(name, role, phone string, groups []string) *Person {
+	e.T.Helper()
+	_, invite, err := e.Store.AddUser(context.Background(), name, "", role, phone, groups, time.Hour)
 	if err != nil {
 		e.T.Fatal(err)
 	}
@@ -277,4 +283,20 @@ func (p *Person) SignRoster(want int) {
 		p.E.T.Fatal(err)
 	}
 	p.PostRaw("/api/roster/sign/finish?ceremony="+Str(begin["ceremony"]), assertion, 200)
+}
+
+// Get returns a GET response body as text (for list endpoints).
+func (p *Person) Get(path string, want int) string {
+	p.E.T.Helper()
+	req, _ := http.NewRequest(http.MethodGet, p.E.Srv.URL+path, nil)
+	res, err := p.C.Do(req)
+	if err != nil {
+		p.E.T.Fatal(err)
+	}
+	defer func() { _ = res.Body.Close() }()
+	data, _ := io.ReadAll(res.Body)
+	if res.StatusCode != want {
+		p.E.T.Fatalf("GET %s: got %d want %d: %s", path, res.StatusCode, want, data)
+	}
+	return string(data)
 }

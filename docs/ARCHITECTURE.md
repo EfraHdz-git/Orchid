@@ -465,6 +465,17 @@ Owlid already sees the signals that matter, so it reports misuse instead of only
 
 Findings have a severity, a timeline and the audit entries as evidence. They go to a `@security` approver group through the normal notifiers and to existing tools through OpenTelemetry, webhooks or a SIEM. Consistent with P2, findings describe what an **agent** attempted and whether guardrails were bypassed, never developer productivity.
 
+**Implemented (phase 6a, 2026-12-02).** `internal/monitor` runs on the daemon over every decision:
+
+| Finding | Raised when (per session, within 10 minutes) | Severity |
+|---|---|---|
+| Going for secrets | 3 suspicious secrets hits (reading `.env`, credentials, recursive reads of secret files) | high |
+| Tampering with Owlid | any attempt on Owlid's policy, hooks or daemon (`owlid.tamper`, `owlid.self_control`) | high |
+| Hidden commands | 3 commands Owlid cannot analyze (encoded or computed) | medium |
+| Secrets, then network | network use after a secrets hit | critical |
+
+Using a key file (`secrets.shell_use`, routine deploys) counts only when it was denied, so a team's daily deploys raise nothing. Each finding is raised once per session per hour, with redacted evidence. Devices also send an **indicator** for every high or critical action that was suspicious or denied: a fingerprint (hash of the tool and the redacted action), the rule and the redacted action. The hub stores findings and indicators (`POST /device/v1/signals`) and raises one **correlated finding** when the same fingerprint appears on two or more machines within 24 hours (the shape of a prompt injection spreading through a shared repository, package or page); later machines update it instead of announcing again. Findings go to the people in the `security` group (admins while it is empty) on their channels and to the company webhook as `owlid.finding`; the console's Security page (admins and the security group) lists them with their timeline and a Resolve action. Not yet: tool-integrity and coverage-gap findings, OpenTelemetry export.
+
 ### 12.2 Tools and context layer
 
 Owlid controls what agents do; this layer adds what they **can use** and what they **know**, distributed by identity and profile.
