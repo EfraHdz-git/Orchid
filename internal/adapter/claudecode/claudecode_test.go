@@ -82,7 +82,7 @@ func TestRender(t *testing.T) {
 	}
 	for outcome, want := range cases {
 		var b bytes.Buffer
-		if err := Render(&b, &event.Decision{Outcome: outcome, Reason: "because"}); err != nil {
+		if err := Render(&b, nil, &event.Decision{Outcome: outcome, Reason: "because"}); err != nil {
 			t.Fatal(err)
 		}
 		var out hookOutput
@@ -95,7 +95,41 @@ func TestRender(t *testing.T) {
 		}
 	}
 	var b bytes.Buffer
-	if err := Render(&b, nil); err != nil || b.Len() != 0 {
+	if err := Render(&b, nil, nil); err != nil || b.Len() != 0 {
 		t.Errorf("nil decision must write nothing, got %q", b.String())
+	}
+}
+
+// AskUserQuestion: the questions are read, and answers go back in
+// updatedInput with the original questions (Claude Code's documented way).
+func TestQuestionAnsweredThroughUpdatedInput(t *testing.T) {
+	in := `{"session_id":"s","cwd":"/r","hook_event_name":"PreToolUse","tool_name":"AskUserQuestion",
+	"tool_input":{"questions":[{"question":"Which framework?","header":"Framework","multiSelect":false,
+	"options":[{"label":"React","description":"Component library"},{"label":"Vue","description":"Progressive"}]}]}}`
+	tc, err := Parse(strings.NewReader(in), time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	qs := tc.Normalized.Questions
+	if tc.Kind != event.KindQuestion || len(qs) != 1 || qs[0].Question != "Which framework?" || strings.Join(qs[0].Options, ",") != "React,Vue" {
+		t.Fatalf("questions: %+v", qs)
+	}
+	var b bytes.Buffer
+	_ = Render(&b, tc, &event.Decision{Outcome: event.OutcomeAllow, Answers: map[string]string{"Which framework?": "React"}})
+	var out struct {
+		HookSpecificOutput struct {
+			PermissionDecision string `json:"permissionDecision"`
+			UpdatedInput       struct {
+				Questions []any             `json:"questions"`
+				Answers   map[string]string `json:"answers"`
+			} `json:"updatedInput"`
+		} `json:"hookSpecificOutput"`
+	}
+	if err := json.Unmarshal(b.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	h := out.HookSpecificOutput
+	if h.PermissionDecision != "allow" || h.UpdatedInput.Answers["Which framework?"] != "React" || len(h.UpdatedInput.Questions) != 1 {
+		t.Fatalf("output: %s", b.String())
 	}
 }

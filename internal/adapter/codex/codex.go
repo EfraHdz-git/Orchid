@@ -30,6 +30,7 @@ var ErrNotGated = errors.New("not a PreToolUse event")
 
 type hookInput struct {
 	SessionID     string          `json:"session_id"`
+	Transcript    string          `json:"transcript_path"`
 	Cwd           string          `json:"cwd"`
 	HookEventName string          `json:"hook_event_name"`
 	ToolName      string          `json:"tool_name"`
@@ -62,6 +63,8 @@ func Parse(r io.Reader, now time.Time) (*event.ToolCall, error) {
 		Tool:      in.ToolName,
 		Presence:  event.PresenceUnknown,
 		Input:     in.ToolInput,
+
+		Transcript: in.Transcript,
 	}
 	switch {
 	case in.ToolName == "Bash":

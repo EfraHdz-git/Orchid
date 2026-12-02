@@ -105,11 +105,27 @@ func (b *Bedrock) Decide(ctx context.Context, in Input, precedents []string) Ver
 	if precedents != nil || in.Task != "" {
 		system = SystemContext
 	}
+	text, ok := b.complete(ctx, system, Prompt(in, precedents), &v)
+	if !ok {
+		return v
+	}
+	a, err := Parse(text)
+	if err != nil {
+		v.Error = "unparseable: " + err.Error()
+		return v
+	}
+	v.Decision, v.Confidence, v.Reason = a.Decision, a.Confidence, a.Reason
+	return v
+}
+
+// complete sends one prompt at low effort and returns the text, recording
+// latency, usage and errors (refusals included) in v.
+func (b *Bedrock) complete(ctx context.Context, system, prompt string, v *Verdict) (string, bool) {
 	params := anthropic.MessageNewParams{
 		Model:     anthropic.Model(b.Model),
 		MaxTokens: 4000,
 		System:    []anthropic.TextBlockParam{{Text: system, CacheControl: anthropic.NewCacheControlEphemeralParam()}},
-		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(Prompt(in, precedents)))},
+		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(prompt))},
 	}
 	if !strings.Contains(b.Model, "haiku-4-5") { // Haiku 4.5 does not take effort
 		params.OutputConfig = anthropic.OutputConfigParam{Effort: anthropic.OutputConfigEffortLow}
@@ -119,13 +135,13 @@ func (b *Bedrock) Decide(ctx context.Context, in Input, precedents []string) Ver
 	v.LatencyMS = time.Since(start).Milliseconds()
 	if err != nil {
 		v.Error = err.Error()
-		return v
+		return "", false
 	}
 	v.InTokens, v.OutTokens = resp.Usage.InputTokens, resp.Usage.OutputTokens
 	v.CacheRead, v.CacheWrite = resp.Usage.CacheReadInputTokens, resp.Usage.CacheCreationInputTokens
 	if resp.StopReason == anthropic.StopReasonRefusal {
 		v.Error = "refusal"
-		return v
+		return "", false
 	}
 	var text string
 	for _, blk := range resp.Content {
@@ -133,13 +149,7 @@ func (b *Bedrock) Decide(ctx context.Context, in Input, precedents []string) Ver
 			text += t.Text
 		}
 	}
-	a, err := Parse(text)
-	if err != nil {
-		v.Error = "unparseable: " + err.Error()
-		return v
-	}
-	v.Decision, v.Confidence, v.Reason = a.Decision, a.Confidence, a.Reason
-	return v
+	return text, true
 }
 
 // Answer is the parsed model output.

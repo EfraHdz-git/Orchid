@@ -37,10 +37,7 @@ func (d *Daemon) routeToHub(ctx context.Context, tc *event.ToolCall, h policy.Hi
 		dec.Reason = fmt.Sprintf("Owlid: %s This needs approval from %s, and it was sent to them on the Owlid hub as request %s (%s/r/%s). "+
 			"Stop and tell the user; once it is approved, retry exactly the same action once.", message(h), groups, req.ID, d.hub.URL(), req.ID)
 	case out.Approved:
-		dec.Outcome = event.OutcomeAllow
-		dec.DecidedBy = decidedBy(out.By)
-		dec.Surface = out.Surface
-		dec.Reason = "Owlid: approved by " + out.By
+		dec = approved(dec, out.Resolution)
 	default:
 		dec.Outcome = event.OutcomeDeny
 		dec.DecidedBy = decidedBy(out.By)
@@ -69,6 +66,14 @@ func (d *Daemon) ResolveFromHub(dec hub.Decision) error {
 		if strings.EqualFold(dec.By, d.hub.User()) && len(req.Hit.Approvers) > 0 {
 			return errors.New("the device owner cannot approve their own routed request")
 		}
+		// A question is approved only with answers among its own options
+		// (checked here against what this device asked, not what the hub says).
+		if qs := req.ToolCall.Normalized.Questions; len(qs) > 0 {
+			if err := event.ValidAnswers(qs, dec.Answers); err != nil {
+				d.log.Error("hub answer refused", "id", dec.RequestID, "err", err)
+				return err
+			}
+		}
 		// High and critical approvals must carry the approver's passkey
 		// signature, verified here against the pinned roster: a hub
 		// signature alone is not enough (the hub could be compromised).
@@ -87,10 +92,12 @@ func (d *Daemon) ResolveFromHub(dec hub.Decision) error {
 		surface = event.SurfaceMCPCode
 	case hub.ViaMCPApp:
 		surface = event.SurfaceMCPApp
+	case hub.ViaWeb:
+		surface = event.SurfaceHubPage
 	case hub.ViaLead:
 		surface = "" // automatic: decided by the lead agent, not a person
 	}
-	err := d.Resolve(dec.RequestID, dec.Approved, "hub:"+dec.By, surface)
+	err := d.resolve(dec.RequestID, approval.Resolution{Approved: dec.Approved, By: "hub:" + dec.By, Surface: surface, Answers: dec.Answers})
 	if err == nil && i >= 0 && open[i].Parked {
 		d.toastParkedDecision(open[i], dec.Approved, dec.By)
 	}

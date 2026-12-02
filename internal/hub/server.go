@@ -146,6 +146,7 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("GET /api/me", s.me)
 	web.HandleFunc("GET /api/inbox", s.inbox)
 	web.HandleFunc("GET /api/requests/{id}", s.request)
+	web.HandleFunc("POST /api/requests/{id}/answer", s.answer)
 	web.HandleFunc("POST /api/requests/{id}/decide/begin", s.decideBegin)
 	web.HandleFunc("POST /api/requests/{id}/decide/finish", s.decideFinish)
 	web.HandleFunc("GET /api/device-codes/{code}", s.deviceCodeInfo)

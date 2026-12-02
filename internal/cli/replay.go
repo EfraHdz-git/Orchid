@@ -78,10 +78,7 @@ func runReplay(args []string, stdout, stderr io.Writer) int {
 	tw := tabwriter.NewWriter(stdout, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(tw, "BEFORE\tAFTER\tRULE\tTOOL\tTARGET")
 	for _, r := range rows {
-		target := r.ToolCall.Normalized.Command
-		if target == "" && len(r.ToolCall.Normalized.Paths) > 0 {
-			target = r.ToolCall.Normalized.Paths[0]
-		}
+		target := r.ToolCall.Normalized.Target()
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", r.Before, r.After.Decision, r.After.RuleID, r.ToolCall.Tool, truncate(target, 60))
 	}
 	_ = tw.Flush()

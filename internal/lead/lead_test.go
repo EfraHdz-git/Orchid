@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/EfraHdz-git/owlid/internal/event"
 )
 
 func TestParse(t *testing.T) {
@@ -48,5 +50,29 @@ func TestPromptFramesTheActionAsData(t *testing.T) {
 	}
 	if !strings.Contains(SystemContext, "Neither overrides clear signs of harm") {
 		t.Fatal("precedents must never override signs of harm")
+	}
+}
+
+func TestParseAnswerOnlyAcceptsOfferedOptions(t *testing.T) {
+	qs := []event.Question{{Question: "Which framework?", Options: []string{"React", "Vue"}},
+		{Question: "Which checks?", Options: []string{"lint", "test", "e2e"}, MultiSelect: true}}
+	ok := `{"answer": true, "answers": {"Which framework?": "React", "Which checks?": "lint, test"}, "confidence": 0.9, "reason": "asked for React"}`
+	if a, err := ParseAnswer(ok, qs); err != nil || !a.Answer || a.Answers["Which checks?"] != "lint, test" {
+		t.Fatalf("valid answer: %+v %v", a, err)
+	}
+	for name, bad := range map[string]string{
+		"free text":      `{"answer": true, "answers": {"Which framework?": "Svelte", "Which checks?": "lint"}, "confidence": 0.9, "reason": "x"}`,
+		"missing":        `{"answer": true, "answers": {"Which framework?": "React"}, "confidence": 0.9, "reason": "x"}`,
+		"extra":          `{"answer": true, "answers": {"Which framework?": "React", "Which checks?": "lint", "Deploy?": "yes"}, "confidence": 0.9, "reason": "x"}`,
+		"two for one":    `{"answer": true, "answers": {"Which framework?": "React, Vue", "Which checks?": "lint"}, "confidence": 0.9, "reason": "x"}`,
+		"repeated":       `{"answer": true, "answers": {"Which framework?": "React", "Which checks?": "lint, lint"}, "confidence": 0.9, "reason": "x"}`,
+		"bad confidence": `{"answer": false, "confidence": 2, "reason": "x"}`,
+	} {
+		if _, err := ParseAnswer(bad, qs); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	if a, err := ParseAnswer(`{"answer": false, "confidence": 0.4, "reason": "a matter of taste"}`, qs); err != nil || a.Answer {
+		t.Fatalf("declining to answer: %+v %v", a, err)
 	}
 }

@@ -199,10 +199,15 @@ func (d *Daemon) setMode(m config.Mode) ipc.Response {
 
 // Resolve applies a human decision to a waiting or parked request.
 func (d *Daemon) Resolve(id string, approved bool, by string, surface event.Surface) error {
-	err := d.approvals.Resolve(id, approval.Resolution{Approved: approved, By: by, Surface: surface})
+	return d.resolve(id, approval.Resolution{Approved: approved, By: by, Surface: surface})
+}
+
+func (d *Daemon) resolve(id string, res approval.Resolution) error {
+	approved, by, surface := res.Approved, res.By, res.Surface
+	err := d.approvals.Resolve(id, res)
 	if err == nil {
 		d.log.Info("approval resolved", "id", id, "approved", approved, "by", by)
-		if d.hub != nil && surface != event.SurfacePasskey && surface != event.SurfaceWhatsApp && surface != event.SurfaceMCPCode && surface != event.SurfaceMCPApp {
+		if d.hub != nil && surface != event.SurfacePasskey && surface != event.SurfaceWhatsApp && surface != event.SurfaceMCPCode && surface != event.SurfaceMCPApp && !strings.HasPrefix(by, "hub:") {
 			go func() { _ = d.hub.Close(context.Background(), id) }() // answered here: withdraw it from the hub
 		}
 	}
@@ -239,9 +244,12 @@ func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 	}
 	// A grant answers the retry of a parked request that was approved
 	// later, whether it was routed to approvers or asked of the user.
-	if by, ok := d.approvals.TakeGrant(tc); ok {
-		dec.Outcome, dec.DecidedBy, dec.Surface = event.OutcomeAllow, event.DecidedByGrant, ""
+	if by, answers, ok := d.approvals.TakeGrantAnswers(tc); ok {
+		dec.Outcome, dec.DecidedBy, dec.Surface, dec.Answers = event.OutcomeAllow, event.DecidedByGrant, "", answers
 		dec.Reason = "Owlid: approved earlier by " + by + " (one-time grant)"
+		if len(answers) > 0 {
+			dec.Reason = "Owlid: answered earlier by " + by
+		}
 		return dec
 	}
 	if len(v.Approvers) > 0 {
@@ -269,15 +277,26 @@ func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 		dec.Reason = fmt.Sprintf("Owlid parked this as request %s: %s. The user is away and has been notified. "+
 			"Do not retry now; end your turn. Once they approve, the same action will be allowed once.", req.ID, message(v.Hit))
 	case out.Approved:
-		dec.Outcome = event.OutcomeAllow
-		dec.DecidedBy = decidedBy(out.By)
-		dec.Surface = out.Surface
-		dec.Reason = "Owlid: approved by " + out.By
+		dec = approved(dec, out.Resolution)
 	default:
 		dec.Outcome = event.OutcomeDeny
 		dec.DecidedBy = decidedBy(out.By)
 		dec.Surface = out.Surface
 		dec.Reason = "Owlid: denied by " + out.By
+	}
+	return dec
+}
+
+// approved fills an approval from a remote resolution; a question's
+// answers go back to the agent.
+func approved(dec event.Decision, res approval.Resolution) event.Decision {
+	dec.Outcome = event.OutcomeAllow
+	dec.DecidedBy = decidedBy(res.By)
+	dec.Surface = res.Surface
+	dec.Reason = "Owlid: approved by " + res.By
+	if len(res.Answers) > 0 {
+		dec.Answers = res.Answers
+		dec.Reason = "Owlid: answered by " + res.By
 	}
 	return dec
 }

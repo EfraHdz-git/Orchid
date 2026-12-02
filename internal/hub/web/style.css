@@ -60,3 +60,9 @@ code { font-family: var(--mono); font-size: .92em; background: var(--bg); paddin
 .card.row { gap: 12px; }
 .notice.good { color: var(--allow); border-color: var(--allow); }
 nav[hidden] { display: none; }
+
+/* An agent's question: one card per question, a row per option. */
+fieldset.card { border: 1px solid var(--line, #3333); margin: 0 0 12px; }
+fieldset.card legend { font-weight: 600; padding: 0 6px; }
+label.choice { display: flex; align-items: center; gap: 10px; padding: 10px 4px; min-height: 44px; cursor: pointer; }
+label.choice input { width: 18px; height: 18px; margin: 0; }

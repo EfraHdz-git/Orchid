@@ -30,10 +30,18 @@ type Decision struct {
 	// passkey decisions. It is not covered by the hub signature: it is
 	// self-authenticating, and the daemon verifies it against the roster.
 	Evidence json.RawMessage `json:"evidence,omitempty"`
+	// Answers answer a question request (question text to option label).
+	Answers map[string]string `json:"answers,omitempty"`
 }
 
-// Statement is the exact byte string a decision signature covers.
+// Statement is the exact byte string a decision signature covers. Answers,
+// when present, are covered too (v3; decisions without answers keep v2, so
+// devices on an older version still verify them).
 func (d Decision) Statement() []byte {
+	if len(d.Answers) > 0 {
+		answers, _ := json.Marshal(d.Answers) // map keys are sorted: canonical
+		return fmt.Appendf(nil, "owlid-decision/v3\n%s\n%s\n%t\n%s\n%s\n%d\n%s", d.RequestID, d.DeviceID, d.Approved, d.By, d.Via, d.At.Unix(), answers)
+	}
 	return fmt.Appendf(nil, "owlid-decision/v2\n%s\n%s\n%t\n%s\n%s\n%d", d.RequestID, d.DeviceID, d.Approved, d.By, d.Via, d.At.Unix())
 }
 

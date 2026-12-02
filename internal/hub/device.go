@@ -155,6 +155,9 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 				if q.Via == ViaPasskey {
 					d.Evidence = q.Evidence
 				}
+				if d.Approved {
+					d.Answers = q.Answers
+				}
 				out = append(out, d)
 			}
 			writeJSON(w, map[string]any{"decisions": out})
