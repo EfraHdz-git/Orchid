@@ -78,3 +78,17 @@ func WithAnswers(input json.RawMessage, answers map[string]string) (json.RawMess
 	m["answers"] = answers
 	return json.Marshal(m)
 }
+
+// Target is what an action is about, for one-line listings: the command,
+// else the paths and URLs, else the questions asked.
+func (n Normalized) Target() string {
+	switch {
+	case n.Command != "":
+		return n.Command
+	case len(n.Paths)+len(n.URLs) > 0:
+		return strings.Join(append(slices.Clone(n.Paths), n.URLs...), " ")
+	case len(n.Questions) > 0:
+		return QuestionText(n.Questions)
+	}
+	return ""
+}

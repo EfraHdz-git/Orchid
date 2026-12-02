@@ -87,10 +87,7 @@ func printRows(w io.Writer, rows []audit.Row) {
 			fmt.Fprintf(tw, "%d\t?\t?\t?\tunreadable entry\t\n", r.Seq)
 			continue
 		}
-		target := e.ToolCall.Normalized.Command
-		if target == "" {
-			target = strings.Join(append(e.ToolCall.Normalized.Paths, e.ToolCall.Normalized.URLs...), " ")
-		}
+		target := e.ToolCall.Normalized.Target()
 		fmt.Fprintf(tw, "%d\t%s\t%s\t%s\t%s\t%s\n", r.Seq, e.Time.Local().Format("01-02 15:04:05"),
 			e.Decision.Outcome, e.ToolCall.Tool, truncate(target, 60), e.Decision.RuleID)
 	}

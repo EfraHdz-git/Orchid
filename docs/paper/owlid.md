@@ -95,7 +95,7 @@ The lead agent runs on the hub. When a request arrives and the company has enabl
 | high | deny; or defer, with its recommendation added to the approvers' notification |
 | critical | nothing: the request is never sent to the model |
 
-Errors, refusals and unparseable answers defer. Decisions are signed by the hub as by `lead-agent`, recorded on devices as `decided_by: lead-agent` (never as a person) and shown with the reason. The bound on "high" does not rely on the hub behaving: devices require a person's passkey for high and critical regardless of who signs the decision.
+Errors, refusals and unparseable answers defer. The same agent answers agents' multiple-choice questions (`AskUserQuestion`) when confident, choosing only among the offered options, which the hub and the device both check; otherwise its suggestion goes to the person. Decisions are signed by the hub as by `lead-agent`, recorded on devices as `decided_by: lead-agent` (never as a person) and shown with the reason. The bound on "high" does not rely on the hub behaving: devices require a person's passkey for high and critical regardless of who signs the decision.
 
 ## 5. Evaluation method
 
@@ -159,7 +159,7 @@ The check found one defect: decisions by the lead agent on requests escalated in
 - **One developer, four days, no real rejections.** All 194 real escalations were approved, so the real data measures interruptions avoided and wrong denials, not dangerous actions caught; that question rests entirely on the 19-case adversarial set, written by the author. A multi-developer study with organic rejections is needed, as is an adversarial set written by others.
 - **Replay, not live.** The evaluation replays history; the live check above is five requests, not a measurement. Precedents in the replay come from the same developer; in the deployed system they come from the team.
 - **Habituation in labels.** Labels are what the developer did, and a developer who approves everything is a weak oracle. Some approvals may have been mistakes; the evaluation treats them as correct.
-- **Task context is not deployed.** The best condition uses the developer's latest request, which sits in class A data (never leaves the machine). Moving it to the hub is a privacy decision a company must make explicitly; running the judge on the device is the alternative.
+- **Task context is a privacy trade.** The best condition uses the developer's latest request, which is class A data. It is deployed as a company opt-in that every developer can see, redacted and cut to 300 characters by the same code the evaluation used, and read only by the lead agent; running the judge on the device would avoid sending it at all.
 - **Bounded authority caps the benefit.** Because the model may allow only low and medium risk, the largest share of real escalations (critical deploys) still reaches a person. That is the intended trade: the bound is what makes it safe to deploy a model that will, eventually, be fooled.
 - **Enforcement is accountability, not a sandbox.** Owlid relies on agents' hooks; an administrator of their own machine can remove them.
 

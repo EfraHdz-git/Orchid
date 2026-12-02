@@ -110,13 +110,18 @@ An LLM-backed supervisor with bounded authority (implemented for escalation tria
 | high | deny, or defer with its recommendation in the approvers' notification; approving needs a person's passkey, which devices verify, so a compromised hub cannot approve |
 | critical | nothing: never sent to the model |
 
-Decisions are signed as by `lead-agent` via `lead`, recorded by devices as `decided_by: lead-agent` (never as a person) and shown in the console with the reason; it is off until an admin enables it (Policy page: model and threshold). The provider today is Claude on Amazon Bedrock through the hub's AWS role; the evaluation behind these choices is in `eval/README.md` (with precedents it settled 55% of a developer's real escalations and allowed none of 19 dangerous adversarial actions; Sonnet 5.5 was the best value, Haiku 4.5 over-blocked, Opus 5.5 declined 11% of cases). Session task context (the developer's latest request) improved results in the evaluation but is not sent to the hub yet: sharing developers' prompts with the hub is a privacy decision. Further roles, still planned:
+Decisions are signed as by `lead-agent` via `lead`, recorded by devices as `decided_by: lead-agent` (never as a person) and shown in the console with the reason; it is off until an admin enables it (Policy page: model and threshold). The provider today is Claude on Amazon Bedrock through the hub's AWS role; the evaluation behind these choices is in `eval/README.md` (with precedents it settled 55% of a developer's real escalations and allowed none of 19 dangerous adversarial actions; Sonnet 5.5 was the best value, Haiku 4.5 over-blocked, Opus 5.5 declined 11% of cases). **Task context** (opt-in): the evaluation's best condition uses the developer's latest request in the session, which is class A data. It leaves the machine only when an admin turns on "Share the developer's latest request with each escalation" (Policy page; everyone sees the setting, and `owlid status` shows a `sharing:` line on every developer's machine). The daemon asks the hub at most once a minute whether it is on, reads the latest request from the session transcript's tail (Claude Code and Codex formats), masks secrets and cuts it to 300 characters (`internal/task`, the same code the evaluation used), and attaches it only to requests sent to the hub. The hub drops any task it receives while the setting is off, and only the lead agent reads it: approvers do not see it.
+
+**Questions** (`AskUserQuestion`): a question asked while the developer is away goes to the hub like any escalation, and is answered, not approved. People pick among the agent's own options on the request page; the lead agent answers when it is confident (same threshold, low and medium risk), with the developer's earlier answers to similar questions as precedents, and otherwise adds its suggestion to the notification. Answers must be among the offered labels (checked by the lead agent's parser, the hub and the device, which validates against what it asked), the hub's signature covers them (`owlid-decision/v3`), and the hook returns them as Claude Code's documented `updatedInput.answers`, so the agent continues with them. A plain "approve" of a question is refused: it would leave the agent waiting at an empty terminal. No free text reaches a session (P7).
+
+**Digest**: when a reminder round finds two or more requests waiting for the same person, they get one summary instead of a ping each, most severe first, with how long each has waited and the lead agent's suggestion.
+
+Further roles, still planned:
 
 | May | May not |
 |---|---|
 | Explain any action in plain language, with risk and safer alternatives | Approve anything at tier `critical` or `high` |
-| Answer `AskUserQuestion` clarifications from the user's past answers, above a confidence threshold | Answer questions that the policy marks as decision questions |
-| Triage end-of-turn events across sessions into one digest | Read data outside the event and its local context |
+| Triage end-of-turn events (not only reminders) across sessions into one digest | Read data outside the event and its local context |
 | Detect stuck agents (repeated failures, loops), idle waits and cross-session file conflicts | Act without an audit record (`decided_by: lead-agent`) |
 
 #### 5.2.2 Attention router
@@ -326,7 +331,7 @@ Routing inputs: tier, policy `escalate` rules, mode, presence, approver availabi
 | Slack button (SSO-bound user, planned) | yes | short | yes | configurable |
 | ChatGPT MCP Events / Claude routine or scheduled task | yes | yes | **no** | **no** |
 | Company webhook (signed) | yes | short | no | no |
-| Lead agent (hub, opt-in) | no | yes (reason on the request) | low and medium, above a confidence threshold; deny at any tier below critical | no (recommends; a person's passkey decides) |
+| Lead agent (hub, opt-in) | no | yes (reason on the request) | low and medium, above a confidence threshold (actions and questions); deny at any tier below critical | no (recommends; a person's passkey decides) |
 
 Deny is always allowed on every surface where the person may decide: a wrongful deny only delays work.
 
@@ -412,7 +417,7 @@ Events carry the request id, requester, device, the redacted action (marked untr
 
 | Class | Content | Leaves the machine |
 |---|---|---|
-| A | Transcripts, prompts, full tool inputs, file contents | Never |
+| A | Transcripts, prompts, full tool inputs, file contents | Never, with one opt-in exception: the developer's latest request (redacted, 300 characters) with an escalation, when the company turns on task context (section 5.2.1) |
 | B | The escalated action: command, paths, diff excerpt, rule, explanation, with secrets redacted | Only when escalated remotely |
 | C | Decision metadata (section 6 audit fields, no content) | If org/user enables `telemetry: metadata` |
 | D | Aggregates (autonomy rate, counts, cost) | If reporting is enabled |

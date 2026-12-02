@@ -115,10 +115,7 @@ func runApprovals(args []string, stdout, stderr io.Writer) int {
 		if r.Parked {
 			state = "parked"
 		}
-		target := r.ToolCall.Normalized.Command
-		if target == "" && len(r.ToolCall.Normalized.Paths) > 0 {
-			target = r.ToolCall.Normalized.Paths[0]
-		}
+		target := r.ToolCall.Normalized.Target()
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, time.Since(r.Created).Round(time.Second),
 			state, r.ToolCall.Tool, truncate(target, 50), r.Hit.RuleID)
 	}

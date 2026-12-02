@@ -54,7 +54,7 @@ The judge also sees the developer's latest request in the session (from the tran
 
 ## In production
 
-The hybrid now runs on the hub as the lead agent (`internal/lead`, shared with this harness): it may allow low and medium risk above the company's threshold, deny any tier, and defers high with its recommendation; critical requests never reach the model. Precedents come from the team's earlier human decisions. Task context is not sent to the hub yet (a privacy decision). Next: measure it live on new history rather than replayed history. Write-up: `docs/paper/owlid.md`.
+The hybrid now runs on the hub as the lead agent (`internal/lead`, shared with this harness): it may allow low and medium risk above the company's threshold, deny any tier, and defers high with its recommendation; critical requests never reach the model. Precedents come from the team's earlier human decisions. Task context is a company opt-in: when on, devices send the developer's latest request (cleaned by `internal/task`, the same code this harness uses). Next: measure it live on new history rather than replayed history. Write-up: `docs/paper/owlid.md`.
 
 ## Reproduce
 
