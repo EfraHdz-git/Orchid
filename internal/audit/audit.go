@@ -241,3 +241,24 @@ func LoadOrCreateKey(path string) (ed25519.PrivateKey, error) {
 	}
 	return priv, nil
 }
+
+// Since returns the entries recorded at or after from, oldest first.
+func (s *Store) Since(ctx context.Context, from time.Time) ([]Entry, error) {
+	rs, err := s.db.QueryContext(ctx, `SELECT body FROM audit WHERE time >= ? ORDER BY seq`, from.UTC().Format(time.RFC3339Nano))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rs.Close() }()
+	var out []Entry
+	for rs.Next() {
+		var body string
+		if err := rs.Scan(&body); err != nil {
+			return nil, err
+		}
+		var e Entry
+		if json.Unmarshal([]byte(body), &e) == nil {
+			out = append(out, e)
+		}
+	}
+	return out, rs.Err()
+}

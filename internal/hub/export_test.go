@@ -29,3 +29,6 @@ func (s *Store) BackdateDevice(t *testing.T, id string, by time.Duration) {
 		t.Fatal(err)
 	}
 }
+
+// SetNow fixes the store's clock (tests only).
+func (s *Store) SetNow(t time.Time) { s.now = func() time.Time { return t } }

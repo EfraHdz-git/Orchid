@@ -87,7 +87,7 @@ func (s *Server) deviceToken(w http.ResponseWriter, r *http.Request) {
 
 // deviceSettings tells a device the company settings it acts on.
 func (s *Server) deviceSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]bool{"task_context": s.store.LeadSettings(r.Context()).sharesTask()})
+	writeJSON(w, map[string]bool{"task_context": s.store.LeadSettings(r.Context()).sharesTask(), "reports": s.store.ReportSettings(r.Context()).Enabled})
 }
 
 // deviceRequest receives an escalation (class B data, redacted by the daemon).

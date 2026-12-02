@@ -420,7 +420,7 @@ Events carry the request id, requester, device, the redacted action (marked untr
 | A | Transcripts, prompts, full tool inputs, file contents | Never, with one opt-in exception: the developer's latest request (redacted, 300 characters) with an escalation, when the company turns on task context (section 5.2.1) |
 | B | The escalated action: command, paths, diff excerpt, rule, explanation, with secrets redacted | Only when escalated remotely |
 | C | Decision metadata (section 6 audit fields, no content) | If org/user enables `telemetry: metadata` |
-| D | Aggregates (autonomy rate, counts, cost) | If reporting is enabled |
+| D | Aggregates (autonomy rate, counts, cost) | If reporting is enabled (implemented: daily counts per repository, company switch on the Reports page, on by default) |
 
 Redaction runs on the daemon before anything is queued: secret patterns, high-entropy tokens, and paths matched by `critical` rules. The effective telemetry setting is always visible to the developer.
 

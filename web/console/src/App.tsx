@@ -11,10 +11,12 @@ import { ToolsPage } from "./pages/Tools";
 import { DocsPage } from "./pages/Docs";
 import { KnowledgePage } from "./pages/Knowledge";
 import { SecurityPage } from "./pages/Security";
+import { ReportsPage } from "./pages/Reports";
 
 const pages = [
   { id: "overview", label: "Overview", el: () => <OverviewPage /> },
   { id: "requests", label: "Requests", el: () => <RequestsPage /> },
+  { id: "reports", label: "Reports", el: () => <ReportsPage /> },
   { id: "devices", label: "Devices", el: () => <DevicesPage /> },
   { id: "team", label: "Team", el: () => <TeamPage /> },
   { id: "tools", label: "Tools", el: () => <ToolsPage /> },
