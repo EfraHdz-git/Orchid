@@ -51,7 +51,7 @@ func ignoreCall(f func(io.Writer, *event.Decision) error) func(io.Writer, *event
 }
 
 var hookAdapters = map[string]hookAdapter{
-	string(event.AgentClaudeCode):  {claudecode.Parse, ignoreCall(claudecode.Render), claudecode.ErrNotGated},
+	string(event.AgentClaudeCode):  {claudecode.Parse, claudecode.Render, claudecode.ErrNotGated},
 	string(event.AgentCodex):       {codex.Parse, ignoreCall(codex.Render), codex.ErrNotGated},
 	string(event.AgentCursor):      {cursor.Parse, cursor.Render, cursor.ErrNotGated},
 	string(event.AgentAntigravity): {antigravity.Parse, antigravity.Render, antigravity.ErrNotGated},

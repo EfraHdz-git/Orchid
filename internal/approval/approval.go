@@ -62,6 +62,8 @@ type Resolution struct {
 	Approved bool
 	By       string
 	Surface  event.Surface
+	// Answers answer a question call (validated against its questions).
+	Answers map[string]string
 }
 
 // Outcome of Escalate.
@@ -89,6 +91,7 @@ type entry struct {
 type grant struct {
 	expires time.Time
 	by      string
+	answers map[string]string // for a question answered while parked
 }
 
 // Manager tracks open requests and grants. It is safe for concurrent use.
@@ -132,24 +135,34 @@ func GrantKey(tc *event.ToolCall) string {
 		h.Write([]byte(part))
 		h.Write([]byte{0x1f})
 	}
+	if len(n.Questions) > 0 { // only then, so other keys stay as they were
+		h.Write([]byte(event.QuestionText(n.Questions)))
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
 // TakeGrant consumes a one-time grant for tc, reporting who approved it.
 func (m *Manager) TakeGrant(tc *event.ToolCall) (by string, ok bool) {
+	by, _, ok = m.TakeGrantAnswers(tc)
+	return by, ok
+}
+
+// TakeGrantAnswers is TakeGrant that also returns the answers of a question
+// answered while it was parked.
+func (m *Manager) TakeGrantAnswers(tc *event.ToolCall) (by string, answers map[string]string, ok bool) {
 	key := GrantKey(tc)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	g, ok := m.grants[key]
 	if !ok {
-		return "", false
+		return "", nil, false
 	}
 	delete(m.grants, key)
 	m.saveLocked()
 	if m.now().After(g.expires) {
-		return "", false
+		return "", nil, false
 	}
-	return g.by, true
+	return g.by, g.answers, true
 }
 
 // Escalate notifies a human and waits up to hold for the answer. If nobody
@@ -229,7 +242,7 @@ func (m *Manager) Resolve(id string, res Resolution) error {
 		return nil
 	}
 	if res.Approved {
-		m.grants[e.key] = grant{expires: m.now().Add(GrantTTL), by: res.By}
+		m.grants[e.key] = grant{expires: m.now().Add(GrantTTL), by: res.By, answers: res.Answers}
 	}
 	m.saveLocked()
 	return nil

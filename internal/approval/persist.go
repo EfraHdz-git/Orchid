@@ -23,6 +23,8 @@ type savedGrant struct {
 	Key     string    `json:"key"`
 	Expires time.Time `json:"expires"`
 	By      string    `json:"by"`
+	// Answers of a question answered while parked.
+	Answers map[string]string `json:"answers,omitempty"`
 }
 
 type savedState struct {
@@ -53,7 +55,7 @@ func (m *Manager) Persist(path string) error {
 		m.open[p.Req.ID] = &entry{req: p.Req, key: p.Key}
 	}
 	for _, g := range st.Grants {
-		m.grants[g.Key] = grant{expires: g.Expires, by: g.By}
+		m.grants[g.Key] = grant{expires: g.Expires, by: g.By, answers: g.Answers}
 	}
 	m.purgeLocked()
 	return nil
@@ -72,7 +74,7 @@ func (m *Manager) saveLocked() {
 		}
 	}
 	for k, g := range m.grants {
-		st.Grants = append(st.Grants, savedGrant{Key: k, Expires: g.expires, By: g.by})
+		st.Grants = append(st.Grants, savedGrant{Key: k, Expires: g.expires, By: g.by, Answers: g.answers})
 	}
 	data, _ := json.Marshal(st)
 	tmp, err := os.CreateTemp(filepath.Dir(m.path), ".approvals-*")

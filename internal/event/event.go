@@ -95,6 +95,8 @@ type Normalized struct {
 	Shell string   `json:"shell,omitempty"`
 	Paths []string `json:"paths,omitempty"`
 	URLs  []string `json:"urls,omitempty"`
+	// Questions an agent asks (kind question), with their option labels.
+	Questions []Question `json:"questions,omitempty"`
 }
 
 // ToolCall is one action an agent wants to take.
@@ -137,6 +139,7 @@ func (tc ToolCall) Shareable() ToolCall {
 	}
 	out.Normalized.Paths = slices.Clone(tc.Normalized.Paths)
 	out.Normalized.URLs = slices.Clone(tc.Normalized.URLs)
+	out.Normalized.Questions = slices.Clone(tc.Normalized.Questions)
 	return out
 }
 
@@ -216,6 +219,7 @@ const (
 	SurfaceSlack    Surface = "slack"
 	SurfaceNtfy     Surface = "ntfy"
 	SurfaceNative   Surface = "native"
+	SurfaceHubPage  Surface = "hub-page" // answered on the hub's request page
 )
 
 // Decision is the verdict for one ToolCall.
@@ -231,6 +235,9 @@ type Decision struct {
 	// Approvers names the groups that must decide (profiles, team mode).
 	// When set, the requester can never approve the request themselves.
 	Approvers []string `json:"approvers,omitempty"`
+	// Answers answer a question call (question text to option label), when
+	// a person or the lead agent answered it remotely.
+	Answers map[string]string `json:"answers,omitempty"`
 }
 
 func oneOf[T comparable](v T, set ...T) bool { return slices.Contains(set, v) }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/approval"
+	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/notify"
 )
 
@@ -69,6 +70,9 @@ func newWebhookSecret() string {
 
 // rawAction is the redacted command (or the paths) a request is about.
 func rawAction(ar approval.Request) string {
+	if qs := ar.ToolCall.Normalized.Questions; len(qs) > 0 {
+		return notify.Redact(event.QuestionText(qs))
+	}
 	if a := notify.Redact(ar.ToolCall.Normalized.Command); a != "" {
 		return a
 	}

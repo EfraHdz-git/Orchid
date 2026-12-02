@@ -66,7 +66,7 @@ func (s *Store) SetLeadSettings(ctx context.Context, l LeadSettings) error {
 var leadMigrations = []string{`ALTER TABLE requests ADD COLUMN lead TEXT NOT NULL DEFAULT ''`}
 
 // SetLead stores the lead agent's verdict on a request.
-func (s *Store) SetLead(ctx context.Context, id string, v lead.Verdict) error {
+func (s *Store) SetLead(ctx context.Context, id string, v any) error {
 	data, _ := json.Marshal(v)
 	_, err := s.db.ExecContext(ctx, `UPDATE requests SET lead=? WHERE id=?`, string(data), id)
 	return err
@@ -107,6 +107,9 @@ func (s *Server) triage(ctx context.Context, req *Request) bool {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	if qs := ar.ToolCall.Normalized.Questions; len(qs) > 0 {
+		return s.triageQuestion(ctx, req, in, qs, ls)
+	}
 	// Every decided request is in the past: no leakage on a live hub.
 	v := s.leadJudge(ctx, ls.Model).Decide(ctx, in, s.precedents(ctx, ar, time.Now().Add(time.Second)))
 	_ = s.store.SetLead(ctx, req.ID, v)
@@ -157,9 +160,12 @@ func leadNote(req *Request) string {
 	if len(req.Lead) == 0 {
 		return ""
 	}
-	var v lead.Verdict
+	var v lead.AnswerVerdict
 	if json.Unmarshal(req.Lead, &v) != nil || v.Error != "" || v.Reason == "" {
 		return ""
+	}
+	if len(v.Answers) > 0 { // a question it would not answer alone
+		return fmt.Sprintf(" Lead agent suggests %s (%.0f%%): %s", answerText(v.Answers), v.Confidence*100, strings.TrimSuffix(v.Reason, "."))
 	}
 	return fmt.Sprintf(" Lead agent: %s (%.0f%%), %s", v.Decision, v.Confidence*100, strings.TrimSuffix(v.Reason, "."))
 }

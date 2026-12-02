@@ -161,6 +161,8 @@ const pages = {
         route();
       } catch (err) { notify(err.status ? err.message : passkeyError(err)); buttons.forEach((b) => { b.disabled = false; }); }
     };
+    const questions = n.questions || [];
+    if (questions.length) return pages.question(id, v, questions);
     const rows = [["Requested by", v.owner], ["Device", v.device], ["Agent", tc.agent], ["Tool", tc.tool + (n.shell ? ` (${n.shell})` : "")],
       ["Project", tc.cwd], ["Rule", hit.rule_id || "policy default"], ["Approvers", (v.approvers || []).join(", ") || "the owner"], ["Asked", ago(v.created)]];
     fill(main, 
@@ -177,6 +179,47 @@ const pages = {
               h("button", { class: "primary", onclick: decide("approve") }, "Approve")),
             h("p", { class: "meta" }, "You will confirm with your passkey. Approving lets the agent run this exact action once.")]
           : h("p", { class: "sub" }, v.why || "You cannot decide this request."));
+  },
+
+  // An agent's multiple-choice question: pick among its own options (never
+  // free text). The answers go back to the agent, which continues.
+  question(id, v, questions) {
+    const tc = v.data.tool_call || {};
+    let lead = null;
+    try { lead = v.lead ? (typeof v.lead === "string" ? JSON.parse(v.lead) : v.lead) : null; } catch { lead = null; }
+    const suggested = (lead && lead.answers) || {};
+    const groups = questions.map((q, qi) => {
+      const name = "q" + qi;
+      const picks = (suggested[q.question] || "").split(", ");
+      return h("fieldset", { class: "card" },
+        h("legend", {}, q.question),
+        q.options.map((label) => h("label", { class: "choice" },
+          h("input", { type: q.multi_select ? "checkbox" : "radio", name, value: label, checked: picks.includes(label) || null }),
+          " ", label)));
+    });
+    const send = async (e) => {
+      const answers = {};
+      for (const [qi, q] of questions.entries()) {
+        const picked = [...main.querySelectorAll(`input[name="q${qi}"]:checked`)].map((i) => i.value);
+        if (!picked.length) { notify(`Choose an answer for: ${q.question}`); return; }
+        answers[q.question] = picked.join(", ");
+      }
+      e.currentTarget.disabled = true;
+      try { await api(`/api/requests/${encodeURIComponent(id)}/answer`, { method: "POST", body: JSON.stringify({ answers }) }); route(); }
+      catch (err) { notify(err.message); e.currentTarget.disabled = false; }
+    };
+    const answered = v.answers ? Object.entries(v.answers).map(([q, a]) => h("p", {}, h("strong", {}, q), " ", a)) : null;
+    fill(main,
+      h("div", { class: "row" }, pill(v.status === "open" ? "low" : v.status, v.status === "open" ? "question" : v.status)),
+      h("h1", {}, `${v.owner || "An agent"}'s agent is asking`),
+      h("p", { class: "sub" }, `${tc.agent || "Agent"} on ${v.device || "a device"}, ${tc.cwd || ""}, ${ago(v.created)}`),
+      v.status === "open" && v.can_decide
+        ? [groups,
+            lead && lead.reason ? h("p", { class: "meta" }, `Lead agent suggestion (${Math.round((lead.confidence || 0) * 100)}%): ${lead.reason}`) : null,
+            h("div", { class: "actions" }, h("button", { class: "primary", onclick: send }, "Send answers")),
+            h("p", { class: "meta" }, "The agent continues with your answers. Only its own options can be chosen.")]
+        : [answered || questions.map((q) => h("p", {}, h("strong", {}, q.question), " ", q.options.join(" / "))),
+            h("p", { class: "sub" }, v.status !== "open" ? sentence(`${v.status} by ${v.decided_by} ${ago(v.decided_at)}`) : (v.why || "You cannot answer this question."))]);
   },
 
   async device() {

@@ -49,6 +49,7 @@ func (j *testJudge) lastTask() string {
 type leadRig struct {
 	e      *hubtest.Env
 	admin  *hubtest.Person
+	jo     *hubtest.Person
 	d      *daemon.Daemon
 	c      *Client
 	home   string
@@ -68,7 +69,8 @@ func newLeadRig(t *testing.T) *leadRig {
 	r := &leadRig{e: e, admin: e.Person("ad", "admin"), home: home, judge: j,
 		lead: map[string]any{"enabled": true, "model": "us.anthropic.claude-sonnet-5-5", "threshold": 0.8}}
 	r.admin.Post("/api/console/lead", r.lead, 200)
-	dev := e.Enroll(e.Person("jo", "junior"))
+	r.jo = e.Person("jo", "junior")
+	dev := e.Enroll(r.jo)
 	c, err := New(&Link{URL: e.Srv.URL, DeviceID: dev.ID, Token: dev.Token, User: dev.User, HubKey: e.KeyB64})
 	if err != nil {
 		t.Fatal(err)
@@ -143,5 +145,33 @@ func TestTaskContextOnlyWhenTheCompanyAsks(t *testing.T) {
 	}
 	if !r.c.SharesTask() {
 		t.Fatal("status must say on")
+	}
+}
+
+// A question asked while away reaches the hub; the device accepts only
+// answers among the agent's own options, and the agent gets them.
+func TestQuestionAnsweredRemotely(t *testing.T) {
+	r := newLeadRig(t)
+	if err := r.d.SetMode(config.ModeAway); err != nil {
+		t.Fatal(err)
+	}
+	id := event.NewID(time.Now())
+	done := make(chan event.Decision, 1)
+	go func() {
+		done <- r.d.Decide(r.ctx, &event.ToolCall{ID: id, Time: time.Now(), Agent: event.AgentClaudeCode, SessionID: "s1", Cwd: r.home,
+			Tool: "AskUserQuestion", Kind: event.KindQuestion,
+			Normalized: event.Normalized{Questions: []event.Question{{Question: "Which framework?", Options: []string{"React", "Vue"}}}}})
+	}()
+	r.jo.WaitForOpen(id)
+	// A decision with an answer the agent did not offer is refused here,
+	// whoever signed it.
+	if err := r.d.ResolveFromHub(hub.Decision{RequestID: id, Approved: true, By: "ad", Via: hub.ViaWeb,
+		Answers: map[string]string{"Which framework?": "rm -rf /"}}); err == nil {
+		t.Fatal("an answer outside the options was accepted")
+	}
+	r.jo.Post("/api/requests/"+id+"/answer", map[string]any{"answers": map[string]string{"Which framework?": "Vue"}}, 200)
+	dec := <-done
+	if dec.Outcome != event.OutcomeAllow || dec.Answers["Which framework?"] != "Vue" || dec.DecidedBy != event.DecidedByHuman("hub:jo") {
+		t.Fatalf("answered decision: %+v", dec)
 	}
 }

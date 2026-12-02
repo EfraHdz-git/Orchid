@@ -109,6 +109,10 @@ func (s *Server) decideBegin(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, err.Error())
 		return
 	}
+	if body.Action == "approve" && len(questionsOf(req)) > 0 {
+		fail(w, http.StatusConflict, ErrNeedsAnswers.Error()) // before the passkey prompt
+		return
+	}
 	if req.Status != StatusOpen {
 		fail(w, http.StatusConflict, "this request was already "+req.Status)
 		return

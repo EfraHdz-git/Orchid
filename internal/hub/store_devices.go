@@ -190,21 +190,22 @@ const RequestTTL = 24 * time.Hour
 // Request is an escalation as the hub stores it. Data is the redacted,
 // class B request the daemon sent (approval.Request JSON).
 type Request struct {
-	ID        string          `json:"id"`
-	DeviceID  string          `json:"device_id"`
-	OwnerID   string          `json:"owner_id"`
-	Data      json.RawMessage `json:"data"`
-	Approvers []string        `json:"approvers"`
-	Tier      string          `json:"tier"`
-	Status    string          `json:"status"`
-	DecidedBy string          `json:"decided_by,omitempty"`
-	Via       string          `json:"via,omitempty"`
-	DecidedAt time.Time       `json:"decided_at"`
-	Signature string          `json:"signature,omitempty"`
-	Evidence  json.RawMessage `json:"-"` // the approver's WebAuthn assertion, for audit and phase 3c
-	Created   time.Time       `json:"created"`
-	Reminders int             `json:"reminders,omitempty"` // reminders sent so far
-	Lead      json.RawMessage `json:"lead,omitempty"`      // the lead agent's verdict, when it triaged
+	ID        string            `json:"id"`
+	DeviceID  string            `json:"device_id"`
+	OwnerID   string            `json:"owner_id"`
+	Data      json.RawMessage   `json:"data"`
+	Approvers []string          `json:"approvers"`
+	Tier      string            `json:"tier"`
+	Status    string            `json:"status"`
+	DecidedBy string            `json:"decided_by,omitempty"`
+	Via       string            `json:"via,omitempty"`
+	DecidedAt time.Time         `json:"decided_at"`
+	Signature string            `json:"signature,omitempty"`
+	Evidence  json.RawMessage   `json:"-"` // the approver's WebAuthn assertion, for audit and phase 3c
+	Created   time.Time         `json:"created"`
+	Reminders int               `json:"reminders,omitempty"` // reminders sent so far
+	Lead      json.RawMessage   `json:"lead,omitempty"`      // the lead agent's verdict, when it triaged
+	Answers   map[string]string `json:"answers,omitempty"`   // a question's answers, when answered
 }
 
 // CreateRequest stores an escalation. Re-sending the same id from the same
@@ -224,19 +225,22 @@ func (s *Store) CreateRequest(ctx context.Context, r *Request) error {
 	return nil
 }
 
-const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created,reminders,lead`
+const requestCols = `id,device_id,owner_id,data,approvers,tier,status,decided_by,via,decided_at,evidence,signature,created,reminders,lead,answers`
 
 func scanRequest(scan func(...any) error) (*Request, error) {
 	var r Request
-	var data, approvers, evidence, leadRaw string
+	var data, approvers, evidence, leadRaw, answers string
 	var decided, created int64
-	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created, &r.Reminders, &leadRaw); err != nil {
+	if err := scan(&r.ID, &r.DeviceID, &r.OwnerID, &data, &approvers, &r.Tier, &r.Status, &r.DecidedBy, &r.Via, &decided, &evidence, &r.Signature, &created, &r.Reminders, &leadRaw, &answers); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
 	r.Data = json.RawMessage(data)
+	if answers != "" {
+		_ = json.Unmarshal([]byte(answers), &r.Answers)
+	}
 	if leadRaw != "" {
 		r.Lead = json.RawMessage(leadRaw)
 	}
@@ -334,6 +338,11 @@ func MayDecide(u *User, r *Request) error {
 // Decide records a human decision on an open request, exactly once.
 func (s *Store) Decide(ctx context.Context, id string, approved bool, by, via string, at time.Time, evidence []byte, signature string) error {
 	status := map[bool]string{true: StatusApproved, false: StatusDenied}[approved]
+	if approved {
+		if r, err := s.Request(ctx, id); err == nil && len(questionsOf(r)) > 0 && len(r.Answers) == 0 {
+			return ErrNeedsAnswers
+		}
+	}
 	res, err := s.db.ExecContext(ctx, `UPDATE requests SET status=?, decided_by=?, via=?, decided_at=?, evidence=?, signature=? WHERE id=? AND status='open'`,
 		status, by, via, at.Unix(), string(evidence), signature, id)
 	if err != nil {

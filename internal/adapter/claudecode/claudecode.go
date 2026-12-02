@@ -86,6 +86,8 @@ func kindOf(tool string) event.Kind {
 func normalize(kind event.Kind, tool string, in map[string]any, cwd string) event.Normalized {
 	var n event.Normalized
 	switch kind {
+	case event.KindQuestion:
+		n.Questions = questions(in)
 	case event.KindShell:
 		n.Command = str(in, "command")
 		if tool == "PowerShell" {
@@ -117,6 +119,28 @@ func normalize(kind event.Kind, tool string, in map[string]any, cwd string) even
 	return n
 }
 
+// questions reads AskUserQuestion's input: questions[] with question,
+// header, options[{label, description}] and multiSelect.
+func questions(in map[string]any) []event.Question {
+	list, _ := in["questions"].([]any)
+	var out []event.Question
+	for _, item := range list {
+		m, _ := item.(map[string]any)
+		q := event.Question{Question: str(m, "question"), Header: str(m, "header")}
+		q.MultiSelect, _ = m["multiSelect"].(bool)
+		opts, _ := m["options"].([]any)
+		for _, o := range opts {
+			if om, ok := o.(map[string]any); ok && str(om, "label") != "" {
+				q.Options = append(q.Options, str(om, "label"))
+			}
+		}
+		if q.Question != "" && len(q.Options) > 0 {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
 func str(m map[string]any, key string) string {
 	s, _ := m[key].(string)
 	return s
@@ -124,15 +148,19 @@ func str(m map[string]any, key string) string {
 
 type hookOutput struct {
 	HookSpecificOutput struct {
-		HookEventName            string `json:"hookEventName"`
-		PermissionDecision       string `json:"permissionDecision"`
-		PermissionDecisionReason string `json:"permissionDecisionReason,omitempty"`
+		HookEventName            string          `json:"hookEventName"`
+		PermissionDecision       string          `json:"permissionDecision"`
+		PermissionDecisionReason string          `json:"permissionDecisionReason,omitempty"`
+		UpdatedInput             json.RawMessage `json:"updatedInput,omitempty"`
 	} `json:"hookSpecificOutput"`
 }
 
 // Render writes the hook response. A nil decision writes nothing, which
 // leaves the call to Claude Code's own permission system.
-func Render(w io.Writer, d *event.Decision) error {
+// An answered question carries its answers in updatedInput, which is how
+// Claude Code takes a hook's answers to AskUserQuestion ("allow" alone would
+// show the question to nobody at the terminal).
+func Render(w io.Writer, tc *event.ToolCall, d *event.Decision) error {
 	if d == nil {
 		return nil
 	}
@@ -142,6 +170,14 @@ func Render(w io.Writer, d *event.Decision) error {
 	switch d.Outcome {
 	case event.OutcomeAllow:
 		out.HookSpecificOutput.PermissionDecision = "allow"
+		if len(d.Answers) > 0 && tc != nil {
+			in, err := event.WithAnswers(tc.Input, d.Answers)
+			if err != nil {
+				out.HookSpecificOutput.PermissionDecision = "ask" // let the person answer at the terminal
+				break
+			}
+			out.HookSpecificOutput.UpdatedInput = in
+		}
 	case event.OutcomeAsk:
 		out.HookSpecificOutput.PermissionDecision = "ask"
 	default: // deny, park and anything unknown fail safe to deny
