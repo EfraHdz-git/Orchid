@@ -77,7 +77,7 @@ func (s *Server) Remind(ctx context.Context) {
 		if len(digested) == 0 {
 			s.notify(ctx, req)
 		} else {
-			s.notifyPeople(ctx, req, digested)
+			s.notifyPeople(ctx, req, digested, true)
 		}
 	}
 }
@@ -95,8 +95,12 @@ func (s *Server) digest(ctx context.Context, due []*Request) map[string]bool {
 		return nil
 	}
 	ns := s.store.Notifications(ctx)
+	away := s.store.Away(ctx)
 	sent := map[string]bool{}
 	for _, u := range users {
+		if away[u.ID] {
+			continue // per-request reminders still reach someone (see firstWave)
+		}
 		var mine []*Request
 		for _, r := range due {
 			if MayDecide(u, r) == nil {

@@ -174,3 +174,24 @@ func TestTeamRoleIsTheProfileFloor(t *testing.T) {
 		t.Fatal("solo machines keep their own choice")
 	}
 }
+
+// The two-person rule: staff's infrastructure changes need two approvers,
+// and a user layer cannot take it away.
+func TestTwoPersonRule(t *testing.T) {
+	v := profileEval(t, "staff").Evaluate(shellCall("terraform apply"))
+	if v.Decision != Escalate || v.Quorum != 2 || strings.Join(v.Approvers, ",") != "@staff" {
+		t.Fatalf("staff terraform apply: %+v", v.Hit)
+	}
+	if v := profileEval(t, "senior").Evaluate(shellCall("terraform apply")); v.Quorum > 1 {
+		t.Fatalf("seniors' infra changes need one staff approval: %+v", v.Hit)
+	}
+	prof, _ := Profile("staff")
+	mine, _ := Parse([]byte("version: 1\nroute:\n  infra.mutate: [\"@senior\"]\nrules: []\n"), "user")
+	if _, err := Merge(Builtin(), prof, mine); err == nil {
+		t.Fatal("re-routing the locked two-person rule was accepted")
+	}
+	bad, _ := Parse([]byte("version: 1\ntwo_person: [git.read]\nrules: []\n"), "user")
+	if _, err := Merge(Builtin(), bad); err == nil {
+		t.Fatal("two_person on a rule that is not routed was accepted")
+	}
+}

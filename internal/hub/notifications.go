@@ -28,6 +28,7 @@ type Notifications struct {
 	Events    bool      `json:"events"` // MCP Events: ChatGPT and other assistants that subscribe
 	Webhook   Webhook   `json:"webhook"`
 	Reminders Reminders `json:"reminders"`
+	Fallback  Fallback  `json:"fallback"`
 }
 
 // Webhook is one company endpoint that receives every request, signed with
@@ -41,7 +42,7 @@ type Webhook struct {
 
 func defaultNotifications() Notifications {
 	return Notifications{WhatsApp: true, Claude: true, Events: true, Webhook: Webhook{MinRisk: "low"},
-		Reminders: Reminders{Enabled: true, EveryMinutes: 60, Max: 3}}
+		Reminders: Reminders{Enabled: true, EveryMinutes: 60, Max: 3}, Fallback: Fallback{Enabled: true, AfterMinutes: 15}}
 }
 
 // Notifications returns the company settings (defaults until an admin saves).
@@ -139,15 +140,16 @@ func (s *Server) consoleSetNotifications(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	old := s.store.Notifications(r.Context())
 	var in struct {
 		Notifications
 		RotateSecret bool `json:"rotate_secret"`
 	}
+	in.Notifications = old // fields a client does not send (e.g. fallback) keep their values
 	if decode(r, &in) != nil {
 		fail(w, http.StatusBadRequest, "bad request")
 		return
 	}
-	old := s.store.Notifications(r.Context())
 	n := in.Notifications
 	n.Webhook.URL = strings.TrimSpace(n.Webhook.URL)
 	n.Reminders = n.Reminders.normalized()

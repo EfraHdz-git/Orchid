@@ -54,11 +54,7 @@ type consoleRequest struct {
 func (s *Server) consoleView(ctx context.Context, r *Request, names map[string]string, devices map[string]string) consoleRequest {
 	var ar approval.Request
 	_ = json.Unmarshal(r.Data, &ar)
-	n := ar.ToolCall.Normalized
-	action := n.Command
-	if action == "" {
-		action = strings.Join(n.Paths, " ")
-	}
+	action := rawAction(ar) // the command, the paths, or a question with its options
 	v := consoleRequest{ID: r.ID, Status: r.Status, Tier: r.Tier, Rule: ar.Hit.RuleID, Message: ar.Hit.Message, Action: action,
 		Tool: ar.ToolCall.Tool, Agent: string(ar.ToolCall.Agent), Project: ar.ToolCall.Cwd, Owner: names[r.OwnerID],
 		Device: devices[r.DeviceID], Approvers: r.Approvers, DecidedBy: cmp.Or(names["@"+r.DecidedBy], r.DecidedBy), Created: r.Created, DecidedAt: r.DecidedAt}
@@ -207,7 +203,7 @@ func (s *Server) consoleOverview(w http.ResponseWriter, r *http.Request) {
 		roster = map[string]any{"version": v, "signer": sr.Signer, "issued": cur.Issued, "pending": !sameEntries(cur, draft)}
 	}
 	writeJSON(w, map[string]any{
-		"me":           map[string]string{"name": u.Name, "display": u.Display, "role": u.Role},
+		"me":           map[string]any{"name": u.Name, "display": u.Display, "role": u.Role, "groups": u.Groups, "away": s.store.Away(ctx)[u.ID]},
 		"open_by_tier": openByTier, "by_status": byStatus, "by_via": byVia, "top_rules": rules,
 		"decided_today": decidedToday, "median_seconds": median(waits), "median_seconds_by_via": medianVia,
 		"devices": len(devs), "silent_devices": silent, "roster": roster, "window_days": 30,

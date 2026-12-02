@@ -21,3 +21,11 @@ func (s *Store) BackdateReminder(t *testing.T, id string, by time.Duration) {
 		t.Fatal(err)
 	}
 }
+
+// BackdateDevice moves a device's last report into the past (tests only).
+func (s *Store) BackdateDevice(t *testing.T, id string, by time.Duration) {
+	t.Helper()
+	if _, err := s.db.ExecContext(context.Background(), `UPDATE devices SET last_seen=? WHERE id=?`, time.Now().Add(-by).Unix(), id); err != nil {
+		t.Fatal(err)
+	}
+}

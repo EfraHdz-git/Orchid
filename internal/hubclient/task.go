@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/hub"
 	"github.com/EfraHdz-git/owlid/internal/task"
 )
 
@@ -55,4 +56,9 @@ func (c *Client) TaskFor(tc *event.ToolCall) string {
 		return ""
 	}
 	return task.Latest(tc.Transcript)
+}
+
+// ReportSignals sends security findings and indicators (redacted) to the hub.
+func (c *Client) ReportSignals(ctx context.Context, s hub.Signals) error {
+	return c.call(ctx, c.http, http.MethodPost, "/device/v1/signals", s, nil)
 }

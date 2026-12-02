@@ -83,6 +83,12 @@ func (d *Daemon) ResolveFromHub(dec hub.Decision) error {
 				return err
 			}
 		}
+		// Two-person rule: as many different approvers as this device's own
+		// policy asks for, each passkey verified here for high and critical.
+		if err := d.checkQuorum(dec, req); err != nil {
+			d.log.Error("hub approval refused: not enough approvers", "id", dec.RequestID, "err", err)
+			return err
+		}
 	}
 	surface := event.SurfacePasskey
 	switch dec.Via {
@@ -102,4 +108,32 @@ func (d *Daemon) ResolveFromHub(dec hub.Decision) error {
 		d.toastParkedDecision(open[i], dec.Approved, dec.By)
 	}
 	return err
+}
+
+// checkQuorum enforces the two-person rule on the device: the approval must
+// come from as many different people as the request's rule needs (none of
+// them the requester), and for high and critical risk every cosigner's
+// passkey is verified against the pinned roster, like the final approver's.
+func (d *Daemon) checkQuorum(dec hub.Decision, req approval.Request) error {
+	need := max(req.Hit.Quorum, 1)
+	if need < 2 {
+		return nil
+	}
+	people := map[string]bool{strings.ToLower(dec.By): true}
+	for _, c := range dec.Cosigners {
+		if strings.EqualFold(c.By, d.hub.User()) {
+			return errors.New("the requester cannot be one of the approvers")
+		}
+		if req.Hit.Tier == event.TierHigh || req.Hit.Tier == event.TierCritical {
+			co := hub.Decision{RequestID: dec.RequestID, DeviceID: dec.DeviceID, Approved: true, By: c.By, Via: hub.ViaPasskey, Evidence: c.Evidence}
+			if err := d.hub.VerifyPasskey(co, req); err != nil {
+				return fmt.Errorf("approval by %s not verified: %w", c.By, err)
+			}
+		}
+		people[strings.ToLower(c.By)] = true
+	}
+	if len(people) < need {
+		return fmt.Errorf("%d of %d required approvers", len(people), need)
+	}
+	return nil
 }

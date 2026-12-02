@@ -67,7 +67,10 @@ type File struct {
 	// rules added later too: a junior's critical actions go to @staff
 	// instead of back to the junior.
 	RouteTiers map[event.Tier][]string `yaml:"route_tiers,omitempty"`
-	Rules      []Rule                  `yaml:"rules"`
+	// TwoPerson lists routed escalation rules that need two different
+	// approvers (the two-person rule). Once set by a locked layer, it stays.
+	TwoPerson []string `yaml:"two_person,omitempty"`
+	Rules     []Rule   `yaml:"rules"`
 
 	// Source names the layer in error messages (for example a file path).
 	Source string `yaml:"-"`
@@ -95,6 +98,8 @@ type Rule struct {
 	// Approvers routes an escalation to a group (e.g. "@senior"). The
 	// requester can never approve such a request themselves.
 	Approvers []string `yaml:"approvers,omitempty"`
+	// Quorum is set by a layer's two_person list: two different approvers.
+	Quorum int `yaml:"-"`
 }
 
 // Matcher selects the tool calls (or shell commands) a rule applies to.
@@ -327,6 +332,13 @@ func Merge(layers ...*File) (*Policy, error) {
 			if f.Locked {
 				lockedBy[i] = f.Source
 			}
+		}
+		for _, id := range f.TwoPerson {
+			i, ok := index[id]
+			if !ok || removed[i] || p.Rules[i].Decision != Escalate || len(p.Rules[i].Approvers) == 0 {
+				return nil, fmt.Errorf("%s: two_person %q: only routed escalate rules (with approvers) can need two approvers", f.Source, id)
+			}
+			p.Rules[i].Quorum = 2
 		}
 		for tier, groups := range f.RouteTiers {
 			if src, ok := tierLockedBy[tier]; ok && !f.Locked {

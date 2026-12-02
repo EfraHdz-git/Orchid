@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 )
@@ -32,12 +33,31 @@ type Decision struct {
 	Evidence json.RawMessage `json:"evidence,omitempty"`
 	// Answers answer a question request (question text to option label).
 	Answers map[string]string `json:"answers,omitempty"`
+	// Cosigners are the earlier approvers of a two-person request (By made
+	// the approval that completed it). Each carries its own passkey
+	// evidence, which devices verify like By's.
+	Cosigners []Cosign `json:"cosigners,omitempty"`
+}
+
+// Cosign is one earlier approval of a request that needs several.
+type Cosign struct {
+	By       string          `json:"by"`
+	Evidence json.RawMessage `json:"evidence,omitempty"`
 }
 
 // Statement is the exact byte string a decision signature covers. Answers,
 // when present, are covered too (v3; decisions without answers keep v2, so
 // devices on an older version still verify them).
 func (d Decision) Statement() []byte {
+	if len(d.Cosigners) > 0 { // v4: who else approved is signed too
+		answers, _ := json.Marshal(d.Answers)
+		names := make([]string, len(d.Cosigners))
+		for i, c := range d.Cosigners {
+			names[i] = c.By
+		}
+		slices.Sort(names)
+		return fmt.Appendf(nil, "owlid-decision/v4\n%s\n%s\n%t\n%s\n%s\n%d\n%s\n%s", d.RequestID, d.DeviceID, d.Approved, d.By, d.Via, d.At.Unix(), answers, strings.Join(names, ","))
+	}
 	if len(d.Answers) > 0 {
 		answers, _ := json.Marshal(d.Answers) // map keys are sorted: canonical
 		return fmt.Appendf(nil, "owlid-decision/v3\n%s\n%s\n%t\n%s\n%s\n%d\n%s", d.RequestID, d.DeviceID, d.Approved, d.By, d.Via, d.At.Unix(), answers)

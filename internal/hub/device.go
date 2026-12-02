@@ -156,7 +156,7 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 					d.Evidence = q.Evidence
 				}
 				if d.Approved {
-					d.Answers = q.Answers
+					d.Answers, d.Cosigners = q.Answers, q.Cosigners
 				}
 				out = append(out, d)
 			}

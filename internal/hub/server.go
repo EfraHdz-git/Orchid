@@ -165,6 +165,9 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("GET /api/console/policy", s.consolePolicy)
 	web.HandleFunc("GET /api/console/lead", s.consoleLead)
 	web.HandleFunc("POST /api/console/lead", s.consoleSetLead)
+	web.HandleFunc("GET /api/console/findings", s.consoleFindings)
+	web.HandleFunc("POST /api/console/me/availability", s.consoleAvailability)
+	web.HandleFunc("POST /api/console/findings/{id}/resolve", s.consoleResolveFinding)
 	web.HandleFunc("GET /api/console/notifications", s.consoleNotifications)
 	web.HandleFunc("GET /api/console/bundles", s.consoleBundles)
 	web.HandleFunc("POST /api/console/bundles", s.consoleSuggestBundle)
@@ -200,6 +203,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /device/v1/ack", s.deviceAuth(s.deviceAck))
 	mux.Handle("GET /device/v1/roster", s.deviceAuth(s.deviceRoster))
 	mux.Handle("GET /device/v1/settings", s.deviceAuth(s.deviceSettings))
+	mux.Handle("POST /device/v1/signals", s.deviceAuth(s.deviceSignals))
 	mux.Handle("GET /device/v1/catalog", s.deviceAuth(s.deviceCatalog))
 	mux.Handle("GET /device/v1/context", s.deviceAuth(s.deviceContext))
 	mux.Handle("POST /device/v1/audit/key", s.deviceAuth(s.deviceAuditKey))
@@ -242,6 +246,8 @@ func (s *Server) Serve(ctx context.Context) error {
 				s.store.Purge(ctx)
 			case <-rt.C:
 				s.Remind(ctx)
+				s.Fallbacks(ctx)
+				s.CoverageGaps(ctx)
 			}
 		}
 	}()

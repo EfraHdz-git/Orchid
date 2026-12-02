@@ -22,7 +22,7 @@ export const post = <T>(path: string, data: unknown) => api<T>(path, { method: "
 export type Tier = "low" | "medium" | "high" | "critical";
 
 export interface Overview {
-  me: { name: string; display: string; role: string };
+  me: { name: string; display: string; role: string; groups?: string[]; away?: boolean };
   open_by_tier: Partial<Record<Tier, number>>;
   by_status: Record<string, number>;
   by_via: Record<string, number>;
@@ -91,6 +91,7 @@ export interface Notifications {
   events: boolean;
   webhook: { enabled: boolean; url: string; min_risk: string };
   reminders: { enabled: boolean; every_minutes: number; max: number };
+  fallback: { enabled: boolean; after_minutes: number };
   has_secret: boolean;
   available: Record<string, boolean>;
   people: { name: string; display: string; role: string; whatsapp: boolean; claude: boolean; events: number }[];
@@ -142,4 +143,11 @@ export function duration(secs: number): string {
   if (secs < 60) return `${Math.round(secs)} s`;
   if (secs < 3600) return `${Math.round(secs / 60)} min`;
   return `${(secs / 3600).toFixed(1)} h`;
+}
+
+export interface FindingEvidence { tool: string; action: string; rule_id?: string; outcome?: string; time?: string }
+export interface Finding {
+  id: string; kind: string; severity: string; summary: string; status: string; resolved_by?: string;
+  owner?: string; device?: string; created: string; updated: string;
+  data: { agent?: string; project?: string; evidence?: FindingEvidence[]; action?: string; rule?: string; count?: number; owners?: string[] };
 }

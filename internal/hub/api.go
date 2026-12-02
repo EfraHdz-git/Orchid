@@ -18,14 +18,19 @@ import (
 // requestView is a request as the browser sees it.
 type requestView struct {
 	*Request
-	Owner     string `json:"owner"`
-	Device    string `json:"device"`
-	CanDecide bool   `json:"can_decide"`
-	Why       string `json:"why,omitempty"` // why the viewer cannot decide
+	Quorum    int      `json:"quorum,omitempty"`    // approvers needed (two-person rule)
+	Approvals []string `json:"approvals,omitempty"` // who approved so far
+	Owner     string   `json:"owner"`
+	Device    string   `json:"device"`
+	CanDecide bool     `json:"can_decide"`
+	Why       string   `json:"why,omitempty"` // why the viewer cannot decide
 }
 
 func (s *Server) view(r *http.Request, u *User, req *Request) requestView {
 	v := requestView{Request: req}
+	if need, by := s.quorumStatus(r.Context(), req); need > 1 {
+		v.Quorum, v.Approvals = need, by
+	}
 	if o, err := s.store.User(r.Context(), req.OwnerID); err == nil {
 		v.Owner = o.Display
 	}
@@ -113,6 +118,10 @@ func (s *Server) decideBegin(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, ErrNeedsAnswers.Error()) // before the passkey prompt
 		return
 	}
+	if body.Action == "approve" && approvedBy(s.store.approvalsOf(r.Context(), req.ID), u.Name) {
+		fail(w, http.StatusConflict, "you already approved this request; it needs another person")
+		return
+	}
 	if req.Status != StatusOpen {
 		fail(w, http.StatusConflict, "this request was already "+req.Status)
 		return
@@ -174,6 +183,18 @@ func (s *Server) decideFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	evidence, _ = json.Marshal(Evidence{Assertion: a, Nonce: base64.RawURLEncoding.EncodeToString(cer.nonce)})
 	d := Decision{RequestID: req.ID, DeviceID: req.DeviceID, Approved: action == "approve", By: u.Name, Via: ViaPasskey, At: time.Now().UTC().Truncate(time.Second)}
+	if d.Approved && quorumOf(req) > 1 {
+		cosigners, done, err := s.approvePart(r.Context(), req, u, evidence)
+		if err != nil {
+			fail(w, http.StatusConflict, err.Error())
+			return
+		}
+		if !done {
+			writeJSON(w, map[string]any{"status": StatusOpen, "approvals": len(s.store.approvalsOf(r.Context(), req.ID)), "needed": quorumOf(req)})
+			return
+		}
+		d.Cosigners = cosigners
+	}
 	s.signer.Sign(&d)
 	if err := s.store.Decide(r.Context(), req.ID, d.Approved, u.Name, ViaPasskey, d.At, evidence, d.Signature); err != nil {
 		fail(w, http.StatusConflict, err.Error())

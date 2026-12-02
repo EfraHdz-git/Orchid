@@ -314,7 +314,7 @@ Owlid complements, not replaces, each agent's own sandbox and permission system.
 
 ## 9. Human decision routing and authority
 
-Routing inputs: tier, policy `escalate` rules, mode, presence, approver availability. Fallback chain: primary approvers, then backups, then park.
+Routing inputs: tier, policy `escalate` rules, mode, presence, approver availability. Fallback chain: primary approvers, then backups, then park. Implemented on the hub: the first wave is the request's own group (role, or an extra group such as `security`) minus people who marked themselves unavailable; after the company's fallback delay (default 15 minutes) everyone else who may approve is told; nobody available in the group means the backups hear at once. Notification order only: who may approve is what devices verify.
 
 **Authority matrix** (what each surface can do):
 
@@ -361,7 +361,7 @@ Illustrative profile defaults (teams define their own):
 | Package installs, network requests | escalate to `@senior` | allow | allow |
 | Push to feature branches | escalate to `@senior` | allow | allow |
 | Push to protected branches, force push | escalate to `@staff` | escalate to `@staff` | escalate, self-approval logged |
-| Infrastructure and production data | deny | escalate to `@staff` | escalate, two-person rule |
+| Infrastructure and production data | deny | escalate to `@staff` | escalate, two-person rule (implemented: `two_person` in the profile; two different approvers' passkeys, each verified by the device) |
 | Secrets, raw disks | deny | deny | deny |
 
 Profile rules use the same schema as any policy, plus an `approvers` routing target on escalations. Repo layers still apply on top (a payments repository can be stricter for everyone).
@@ -464,6 +464,17 @@ Owlid already sees the signals that matter, so it reports misuse instead of only
 | Coverage gaps | a device that stops reporting, hooks removed, autostart disabled |
 
 Findings have a severity, a timeline and the audit entries as evidence. They go to a `@security` approver group through the normal notifiers and to existing tools through OpenTelemetry, webhooks or a SIEM. Consistent with P2, findings describe what an **agent** attempted and whether guardrails were bypassed, never developer productivity.
+
+**Implemented (phase 6a, 2026-12-02).** `internal/monitor` runs on the daemon over every decision:
+
+| Finding | Raised when (per session, within 10 minutes) | Severity |
+|---|---|---|
+| Going for secrets | 3 suspicious secrets hits (reading `.env`, credentials, recursive reads of secret files) | high |
+| Tampering with Owlid | any attempt on Owlid's policy, hooks or daemon (`owlid.tamper`, `owlid.self_control`) | high |
+| Hidden commands | 3 commands Owlid cannot analyze (encoded or computed) | medium |
+| Secrets, then network | network use after a secrets hit | critical |
+
+Using a key file (`secrets.shell_use`, routine deploys) counts only when it was denied, so a team's daily deploys raise nothing. Each finding is raised once per session per hour, with redacted evidence. Devices also send an **indicator** for every high or critical action that was suspicious or denied: a fingerprint (hash of the tool and the redacted action), the rule and the redacted action. The hub stores findings and indicators (`POST /device/v1/signals`) and raises one **correlated finding** when the same fingerprint appears on two or more machines within 24 hours (the shape of a prompt injection spreading through a shared repository, package or page); later machines update it instead of announcing again. Findings go to the people in the `security` group (admins while it is empty) on their channels and to the company webhook as `owlid.finding`; the console's Security page (admins and the security group) lists them with their timeline and a Resolve action. Also (2026-12-02): **MCP tool held** (the daemon checks every minute for tools the gateways or the company pool are holding back: a definition changed after approval, text that reads like instructions to the agent, or a tool nobody approved; the same held definition on several machines is correlated as a possible rug pull) and **device stopped reporting** (silent for more than 72 hours, longer than a weekend; raised once per silence). SIEM: the company webhook carries every finding (`owlid.finding`, Standard Webhooks signatures); OpenTelemetry export is not built yet.
 
 ### 12.2 Tools and context layer
 
