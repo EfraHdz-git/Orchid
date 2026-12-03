@@ -44,6 +44,9 @@ func (s *Server) devicePark(w http.ResponseWriter, r *http.Request) {
 // requester when their agent had already stopped waiting.
 func (s *Server) decided(ctx context.Context, req *Request) {
 	s.wake(req.DeviceID)
+	if fresh, err := s.store.Request(ctx, req.ID); err == nil {
+		s.otelRequest(ctx, fresh, "owlid.request.decided")
+	}
 	if s.store.Parked(ctx, req.ID) {
 		go s.tellRequester(context.WithoutCancel(ctx), req.ID)
 	}

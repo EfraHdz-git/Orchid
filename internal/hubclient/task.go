@@ -8,6 +8,7 @@ import (
 
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/hub"
+	"github.com/EfraHdz-git/owlid/internal/stats"
 	"github.com/EfraHdz-git/owlid/internal/task"
 )
 
@@ -16,6 +17,8 @@ type DeviceSettings struct {
 	// TaskContext: the company's lead agent receives the developer's latest
 	// request with each escalation (redacted, short).
 	TaskContext bool `json:"task_context"`
+	// Reports: send daily counts per repository for the team's report.
+	Reports bool `json:"reports"`
 }
 
 // settingsTTL is how long a fetched setting is used before asking again.
@@ -56,6 +59,14 @@ func (c *Client) TaskFor(tc *event.ToolCall) string {
 		return ""
 	}
 	return task.Latest(tc.Transcript)
+}
+
+// ReportsOn reports whether the company wants daily counts.
+func (c *Client) ReportsOn(ctx context.Context) bool { return c.Settings(ctx).Reports }
+
+// ReportUsage sends daily counts per repository (numbers only).
+func (c *Client) ReportUsage(ctx context.Context, days []stats.RepoDay) error {
+	return c.call(ctx, c.http, http.MethodPost, "/device/v1/usage", map[string]any{"days": days}, nil)
 }
 
 // ReportSignals sends security findings and indicators (redacted) to the hub.

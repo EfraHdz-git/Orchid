@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLoad } from "../App";
 import { post, type Notifications, type Overview } from "../api";
 import { Empty, ErrorNote, Icon, Pill } from "../ui";
+import { Exports } from "./Exports";
 
 type Channel = "whatsapp" | "claude" | "events";
 const channels: { id: Channel; name: string; what: string }[] = [
@@ -194,6 +195,8 @@ export function NotificationsPage() {
           </tbody>
         </table>
       </div>
+
+      {isAdmin && <Exports />}
 
       <h2>Your Claude alerts</h2>
       {o && <ClaudeSetup me={o.me.name} connected={!!mine?.claude} reload={reload} />}

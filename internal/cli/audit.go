@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"flag"
@@ -9,20 +10,27 @@ import (
 	"os"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/audit"
+	"github.com/EfraHdz-git/owlid/internal/hub"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 )
 
 const auditUsage = `usage:
-  owlid audit verify          check the hash chain and signatures of the local log
-  owlid audit tail [-n 20]    show the most recent decisions
+  owlid audit verify                          check the hash chain and signatures of the local log
+  owlid audit tail [-n 20]                    show the most recent decisions
+  owlid audit export [-since DATE] [-o FILE]  write the log, signed, for an auditor (JSON lines)
+  owlid audit verify-export FILE [-key HEX]   check an export offline (key from the hub's Devices page)
 `
 
 func runAudit(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, auditUsage)
 		return ExitUsage
+	}
+	if args[0] == "verify-export" {
+		return verifyExport(args[1:], stdout, stderr) // needs no local log
 	}
 	dir, err := paths.Dir()
 	if err != nil {
@@ -72,6 +80,41 @@ func runAudit(args []string, stdout, stderr io.Writer) int {
 		}
 		printRows(stdout, rows)
 		return ExitOK
+	case "export":
+		fs := flag.NewFlagSet("audit export", flag.ContinueOnError)
+		fs.SetOutput(io.Discard)
+		since := fs.String("since", "", "")
+		out := fs.String("o", "", "")
+		if err := fs.Parse(args[1:]); err != nil {
+			fmt.Fprint(stderr, auditUsage)
+			return ExitUsage
+		}
+		var from time.Time
+		if *since != "" {
+			if from, err = time.Parse("2006-01-02", *since); err != nil {
+				fmt.Fprintln(stderr, "owlid audit export: -since must be a date like 2026-12-01")
+				return ExitUsage
+			}
+		}
+		w := stdout
+		if *out != "" {
+			f, err := os.OpenFile(*out, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+			if err != nil {
+				fmt.Fprintf(stderr, "owlid audit export: %v\n", err)
+				return ExitError
+			}
+			defer func() { _ = f.Close() }()
+			w = f
+		}
+		n, err := store.Export(ctx, w, from)
+		if err != nil {
+			fmt.Fprintf(stderr, "owlid audit export: %v\n", err)
+			return ExitError
+		}
+		if *out != "" {
+			fmt.Fprintf(stdout, "exported %d entries to %s (verify with: owlid audit verify-export %s)\n", n, *out, *out)
+		}
+		return ExitOK
 	default:
 		fmt.Fprint(stderr, auditUsage)
 		return ExitUsage
@@ -100,4 +143,50 @@ func truncate(s string, n int) string {
 		return s
 	}
 	return s[:n-3] + "..."
+}
+
+func verifyExport(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("audit verify-export", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	key := fs.String("key", "", "")
+	if len(args) == 0 {
+		fmt.Fprint(stderr, auditUsage)
+		return ExitUsage
+	}
+	file := args[0]
+	if err := fs.Parse(args[1:]); err != nil {
+		fmt.Fprint(stderr, auditUsage)
+		return ExitUsage
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		fmt.Fprintf(stderr, "owlid audit verify-export: %v\n", err)
+		return ExitError
+	}
+	if strings.Contains(strings.SplitN(string(data), "\n", 2)[0], hub.HubExportFormat) {
+		hs, err := hub.VerifyHubExport(bytes.NewReader(data), *key)
+		if err != nil {
+			fmt.Fprintf(stderr, "INVALID: %v\n", err)
+			return ExitError
+		}
+		fmt.Fprintf(stdout, "ok: hub export from %s, %d requests and %d findings, signed by hub key %s\n", hs.Hub, hs.Requests, hs.Findings, hs.PublicKey)
+		if *key == "" {
+			fmt.Fprintln(stdout, "note: pass -key with the hub key your devices pinned (hub.json) to check who signed it")
+		}
+		return ExitOK
+	}
+	sum, err := audit.VerifyExport(bytes.NewReader(data), *key)
+	if err != nil {
+		fmt.Fprintf(stderr, "INVALID after %d valid entries: %v\n", sum.Entries, err)
+		return ExitError
+	}
+	scope := "the whole log"
+	if !sum.Complete {
+		scope = fmt.Sprintf("entries %d to %d (compare the last hash with the head escrowed on the hub)", sum.FirstSeq, sum.LastSeq)
+	}
+	fmt.Fprintf(stdout, "ok: %d entries, chain and signatures valid; %s\ndevice key %s\nlast hash %s\n", sum.Entries, scope, sum.PublicKey, sum.LastHash)
+	if *key == "" {
+		fmt.Fprintln(stdout, "note: pass -key with the device key from the hub's Devices page to check who signed it")
+	}
+	return ExitOK
 }

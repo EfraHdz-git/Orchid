@@ -64,7 +64,7 @@ export interface DeviceRow {
   owner: string;
   created: string;
   last_seen: string;
-  audit: { seq: number; hash: string; reported: string };
+  audit: { seq: number; hash: string; reported: string; key?: string };
 }
 
 export interface Person {

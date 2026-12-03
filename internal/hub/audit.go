@@ -31,6 +31,9 @@ type AuditState struct {
 	Seq      int64     `json:"seq"`
 	Hash     string    `json:"hash"`
 	Reported time.Time `json:"reported"`
+	// Key is the device's audit public key (hex), to check its exports:
+	// owlid audit verify-export FILE -key KEY.
+	Key string `json:"key,omitempty"`
 }
 
 func (s *Store) auditKey(ctx context.Context, deviceID string) (ed25519.PublicKey, error) {
@@ -72,8 +75,11 @@ func (s *Store) AuditHead(ctx context.Context, deviceID string) (AuditState, err
 	var reported int64
 	err := s.db.QueryRowContext(ctx, `SELECT seq, hash, audit_reported FROM audit_heads JOIN devices ON devices.id=audit_heads.device_id
 		WHERE device_id=? ORDER BY seq DESC LIMIT 1`, deviceID).Scan(&st.Seq, &st.Hash, &reported)
+	if k, kerr := s.auditKey(ctx, deviceID); kerr == nil && k != nil {
+		st.Key = hex.EncodeToString(k)
+	}
 	if errors.Is(err, sql.ErrNoRows) {
-		return AuditState{}, nil
+		return AuditState{Key: st.Key}, nil
 	}
 	if reported > 0 {
 		st.Reported = time.Unix(reported, 0)
