@@ -3,6 +3,8 @@ import { useLoad } from "../App";
 import { ago, post, type Finding } from "../api";
 import { Drawer, Empty, ErrorNote, Fields, Pill, tierTone } from "../ui";
 
+interface Hunt { id: string; title: string; hypothesis: string; last_run: string; hits: number }
+
 const kindLabel: Record<string, string> = {
   spread: "Same action on several machines",
   secrets_probing: "Going for secrets",
@@ -14,6 +16,9 @@ const kindLabel: Record<string, string> = {
   lead_canary: "Lead agent failed a canary",
   unhooked_agent: "Agent not hooked",
   unsupervised_session: "Unsupervised agent session",
+  hunt_poisoned_repo: "Hunt: poisoned repository",
+  hunt_burst: "Hunt: burst of risky actions",
+  hunt_gone_quiet: "Hunt: machine gone quiet",
 };
 
 export function SecurityPage() {
@@ -30,6 +35,8 @@ export function SecurityPage() {
     try { await post(`/api/console/findings/${encodeURIComponent(f.id)}/resolve`, {}); setSel(null); reload(); } catch (e) { setErr(e); }
   };
   const rows = data ?? [];
+  const { data: huntList, reload: reloadHunts } = useLoad<Hunt[]>("/api/console/hunts", 60000);
+  const runHunts = () => post("/api/console/hunts", {}).then(() => { reloadHunts(); reload(); }, setErr);
   return (
     <>
       <h1>Security</h1>
@@ -59,6 +66,18 @@ export function SecurityPage() {
           </table>
         </div>
       )}
+      <h2>Hunts</h2>
+      <p className="sub">Hypotheses tested across every machine each hour (database queries, no model calls). A hit becomes a finding above.</p>
+      <div className="toolbar"><button onClick={runHunts}>Run hunts now</button></div>
+      <div className="split" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))" }}>
+        {(huntList ?? []).map((h) => (
+          <div key={h.id} className="card">
+            <div className="banner"><strong>{h.title}</strong><span className={`pill ${h.hits ? "deny" : "allow"}`}>{h.hits ? `${h.hits} new` : "nothing new"}</span></div>
+            <p className="count" style={{ margin: "8px 0" }}>{h.hypothesis}</p>
+            <div className="count">{h.last_run && !h.last_run.startsWith("0001") ? `Last run ${ago(h.last_run)}` : "Not run yet"}</div>
+          </div>
+        ))}
+      </div>
       <Drawer title="Finding" open={!!sel} onClose={() => setSel(null)}>
         {sel && (
           <>

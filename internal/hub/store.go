@@ -110,9 +110,12 @@ func OpenStore(dir string) (*Store, error) {
 	}
 	_, _ = db.Exec(`ALTER TABLE devices ADD COLUMN audit_key TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE devices ADD COLUMN audit_reported INTEGER NOT NULL DEFAULT 0`)
-	if _, err := db.Exec(rosterSchema + auditSchema + oauthSchemaSQL + mcpCodesSchema + eventsSchema + settingsSchema + catalogSchema + bundlesSchema + securitySchema + availabilitySchema + quorumSchema + usageSchema + profilesSchema + canarySchema + postureSchema); err != nil {
+	if _, err := db.Exec(rosterSchema + auditSchema + oauthSchemaSQL + mcpCodesSchema + eventsSchema + settingsSchema + catalogSchema + bundlesSchema + securitySchema + availabilitySchema + quorumSchema + usageSchema + profilesSchema + canarySchema + postureSchema + huntSchema); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("hub schema: %w", err)
+	}
+	for _, m := range huntMigrations { // tables above must exist first
+		_, _ = db.Exec(m)
 	}
 	return &Store{db: db, now: time.Now}, nil
 }

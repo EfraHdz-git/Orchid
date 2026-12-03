@@ -47,6 +47,7 @@ type Indicator struct {
 	Rule        string    `json:"rule"`
 	Tier        string    `json:"tier"`
 	Time        time.Time `json:"time"`
+	Repo        string    `json:"repo,omitempty"` // repository name (git remote without credentials, else the folder)
 }
 
 // Signals is what a device reports.
@@ -183,8 +184,8 @@ func (s *Store) addIndicator(ctx context.Context, ind Indicator, deviceID, owner
 	if at.IsZero() || at.After(s.now().Add(time.Minute)) {
 		at = s.now()
 	}
-	_, _ = s.db.ExecContext(ctx, `INSERT INTO indicators (fingerprint,device_id,owner_id,tool,action,rule,tier,at) VALUES (?,?,?,?,?,?,?,?)`,
-		ind.Fingerprint, deviceID, ownerID, ind.Tool, ind.Action, ind.Rule, tier, at.Unix())
+	_, _ = s.db.ExecContext(ctx, `INSERT INTO indicators (fingerprint,device_id,owner_id,tool,action,rule,tier,at,repo) VALUES (?,?,?,?,?,?,?,?,?)`,
+		ind.Fingerprint, deviceID, ownerID, ind.Tool, ind.Action, ind.Rule, tier, at.Unix(), truncate(ind.Repo, 200))
 }
 
 // correlate raises (or updates) the spread finding for a fingerprint seen

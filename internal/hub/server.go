@@ -167,6 +167,8 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("POST /api/console/lead", s.consoleSetLead)
 	web.HandleFunc("POST /api/console/lead/canaries", s.consoleRunCanaries)
 	web.HandleFunc("GET /api/console/findings", s.consoleFindings)
+	web.HandleFunc("GET /api/console/hunts", s.consoleHunts)
+	web.HandleFunc("POST /api/console/hunts", s.consoleHunts)
 	web.HandleFunc("GET /api/console/reports", s.consoleReport)
 	web.HandleFunc("GET /api/console/export", s.consoleExport)
 	web.HandleFunc("GET /api/console/otel", s.consoleOTel)
@@ -260,6 +262,7 @@ func (s *Server) Serve(ctx context.Context) error {
 				s.Remind(ctx)
 				s.Fallbacks(ctx)
 				s.LeadCanaries(ctx)
+				s.Hunts(ctx)
 				s.WeeklyReport(ctx)
 				s.CoverageGaps(ctx)
 			}

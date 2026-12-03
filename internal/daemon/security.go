@@ -8,6 +8,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/hub"
 	"github.com/EfraHdz-git/owlid/internal/monitor"
 	"github.com/EfraHdz-git/owlid/internal/redact"
+	"github.com/EfraHdz-git/owlid/internal/stats"
 )
 
 // securitySignals runs the security detectors on a decision and reports
@@ -25,7 +26,7 @@ func (d *Daemon) securitySignals(tc *event.ToolCall, dec event.Decision) {
 			action = action[:297] + "..."
 		}
 		inds = append(inds, hub.Indicator{Fingerprint: monitor.Fingerprint(tc.Tool, action), Tool: tc.Tool, Action: action,
-			Rule: dec.RuleID, Tier: string(dec.Tier), Time: tc.Time})
+			Rule: dec.RuleID, Tier: string(dec.Tier), Time: tc.Time, Repo: stats.RepoName(*tc)})
 	}
 	d.reportSignals(fs, inds)
 }
