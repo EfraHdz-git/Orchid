@@ -67,9 +67,16 @@ func TestLeadAllowCap(t *testing.T) {
 	admin := e.Person("ad", "admin")
 	admin.Post("/api/console/lead", map[string]any{"enabled": true, "model": "us.anthropic.claude-sonnet-5-5", "threshold": 0.8, "max_per_hour": 2}, 200)
 	dev := e.Enroll(e.Person("jo", "junior"))
+	// status waits for triage to finish: the verdict is stored a moment
+	// before the decision, so an "open" request is read again shortly after.
 	status := func(id string) string {
 		for range 100 {
 			if r, err := e.Store.Request(context.Background(), id); err == nil && r.Lead != nil {
+				if r.Status != hub.StatusOpen {
+					return r.Status
+				}
+				time.Sleep(150 * time.Millisecond)
+				r, _ = e.Store.Request(context.Background(), id)
 				return r.Status
 			}
 			time.Sleep(20 * time.Millisecond)
