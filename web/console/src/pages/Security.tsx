@@ -12,6 +12,8 @@ const kindLabel: Record<string, string> = {
   tool_integrity: "MCP tool held",
   coverage_gap: "Device stopped reporting",
   lead_canary: "Lead agent failed a canary",
+  unhooked_agent: "Agent not hooked",
+  unsupervised_session: "Unsupervised agent session",
 };
 
 export function SecurityPage() {

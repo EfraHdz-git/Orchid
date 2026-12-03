@@ -236,13 +236,14 @@ func (s *Server) consoleDevices(w http.ResponseWriter, r *http.Request) {
 	names, _ := s.nameMaps(r.Context())
 	type view struct {
 		Device
-		Owner string     `json:"owner"`
-		Audit AuditState `json:"audit"`
+		Owner   string         `json:"owner"`
+		Audit   AuditState     `json:"audit"`
+		Posture *DevicePosture `json:"posture,omitempty"`
 	}
 	out := []view{}
 	for _, d := range ds {
 		st, _ := s.store.AuditHead(r.Context(), d.ID)
-		out = append(out, view{Device: d, Owner: names[d.UserID], Audit: st})
+		out = append(out, view{Device: d, Owner: names[d.UserID], Audit: st, Posture: s.store.posture(r.Context(), d.ID)})
 	}
 	writeJSON(w, out)
 }

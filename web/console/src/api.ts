@@ -65,6 +65,7 @@ export interface DeviceRow {
   created: string;
   last_seen: string;
   audit: { seq: number; hash: string; reported: string; key?: string };
+  posture?: { at: string; agents: { name: string; installed: boolean; hooked: boolean; detail?: string }[]; managed: boolean; gateway: boolean; profile: string; version: string };
 }
 
 export interface Person {

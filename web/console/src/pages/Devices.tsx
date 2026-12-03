@@ -3,10 +3,13 @@ import { useLoad } from "../App";
 import { ago, api, type DeviceRow } from "../api";
 import { Drawer, Empty, ErrorNote, Fields, Pill } from "../ui";
 
+const agentName: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex", cursor: "Cursor", antigravity: "Antigravity" };
+
 function health(d: DeviceRow): [string, string] {
   const seen = Date.now() - new Date(d.last_seen).getTime();
   if (!d.audit.seq) return ["park", "audit not reported"];
   if (seen > 24 * 3600 * 1000) return ["deny", "silent for 24 h"];
+  if (d.posture?.agents.some((a) => a.installed && !a.hooked)) return ["deny", "agent not hooked"];
   return ["allow", "reporting"];
 }
 
@@ -62,6 +65,19 @@ export function DevicesPage() {
               ["Audit key", sel.audit.key ? <span className="mono">{sel.audit.key}</span> : ""],
               ["Device id", <span className="mono">{sel.id}</span>],
             ]} />
+            <h2>Posture</h2>
+            {!sel.posture ? <p className="sub">Not reported yet (devices report every 5 minutes).</p> : (
+              <Fields rows={[
+                ...sel.posture.agents.filter((a) => a.installed).map((a): [string, React.ReactNode] => [
+                  agentName[a.name] ?? a.name,
+                  <span><span className={`pill ${a.hooked ? "allow" : "deny"}`}>{a.hooked ? "supervised" : "not hooked"}</span> <span className="count">{a.detail}</span></span>]),
+                ["Managed settings", sel.posture.managed ? "Owlid's hook is locked by Claude Code's managed settings" : "not locked (users can remove the hook)"],
+                ["Gateway", sel.posture.gateway ? "registered with Claude Code" : "not registered"],
+                ["Profile", sel.posture.profile || "none"],
+                ["Owlid version", sel.posture.version],
+                ["Reported", ago(sel.posture.at)],
+              ]} />
+            )}
             <h2>Revoke</h2>
             <p className="sub">Revoking stops this device's token at once. Its agents fall back to local decisions until it is enrolled again with owlid login.</p>
             <button className="danger" onClick={revoke}>{armed ? "Confirm revoke" : "Revoke device"}</button>

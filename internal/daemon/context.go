@@ -29,13 +29,9 @@ func (d *Daemon) ApplyContext(_ context.Context, bc bundles.Context) {
 	contextMu.Lock()
 	d.context = bc
 	contextMu.Unlock()
-	// OWLID_AGENT_HOME points a demo or test daemon at its own agent folders.
-	home := os.Getenv("OWLID_AGENT_HOME")
+	home := agentHome()
 	if home == "" {
-		var err error
-		if home, err = os.UserHomeDir(); err != nil {
-			return
-		}
+		return
 	}
 	if err := bundles.Apply(bundles.Targets(home), bc.Bundles); err != nil {
 		d.log.Warn("company context not fully written", "err", err)
