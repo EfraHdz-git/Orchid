@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/posture"
 )
 
 const installUsage = `usage:
@@ -60,22 +61,7 @@ func parseInstall(name string, args []string, stderr io.Writer) (*installOpts, b
 }
 
 // agentSettings is the file holding an agent's hook configuration.
-func agentSettings(agent, home string) (string, bool) {
-	switch agent {
-	case string(event.AgentClaudeCode):
-		return filepath.Join(home, ".claude", "settings.json"), true
-	case string(event.AgentCodex):
-		if dir := os.Getenv("CODEX_HOME"); dir != "" {
-			return filepath.Join(dir, "hooks.json"), true
-		}
-		return filepath.Join(home, ".codex", "hooks.json"), true
-	case string(event.AgentCursor):
-		return filepath.Join(home, ".cursor", "hooks.json"), true
-	case string(event.AgentAntigravity):
-		return filepath.Join(home, ".gemini", "config", "hooks.json"), true
-	}
-	return "", false
-}
+func agentSettings(agent, home string) (string, bool) { return posture.SettingsFile(agent, home) }
 
 func runInit(args []string, stdout, stderr io.Writer) int {
 	o, ok := parseInstall("init", args, stderr)

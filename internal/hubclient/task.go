@@ -8,6 +8,7 @@ import (
 
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/hub"
+	"github.com/EfraHdz-git/owlid/internal/posture"
 	"github.com/EfraHdz-git/owlid/internal/stats"
 	"github.com/EfraHdz-git/owlid/internal/task"
 )
@@ -67,6 +68,11 @@ func (c *Client) ReportsOn(ctx context.Context) bool { return c.Settings(ctx).Re
 // ReportUsage sends daily counts per repository (numbers only).
 func (c *Client) ReportUsage(ctx context.Context, days []stats.RepoDay) error {
 	return c.call(ctx, c.http, http.MethodPost, "/device/v1/usage", map[string]any{"days": days}, nil)
+}
+
+// ReportPosture sends this machine's supervision posture (no content).
+func (c *Client) ReportPosture(ctx context.Context, r posture.Report) error {
+	return c.call(ctx, c.http, http.MethodPost, "/device/v1/posture", r, nil)
 }
 
 // ReportSignals sends security findings and indicators (redacted) to the hub.

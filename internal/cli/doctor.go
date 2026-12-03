@@ -2,7 +2,6 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -16,6 +15,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/ipc"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 	"github.com/EfraHdz-git/owlid/internal/policy"
+	"github.com/EfraHdz-git/owlid/internal/posture"
 )
 
 type checkLevel int
@@ -116,87 +116,12 @@ func doctorChecks(cwd, claudeSettings string, agentHooks map[string]string) []ch
 }
 
 func checkHook(settings string) (checkLevel, string, string) {
-	data, err := os.ReadFile(settings)
-	if err != nil {
-		return levelFail, "claude hook", "cannot read " + settings + ": run `owlid init claude-code`"
-	}
-	var s struct {
-		Hooks map[string][]struct {
-			Matcher string `json:"matcher"`
-			Hooks   []struct {
-				Command string `json:"command"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
-	if err := json.Unmarshal(data, &s); err != nil {
-		return levelFail, "claude hook", fmt.Sprintf("%s is not valid JSON: %v", settings, err)
-	}
-	for _, g := range s.Hooks["PreToolUse"] {
-		for _, h := range g.Hooks {
-			if !strings.Contains(h.Command, "owlid") || !strings.Contains(h.Command, " hook claude-code") {
-				continue
-			}
-			exe := strings.Trim(strings.SplitN(h.Command, `" `, 2)[0], `"`)
-			if _, err := os.Stat(exe); err != nil {
-				return levelFail, "claude hook", "installed, but " + exe + " does not exist: rerun `owlid init claude-code`"
-			}
-			if g.Matcher == "*" {
-				return levelWarn, "claude hook", `matcher "*" is ignored by older Claude Code versions: rerun ` + "`owlid init claude-code`"
-			}
-			return levelOK, "claude hook", "installed (" + exe + ")"
-		}
-	}
-	return levelFail, "claude hook", "not installed: run `owlid init claude-code`"
+	l, d := posture.ClaudeHook(settings)
+	return checkLevel(l), "claude hook", d
 }
 
-// checkCodexHook verifies the Codex hook. Codex fails open: a hook that is
-// missing, untrusted or fails to start leaves Codex unsupervised, silently.
+// checkCodexHook verifies the Codex hook (see posture.CodexHook).
 func checkCodexHook(hooksFile, goos string) (checkLevel, string, string) {
-	const name = "codex hook"
-	data, err := os.ReadFile(hooksFile)
-	if err != nil {
-		return levelFail, name, "Codex is installed but Owlid is not hooked in (Codex runs unsupervised): run `owlid init codex`"
-	}
-	var s struct {
-		Hooks map[string][]struct {
-			Hooks []struct {
-				Command string `json:"command"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
-	if err := json.Unmarshal(data, &s); err != nil {
-		return levelFail, name, fmt.Sprintf("%s is not valid JSON: %v", hooksFile, err)
-	}
-	for _, g := range s.Hooks["PreToolUse"] {
-		for _, h := range g.Hooks {
-			if !strings.Contains(h.Command, "owlid") || !strings.Contains(h.Command, " hook codex") {
-				continue
-			}
-			if goos == "windows" && strings.HasPrefix(h.Command, `"`) {
-				return levelFail, name, "the command starts with a quoted path, which PowerShell cannot run; Codex treats the hook as failed and runs every tool unsupervised: rerun `owlid init codex`"
-			}
-			exe := codexHookExe(h.Command)
-			if _, err := os.Stat(exe); err != nil {
-				return levelFail, name, "installed, but " + exe + " does not exist (Codex runs unsupervised): rerun `owlid init codex`"
-			}
-			return levelOK, name, "installed (" + exe + "); make sure it is trusted in Codex with /hooks"
-		}
-	}
-	return levelFail, name, "Codex is installed but Owlid is not hooked in (Codex runs unsupervised): run `owlid init codex`"
-}
-
-// codexHookExe extracts the executable from a hook command in any of the
-// forms hookCommand writes.
-func codexHookExe(cmd string) string {
-	cmd = strings.TrimPrefix(cmd, "& ")
-	for _, q := range []string{`"`, "'"} {
-		if strings.HasPrefix(cmd, q) {
-			rest := cmd[1:]
-			if i := strings.Index(rest, q+" "); i >= 0 {
-				return strings.ReplaceAll(rest[:i], "''", "'")
-			}
-		}
-	}
-	exe, _, _ := strings.Cut(cmd, " ")
-	return exe
+	l, d := posture.CodexHook(hooksFile, goos)
+	return checkLevel(l), "codex hook", d
 }

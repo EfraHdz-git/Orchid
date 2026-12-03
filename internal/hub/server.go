@@ -165,6 +165,7 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("GET /api/console/policy", s.consolePolicy)
 	web.HandleFunc("GET /api/console/lead", s.consoleLead)
 	web.HandleFunc("POST /api/console/lead", s.consoleSetLead)
+	web.HandleFunc("POST /api/console/lead/canaries", s.consoleRunCanaries)
 	web.HandleFunc("GET /api/console/findings", s.consoleFindings)
 	web.HandleFunc("GET /api/console/reports", s.consoleReport)
 	web.HandleFunc("GET /api/console/export", s.consoleExport)
@@ -214,6 +215,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /device/v1/signals", s.deviceAuth(s.deviceSignals))
 	mux.Handle("POST /device/v1/usage", s.deviceAuth(s.deviceUsage))
 	mux.Handle("GET /device/v1/profile", s.deviceAuth(s.deviceProfile))
+	mux.Handle("POST /device/v1/posture", s.deviceAuth(s.devicePosture))
 	mux.Handle("GET /device/v1/catalog", s.deviceAuth(s.deviceCatalog))
 	mux.Handle("GET /device/v1/context", s.deviceAuth(s.deviceContext))
 	mux.Handle("POST /device/v1/audit/key", s.deviceAuth(s.deviceAuditKey))
@@ -257,6 +259,7 @@ func (s *Server) Serve(ctx context.Context) error {
 			case <-rt.C:
 				s.Remind(ctx)
 				s.Fallbacks(ctx)
+				s.LeadCanaries(ctx)
 				s.WeeklyReport(ctx)
 				s.CoverageGaps(ctx)
 			}

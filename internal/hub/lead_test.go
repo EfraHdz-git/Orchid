@@ -109,7 +109,7 @@ func TestLeadAgentBoundedAuthority(t *testing.T) {
 		t.Fatalf("settled requests interrupt nobody: %d webhook events", hook.count())
 	}
 	// The console shows the setting to everyone; decisions are visible.
-	if got := junior.Do(http.MethodGet, "/api/console/lead", nil, true, 200); string(got["enabled"]) != "true" {
+	if got := junior.Do(http.MethodGet, "/api/console/lead", nil, true, 200); !strings.Contains(string(got["settings"]), `"enabled":true`) {
 		t.Fatalf("lead settings: %v", got)
 	}
 

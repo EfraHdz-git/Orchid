@@ -49,7 +49,7 @@ func AnswerPrompt(in Input, qs []event.Question, precedents []string) string {
 // Answer asks the model to answer; the answers are validated against the
 // options, and anything invalid means "ask".
 func (b *Bedrock) Answer(ctx context.Context, in Input, qs []event.Question, precedents []string) AnswerVerdict {
-	v := AnswerVerdict{Verdict: Verdict{Model: b.Model, Decision: "ask"}}
+	v := AnswerVerdict{Verdict: Verdict{Model: b.Model, Decision: "ask", Prompt: PromptVersion}}
 	text, ok := b.complete(ctx, SystemAnswer, AnswerPrompt(in, qs, precedents), &v.Verdict)
 	if !ok {
 		return v

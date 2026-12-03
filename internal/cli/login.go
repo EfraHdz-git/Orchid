@@ -116,6 +116,7 @@ func hubChannel(ctx context.Context, d *daemon.Daemon, dir string, store *audit.
 	d.SetHub(c)
 	go c.Run(ctx, log, d.ResolveFromHub)
 	go d.WatchToolIntegrity(ctx)
+	go d.WatchPosture(ctx)
 	go c.WatchProfile(ctx, log, dir)
 	go d.ReportUsage(ctx, c)
 	go c.WatchCatalog(ctx, log, func(cat gateway.CompanyCatalog) { d.ApplyCatalog(ctx, cat) },

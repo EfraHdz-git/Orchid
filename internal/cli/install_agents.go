@@ -8,10 +8,10 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/EfraHdz-git/owlid/internal/adapter/cursor"
 	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/posture"
 )
 
 // Cursor events Owlid registers for. preToolUse covers what the dedicated
@@ -92,9 +92,7 @@ func installAntigravity(o *installOpts, command string, install bool, stdout, st
 	})
 }
 
-func isOwlidHook(command, agent string) bool {
-	return strings.Contains(command, "owlid") && strings.Contains(command, " hook "+agent)
-}
+func isOwlidHook(command, agent string) bool { return posture.IsOwlidHook(command, agent) }
 
 // editJSONFile applies edit to a JSON object file, preserving key order,
 // writing a backup first, or printing the result with --dry-run.

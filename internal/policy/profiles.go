@@ -114,3 +114,6 @@ func activeProfile() string {
 	}
 	return Effective(cfg.Profile)
 }
+
+// ActiveProfile is the profile in force for this user ("" for none).
+func ActiveProfile() string { return activeProfile() }
