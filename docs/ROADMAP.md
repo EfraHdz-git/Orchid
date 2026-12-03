@@ -2,7 +2,7 @@
 
 Each phase ends with a demo that works end to end. Later phases are direction, not commitment. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
-**Where it stands (2026-12-02):** phases 1 to 6 are implemented and running at https://owlid.codetrend.com, except Slack approvals (phase 6's last exit test). Phase 5's evaluation and paper draft are in `eval/README.md` and `docs/paper/owlid.md`. Next: Slack, then a first public release (see the end of this file).
+**Where it stands (2026-12-02):** phases 1 to 6 are implemented and running at https://owlid.codetrend.com, except Slack approvals (phase 6's last exit test). Phase 5's evaluation and paper draft are in `eval/README.md` and `docs/paper/owlid.md`. Next: Slack, a first public release, then phase 7 (assurance: watching the lead agent, posture and unsupervised sessions, threat hunting).
 
 ## Phase 0: Foundations
 - Name: Owlid (decided). License: Apache-2.0.
@@ -109,6 +109,17 @@ Planned in five slices: **4a** local MCP gateway, **4b** tool integrity, **4c** 
 - [x] Managed-settings guidance (2026-12-02): [docs/deploy/enforce.md](deploy/enforce.md) (Claude Code managed settings and managed MCP, Codex requirements, the limits stated), and `owlid init claude-code --managed` printing the files for a machine.
 
 **Exit:** a staff engineer approves a teammate's agent migration from Slack; the weekly report shows autonomy rate and near misses per repo; a prompt-injection attempt seen on two machines produces one correlated security finding.
+
+## Phase 7: Assurance (planned; see ARCHITECTURE 12.3)
+- Lead agent under watch: hourly canaries from the adversarial set with an automatic kill switch, drift watch (allow, refusal and overturn rates), per-session rate limits, model and prompt lineage on every verdict, weekly spot checks.
+- Posture: each daemon reports agents installed, hooks present and pointing to Owlid, managed settings, gateway, profile hash and version; drift becomes a finding.
+- Unsupervised sessions: agent activity with no Owlid decisions (a removed hook, or an agent never enrolled) detected on the device from session metadata.
+- Threat hunting: scheduled fleet-wide hunts (a repository causing blocked secret reads for several people, a new MCP server on several machines, bursts of risky actions, devices whose decisions stop).
+- Containment: a circuit breaker that pauses a session after repeated blocked attempts, and an admin "stop this agent" action.
+- Gateway data loss prevention: tool results scanned for secrets and injected instructions before the agent sees them; per-session, time-limited credentials for company tools.
+- Continuous red teaming: the adversarial set on every release and model change; controls mapped to NIST AI RMF and OWASP Top 10 for LLM applications.
+
+**Exit:** a lead agent switched to a model that allows a canary is disabled within the hour and the security group is told; removing Claude Code's hook while the daemon runs produces an "unsupervised session" finding; a hunt finds the same poisoned repository behind blocked secret reads on two machines.
 
 ## Next: first public release
 - Merge `rewrite/go` into `main`; tag v1.0.0.

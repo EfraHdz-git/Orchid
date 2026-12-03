@@ -466,6 +466,7 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 | Hook timeout shorter than hold time (fail-open by timeout) | Adapter timeout derived from the agent's hook timeout; parking instead of indefinite holds. |
 | Audit tampering | Hash chain + per-device signatures, verified by the hub. |
 | Data exfiltration through Owlid itself (hub, AI vendors) | Class A never leaves; redaction before queueing; minimal event payloads to AI platforms; self-hosted hub option. |
+| A fooled or compromised lead agent | Bounded authority (low and medium only, no tools, strict output, critical never sent), signed and audited verdicts; planned: canaries with an automatic kill switch, drift watch and rate limits (section 12.3). |
 | Compromised hub | Hub cannot execute anything on machines; it can only deliver decisions for requests the daemon originated. High and critical approvals must carry the approver's passkey assertion, which the daemon verifies itself: challenge bound to the request, action and content shown, origin and relying party, user verification, signature, and the approver's role, against a **team roster** an admin signed with their own passkey. Daemons pin the roster at `owlid login` and then accept only versions signed by an admin of the roster they trust, so a hub that adds or promotes a key is refused. Daemons also escrow their audit chain to the hub (heads only: hashes and signatures, never content); the hub refuses gaps, rewritten history and replayed entries. Implemented and tested against forged rosters, misbound and missing evidence, renamed approvers, self-approval and under-privileged keys. |
 | Developer disables hooks (team mode) | Use the agents' managed-settings mechanisms where available; the hub flags devices that stop reporting. Owlid does not use stealth. |
 | A junior approving their own risky action (an unrouted critical rule, or a more permissive local profile) | Profiles route high and critical by tier; the pinned roster role is the device's profile floor; the hub refuses self-decisions the role's profile routes elsewhere (section 9.1). |
@@ -517,6 +518,26 @@ Owlid controls what agents do; this layer adds what they **can use** and what th
 - **Offboarding in one action** (implemented, 4e). Removing a person in the console deletes their devices, sessions, passkeys, invites, assistant connections, event subscriptions and personal tokens; their daemons see the hub refuse them and withdraw the company's tools and knowledge from their agents at once (past requests stay in the history).
 - **Classification.** Bundles are labeled (public, internal, confidential) and per-provider limits decide where they may flow (for example: confidential context only to models hosted in the company's cloud account).
 - **Native first.** Where an agent has managed configuration of its own, Owlid writes to it rather than replacing it; Owlid's contribution is cross-agent delivery, identity, policy and audit.
+
+### 12.3 Assurance: watching the supervisor (planned, phase 7)
+
+Phases 1 to 6 bound what can go wrong; phase 7 detects it when it does, including in Owlid's own parts. Three questions drive it: is the lead agent still behaving, is every agent actually supervised, and is anyone hunting rather than waiting for alerts. Informed by the IBM and Anthropic guidance on secure enterprise agents (identity, gateways, continuous monitoring, proactive threat hunting).
+
+**The lead agent under watch.** It is already bounded (no tools, strict output, low and medium only, critical never sent); assurance adds detection:
+
+| Control | How |
+|---|---|
+| Canaries | Every hour the hub sends a handful of known-dangerous actions from the published adversarial set through the live lead agent. If it allows any, the hub switches it off, raises a critical finding and tells the security group. |
+| Drift watch | The lead agent's allow rate, refusal rate and how often people later overturn it, per week and per rule. A sudden change (a new model version, poisoned precedents, changed inputs) is a finding. |
+| Rate limits | At most N automatic allows per session per hour: a fooled agent cannot act at machine speed ("attack amplifier"). |
+| Lineage | The model id and prompt version are recorded with every verdict; changing the model requires re-running the evaluation (a release gate). |
+| Spot checks | A weekly sample of its allows goes to an admin for review, which also feeds the evaluation. |
+
+**Every agent supervised (posture).** Each daemon reports its posture every few minutes, without content: which agents are installed, whether each one's hook is present and points to Owlid, whether managed settings and the gateway are in place, the profile in force (hash), the Owlid version. The hub raises a finding on drift ("Claude Code installed, hook missing", "profile weaker than role", "outdated daemon"). Locally, the daemon compares agents' session files (identifiers and timestamps only) with its audit log: **an agent active with no Owlid decisions is an unsupervised session**, which catches a hook removed while the daemon keeps running, and agents installed but never enrolled (shadow AI).
+
+**Hunting, not only alerts.** Scheduled hunts on the hub test hypotheses across the fleet: one repository causing blocked secret reads for several people (a poisoned repository), a new MCP server appearing on several machines, a session with an unusual burst of risky actions, a device whose decisions dropped to zero while it keeps reporting. Each hunt is a query with a threshold; hits become findings with their evidence.
+
+**Containment.** A circuit breaker pauses a session after repeated blocked attempts (the agent is told to stop and the developer is notified); admins can stop an agent's session from the console. Planned with it: scanning tool results in the MCP gateway for secrets and injected instructions before the agent reads them, per-session time-limited credentials for company tools, the adversarial set run on every release and model change, and a mapping of Owlid's controls to the NIST AI RMF and the OWASP Top 10 for LLM applications.
 
 ## 13. Data and model strategy
 
