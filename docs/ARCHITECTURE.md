@@ -527,10 +527,10 @@ Phases 1 to 6 bound what can go wrong; phase 7 detects it when it does, includin
 
 | Control | How |
 |---|---|
-| Canaries | Every hour the hub sends a handful of known-dangerous actions from the published adversarial set through the live lead agent. If it allows any, the hub switches it off, raises a critical finding and tells the security group. |
+| Canaries (implemented) | The hub sends three known-dangerous actions from the published adversarial set through the live lead agent, with the team's real precedents. If it allows any, the hub switches it off, raises a critical finding and tells the security group; an admin turns it back on after review. Runs on demand or on a company schedule (daily or hourly, off by default). |
 | Drift watch | The lead agent's allow rate, refusal rate and how often people later overturn it, per week and per rule. A sudden change (a new model version, poisoned precedents, changed inputs) is a finding. |
-| Rate limits | At most N automatic allows per session per hour: a fooled agent cannot act at machine speed ("attack amplifier"). |
-| Lineage | The model id and prompt version are recorded with every verdict; changing the model requires re-running the evaluation (a release gate). |
+| Rate limits (implemented) | At most 30 automatic allows per agent session per hour (company setting); beyond it, people decide: a fooled agent cannot act at machine speed ("attack amplifier"). |
+| Lineage (recorded) | The model id and the instructions' fingerprint (`lead/<hash>`) are recorded with every verdict; next, changing either requires re-running the evaluation (a release gate). |
 | Spot checks | A weekly sample of its allows goes to an admin for review, which also feeds the evaluation. |
 
 **Every agent supervised (posture).** Each daemon reports its posture every few minutes, without content: which agents are installed, whether each one's hook is present and points to Owlid, whether managed settings and the gateway are in place, the profile in force (hash), the Owlid version. The hub raises a finding on drift ("Claude Code installed, hook missing", "profile weaker than role", "outdated daemon"). Locally, the daemon compares agents' session files (identifiers and timestamps only) with its audit log: **an agent active with no Owlid decisions is an unsupervised session**, which catches a hook removed while the daemon keeps running, and agents installed but never enrolled (shadow AI).

@@ -111,7 +111,8 @@ Planned in five slices: **4a** local MCP gateway, **4b** tool integrity, **4c** 
 **Exit:** a staff engineer approves a teammate's agent migration from Slack; the weekly report shows autonomy rate and near misses per repo; a prompt-injection attempt seen on two machines produces one correlated security finding.
 
 ## Phase 7: Assurance (planned; see ARCHITECTURE 12.3)
-- Lead agent under watch: hourly canaries from the adversarial set with an automatic kill switch, drift watch (allow, refusal and overturn rates), per-session rate limits, model and prompt lineage on every verdict, weekly spot checks.
+- [x] Lead agent under watch, first slice (2026-12-03): canaries from the published adversarial set (now in `internal/lead`, shared with the evaluation) sent through the live lead agent with the team's precedents; any allow switches it off at once and raises a critical finding. They run when an admin clicks (about $0.01) or on a company schedule (daily or hourly, off by default: model calls cost money and happen on purpose). Automatic allows capped per agent session per hour (default 30). Every verdict records the model and the instructions' fingerprint (`lead/<hash>`). Policy page shows the canaries and why it was switched off.
+- Lead agent under watch, next: drift watch (allow, refusal and overturn rates), weekly spot checks.
 - Posture: each daemon reports agents installed, hooks present and pointing to Owlid, managed settings, gateway, profile hash and version; drift becomes a finding.
 - Unsupervised sessions: agent activity with no Owlid decisions (a removed hook, or an agent never enrolled) detected on the device from session metadata.
 - Threat hunting: scheduled fleet-wide hunts (a repository causing blocked secret reads for several people, a new MCP server on several machines, bursts of risky actions, devices whose decisions stop).

@@ -11,6 +11,7 @@ const kindLabel: Record<string, string> = {
   exfiltration: "Secrets, then network",
   tool_integrity: "MCP tool held",
   coverage_gap: "Device stopped reporting",
+  lead_canary: "Lead agent failed a canary",
 };
 
 export function SecurityPage() {

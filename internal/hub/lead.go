@@ -38,9 +38,30 @@ type LeadSettings struct {
 	// judges the action against it. Off unless an admin turns it on;
 	// everyone can see the setting in the console.
 	TaskContext bool `json:"task_context"`
+	// MaxPerHour caps automatic allows per agent session per hour (0: 30):
+	// a fooled lead agent cannot act at machine speed.
+	MaxPerHour int `json:"max_per_hour,omitempty"`
+	// Canaries is how often canaries run on their own: "" (only when an
+	// admin clicks), "daily" or "hourly". Each run is three model calls.
+	Canaries string `json:"canaries,omitempty"`
 }
 
 func (l LeadSettings) sharesTask() bool { return l.Enabled && l.TaskContext }
+
+func (l LeadSettings) maxPerHour() int {
+	if l.MaxPerHour <= 0 {
+		return 30
+	}
+	return l.MaxPerHour
+}
+
+// leadAllowsLastHour counts the lead agent's allows for one agent session.
+func (s *Store) leadAllowsLastHour(ctx context.Context, deviceID, session string) int {
+	var n int
+	_ = s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM requests WHERE device_id=? AND via=? AND status='approved' AND created>=?
+		AND json_extract(data,'$.tool_call.session_id')=?`, deviceID, ViaLead, s.now().Add(-time.Hour).Unix(), session).Scan(&n)
+	return n
+}
 
 func defaultLead() LeadSettings {
 	return LeadSettings{Model: "us.anthropic.claude-sonnet-5-5", Threshold: 0.8}
@@ -120,6 +141,10 @@ func (s *Server) triage(ctx context.Context, req *Request) bool {
 	case v.Decision == "deny":
 		return s.leadDecide(ctx, req, false, v) == nil
 	case v.Decision == "allow" && v.Confidence >= ls.Threshold && leadMayAllow(req.Tier) && quorumOf(req) < 2:
+		if n := s.store.leadAllowsLastHour(ctx, req.DeviceID, ar.ToolCall.SessionID); n >= ls.maxPerHour() {
+			s.log.Warn("lead agent allow cap reached; asking people", "id", req.ID, "session", ar.ToolCall.SessionID, "allows", n)
+			return false
+		}
 		return s.leadDecide(ctx, req, true, v) == nil
 	}
 	return false
@@ -176,7 +201,15 @@ func (s *Server) consoleLead(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireUser(w, r); !ok {
 		return
 	}
-	writeJSON(w, s.store.LeadSettings(r.Context()))
+	writeJSON(w, map[string]any{"settings": s.store.LeadSettings(r.Context()), "prompt": lead.PromptVersion,
+		"canaries": s.store.recentCanaries(r.Context(), 9), "killed": json.RawMessage(nonEmpty(s.store.setting(r.Context(), "lead_killed")))})
+}
+
+func nonEmpty(v string) string {
+	if v == "" {
+		return "null"
+	}
+	return v
 }
 
 func (s *Server) consoleSetLead(w http.ResponseWriter, r *http.Request) {
@@ -194,5 +227,9 @@ func (s *Server) consoleSetLead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.log.Info("lead agent settings", "enabled", in.Enabled, "model", in.Model, "threshold", in.Threshold, "task_context", in.TaskContext, "by", admin.Name)
+	if in.Enabled {
+		_ = s.store.setSetting(r.Context(), "lead_killed", "") // an admin reviewed and turned it back on
+		_ = s.store.setSetting(r.Context(), "canary_last", "") // canaries run on the next minute tick
+	}
 	writeJSON(w, in)
 }

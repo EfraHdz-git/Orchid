@@ -165,6 +165,7 @@ func (s *Server) Handler() http.Handler {
 	web.HandleFunc("GET /api/console/policy", s.consolePolicy)
 	web.HandleFunc("GET /api/console/lead", s.consoleLead)
 	web.HandleFunc("POST /api/console/lead", s.consoleSetLead)
+	web.HandleFunc("POST /api/console/lead/canaries", s.consoleRunCanaries)
 	web.HandleFunc("GET /api/console/findings", s.consoleFindings)
 	web.HandleFunc("GET /api/console/reports", s.consoleReport)
 	web.HandleFunc("GET /api/console/export", s.consoleExport)
@@ -257,6 +258,7 @@ func (s *Server) Serve(ctx context.Context) error {
 			case <-rt.C:
 				s.Remind(ctx)
 				s.Fallbacks(ctx)
+				s.LeadCanaries(ctx)
 				s.WeeklyReport(ctx)
 				s.CoverageGaps(ctx)
 			}

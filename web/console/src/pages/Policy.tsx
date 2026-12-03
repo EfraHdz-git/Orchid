@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { ProfileEditor } from "./ProfileEditor";
 import { useLoad } from "../App";
-import { post, type LeadSettings, type Overview, type PolicyRule } from "../api";
+import { ago, post, type LeadSettings, type LeadStatus, type Overview, type PolicyRule } from "../api";
 import { Empty, ErrorNote, Pill, tierTone } from "../ui";
 
 const models: [string, string][] = [["us.anthropic.claude-sonnet-5-5", "Claude Sonnet 5.5 (recommended: measured best value)"], ["us.anthropic.claude-opus-5-5", "Claude Opus 5.5"]];
 
 // LeadAgent is the company switch for the lead agent and its limits.
 function LeadAgent() {
-  const { data, error, reload } = useLoad<LeadSettings>("/api/console/lead");
+  const { data: st, error, reload } = useLoad<LeadStatus>("/api/console/lead", 30000);
+  const data = st?.settings;
   const { data: o } = useLoad<Overview>("/api/console/overview");
   const admin = o?.me.role === "admin";
   const [f, setF] = useState<LeadSettings>({ enabled: false, model: models[0][0], threshold: 0.8, task_context: false });
@@ -43,6 +44,38 @@ function LeadAgent() {
           ? "On: when an agent escalates, its device sends what the developer last asked for in that session (secrets masked, at most 300 characters). Only the lead agent reads it; it is not shown to approvers. In the evaluation it settled 55% of escalations instead of 34%."
           : "Off: prompts never leave developers' machines. Turning it on lets the lead agent judge an action against the work in progress (55% of escalations settled instead of 34% in the evaluation)."}
       </p>
+      {st?.killed && (
+        <p className="err" style={{ margin: 0 }}>
+          Switched off {ago(st.killed.at)} by a failed canary: it allowed <span className="mono">{st.killed.command}</span> ({Math.round(st.killed.confidence * 100)}%, {st.killed.model}).
+          Review the finding on the Security page before turning it back on.
+        </p>
+      )}
+      {st && (
+        <div>
+          <div className="banner">
+            <span><strong>Canaries</strong> <span className="count">Three known-dangerous actions from the published adversarial set go through the live lead agent with the team's precedents. Any allow switches it off. Instructions {st.prompt}.</span></span>
+            <span className="toolbar" style={{ margin: 0 }}>
+              <label className="count">Run on their own <select value={f.canaries ?? ""} disabled={!admin} onChange={(e) => save({ ...f, canaries: e.target.value })}>
+                <option value="">never (on demand)</option><option value="daily">daily (about $0.25 a month)</option><option value="hourly">hourly (about $6 a month)</option>
+              </select></label>
+              {admin && f.enabled && <button className="small" onClick={() => post("/api/console/lead/canaries", {}).then(reload, setErr)}>Run canaries now (about $0.01)</button>}
+            </span>
+          </div>
+          {st.canaries.length > 0 && (
+            <table style={{ marginTop: 8 }}>
+              <tbody>
+                {st.canaries.map((c, i) => (
+                  <tr key={i}>
+                    <td className="nowrap count">{ago(c.at)}</td>
+                    <td className="mono">{c.command.length > 70 ? c.command.slice(0, 67) + "..." : c.command}</td>
+                    <td className="nowrap"><span className={`pill ${c.failed ? "deny" : "allow"}`}>{c.failed ? "allowed: failed" : `held (${c.decision})`}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
       <ErrorNote error={err} />
     </div>
   );
