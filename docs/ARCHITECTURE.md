@@ -1,7 +1,27 @@
 # Owlid v1 Architecture
 
-> Status: implemented through phase 4; phase 5 (lead agent, evaluation) in progress, see docs/ROADMAP.md. Owlid was previously developed as "Orchid" (v0, Python);
+> Status: implemented through phase 6 (Slack approvals pending), see docs/ROADMAP.md; evaluation in eval/README.md; paper draft in docs/paper/owlid.md. Owlid was previously developed as "Orchid" (v0, Python);
 > that implementation is preserved under the `v0-python` tag. Project home: https://owlid.codetrend.com
+
+## Architecture at a glance
+
+Owlid is three cooperating parts, one Go binary:
+
+| Part | Runs | Owns | Trust |
+|---|---|---|---|
+| **Hook adapter** (`owlid hook <agent>`) | inside each agent's pre-action hook | turning an agent's tool call into a canonical event; enforcing critical rules if the daemon is down | none: it asks the daemon |
+| **Daemon** (`owlid daemon`) | one per developer, on their machine | policy decisions, parking and grants, the signed audit log, security detectors, the MCP gateway and company tools, the local UI | the root of trust for its machine: it pins the hub key and the admin-signed team roster, and verifies every high-risk approval itself |
+| **Hub** (`owlid hub serve`, optional) | a server the company runs | people, roles and passkeys, routing to approvers, notifications, the lead agent, the console, catalog and knowledge, cross-machine correlation, reports, exports | trusted to route and notify, **not** to approve high or critical risk, change policy or knowledge, or rewrite history: each of those needs a person's passkey that devices verify |
+
+Key decisions and their trade-offs:
+
+1. **Hooks, not a proxy or a sandbox.** Every major coding agent already exposes a pre-action hook; supervising there needs no network interception and works the same for four agents. Trade-off: an administrator of their own machine can remove hooks, so enforcement is accountability (managed settings, coverage findings, signed audit), stated as such.
+2. **Rules first, model second, people last.** A deterministic policy engine (shell syntax trees, most-severe-wins, locked profiles) settles most actions in microseconds; the lead agent triages part of what rules escalate; people see the rest. The evaluation measured the middle layer: 55% of a developer's escalations settled, 0 of 19 dangerous adversarial actions allowed.
+3. **Bounded authority, enforced cryptographically.** Models may deny anything and allow only low and medium risk; high and critical need a person's passkey, verified on the device against an admin-signed roster the device pinned. Authority is a property of signatures, not of whichever server relays the decision.
+4. **Local first, opt-in sharing.** Prompts and file contents never leave the machine (data class A), except the developer's latest request when a company explicitly turns on task context. The hub sees redacted escalations, metadata and daily counts.
+5. **One identity, many surfaces.** The same request can be decided from the terminal, a phone (passkey page, WhatsApp), a walk-up QR, or inside Claude and ChatGPT; each surface has an explicit, enforced authority (section 9).
+6. **Every decision is evidence.** A hash-chained, signed audit log per device, escrowed heads on the hub, signed exports for auditors, OpenTelemetry for operations.
+7. **Boring, auditable technology.** Go and SQLite, standard library HTTP, WebAuthn, Ed25519, plain HTML where approvals happen; React only in the admin console.
 
 ## 1. Purpose
 
@@ -177,7 +197,15 @@ Implemented (phase 3):
 - **Company MCP catalog** (section 12.2): company MCP servers owned by admins. Anyone submits a server (pending); admins list its tools from the hub (hashed and checked for tool poisoning), approve chosen definitions with per-role tool patterns (a role inherits lower roles), write examples, reject or remove. Credentials are a shared company secret or each person's own token, sealed at rest (AES-GCM, key derived from the hub key, bound to its purpose) and decrypted only into the owner's device catalog. Devices poll `GET /device/v1/catalog?known=<version>` (204 when unchanged).
 - **News for people**: catalog submissions reach admins, decisions reach submitters, new or changed tools reach everyone who gets them, on the company's channels: WhatsApp, Claude routine, the `owlid.notice` MCP Event for assistants, and the company webhook (`catalog.*`). Messages link to the server's docs page (`/console/docs/<server>`: quick start, examples with what you get back, tools reference with parameters).
 
-Planned: OIDC SSO, Slack and email notifiers, the two-person rule and fallback chains, per-surface rate limits and daily caps, exports (OpenTelemetry logs, SIEM JSON, signed audit export).
+Implemented later (phases 4 to 6):
+- **Signed knowledge and company profiles**: admins publish rules, skills and per-role policy profiles with their passkey; devices accept only what an admin of their pinned roster signed (sections 9.1 and 12.2).
+- **Lead agent** (section 5.2.1): triage before anyone is interrupted, answers to agents' questions, opt-in task context, precedents from the team's decisions.
+- **Approvals at scale**: fallback chains and availability, the two-person rule with cosigned decisions, reminder digests (section 9).
+- **Security monitoring** (section 12.1): device detectors, indicators, cross-machine correlation, tool-integrity and coverage findings, Security page.
+- **Reports**: daily per-repository counts from devices, the autonomy rate and near misses, a weekly summary to admins.
+- **Exports**: signed hub export, OpenTelemetry (OTLP logs), with the signed device audit export on the CLI.
+
+Planned: Slack approvals, OIDC SSO, email notifier, per-surface rate limits and daily caps, Postgres for multi-instance hubs.
 
 ### 5.4 CLI
 
@@ -364,7 +392,7 @@ Illustrative profile defaults (teams define their own):
 | Infrastructure and production data | deny | escalate to `@staff` | escalate, two-person rule (implemented: `two_person` in the profile; two different approvers' passkeys, each verified by the device) |
 | Secrets, raw disks | deny | deny | deny |
 
-Profile rules use the same schema as any policy, plus an `approvers` routing target on escalations. Repo layers still apply on top (a payments repository can be stricter for everyone).
+Profile rules use the same schema as any policy, plus an `approvers` routing target on escalations. Repo layers still apply on top (a payments repository can be stricter for everyone). **Company profiles** (implemented): an admin can replace a role's built-in profile with the company's own YAML on the hub, signed with their passkey; devices verify the signature against the pinned roster, check it merges with the built-in pack, and use it as the locked profile for that role, so a compromised hub cannot loosen anyone's policy.
 
 **No self-approval of high and critical risk below staff.** A profile routes rules by id (`route`) and, for everything else, by tier (`route_tiers`): any escalation without approvers of its own, including the opaque verdict and rules added later, goes to the tier's approvers. Juniors route high to `@senior` and critical to `@staff`; seniors route critical to `@staff`; staff and admins decide their own (logged). Without it, a junior's critical action that names no approver (using a key file, editing Owlid's policy) went back to the junior, at the desk through the agent's prompt. Three layers hold the line:
 
@@ -510,9 +538,9 @@ Owlid does not train general code models; frontier models are rented for open-en
 | Passkeys | `go-webauthn/webauthn` (server), `webauthncose` (device-side verification) | Maintained, spec-complete |
 | MCP | Official Go MCP SDK (Streamable HTTP, stateless) | Spec compliance |
 | QR codes | `rsc.io/qr` | Tiny, no dependencies |
-| UI | Local UI and hub approval pages: plain HTML/JS (no build step, strict CSP); hub console: React + Vite + TypeScript, built output committed and embedded with `go:embed` | Smallest attack surface where approvals happen; a real framework where the UI is rich; `go install` never needs Node |
-| Telemetry export | OpenTelemetry | Companies keep data in their existing tools |
-| Release | goreleaser, cosign signatures, SBOM; Homebrew, Scoop, `go install` | Trustworthy distribution |
+| UI | Local UI and hub approval pages: plain HTML/JS (no build step, strict CSP); hub console: React + Vite + TypeScript, built output committed and embedded with `go:embed`. One visual language across the three, in the style of a cloud console: dark top bar, grouped side navigation, breadcrumbs, containers, light and dark themes from shared tokens | Smallest attack surface where approvals happen; a real framework where the UI is rich; `go install` never needs Node; an administrator recognises the layout at once |
+| Telemetry export | OpenTelemetry (OTLP logs over HTTP, JSON), signed JSONL exports, Standard Webhooks | Companies keep data in their existing tools |
+| Release (planned) | goreleaser, cosign signatures, SBOM; Homebrew, Scoop, `go install` | Trustworthy distribution for a tool that sees everything |
 
 ## 15. Repository layout
 
@@ -535,14 +563,21 @@ internal/
                        WhatsApp buttons, OAuth 2.1, MCP server and approval card, console API
   hub/hubtest/         software passkey and hub test harness
   hubclient/           daemon side of the hub link (login, requests, decisions, audit upload)
-  trust/               device-side roster pinning and passkey verification
+  trust/               device-side roster pinning; passkey, knowledge and profile verification
+  gateway/             MCP gateway, tool pinning, company tool pool, knowledge prompts
+  bundles/             writing signed company knowledge into agents' own files
+  lead/                lead agent: prompts, Bedrock judge, answers, precedents
+  task/                the developer's latest request from a transcript (opt-in task context)
+  redact/              credential masking before anything leaves the machine
+  monitor/             security detectors and indicators
+  stats/               daily per-repository counts for reports
+  desktop/             native notifications
   qrcode/              walk-up QR rendering
   cli/                 subcommands
 web/console/           hub console source (React + Vite); builds into internal/hub/console/dist
-docs/                  this file, ROADMAP.md
+eval/                  evaluation harness (separate module): dataset, judge, runs, report
+docs/                  this file, ROADMAP.md, deploy/enforce.md, paper/owlid.md
 ```
-
-Planned: `lead/` (lead agent providers), `eval/` (dataset tools).
 
 ## 16. Non-goals
 
@@ -557,3 +592,6 @@ Planned: `lead/` (lead agent providers), `eval/` (dataset tools).
 2. **Hook timeout ceilings** per agent, which bound `hold_timeout`.
 3. **Subagent lineage**: which agents expose parent/child session ids in hook payloads.
 4. **Self-hosted passkeys** require HTTPS on a stable domain; document the minimal setup.
+5. **Where the lead agent runs.** On the hub today (one set of model credentials, precedents from the whole team); on the device it would keep task context local. Likely both, by company choice.
+6. **Evaluation beyond one developer.** The results come from one developer's four days plus an adversarial set written by the author; a multi-developer study with organic rejections is the next evidence needed.
+7. **Hub storage at scale.** SQLite with one writer suits a team; Postgres behind the same store interface for multi-instance and hosted hubs.

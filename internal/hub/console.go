@@ -284,6 +284,12 @@ func (s *Server) consolePolicy(w http.ResponseWriter, r *http.Request) {
 	out := map[string][]rule{}
 	for _, name := range policy.Profiles() {
 		prof, err := policy.Profile(name)
+		if tp, terr := s.store.teamProfile(r.Context(), name); terr == nil && tp != nil { // the company's own
+			if f, perr := policy.Parse([]byte(tp.YAML), "team:"+name); perr == nil {
+				f.Locked = true
+				prof, err = f, nil
+			}
+		}
 		if err != nil {
 			continue
 		}

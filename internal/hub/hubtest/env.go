@@ -300,3 +300,17 @@ func (p *Person) Get(path string, want int) string {
 	}
 	return string(data)
 }
+
+// PublishProfile publishes a company profile for role, signing with p's passkey.
+func (p *Person) PublishProfile(role, yaml string, want int) map[string]json.RawMessage {
+	p.E.T.Helper()
+	begin := p.Post("/api/console/profiles/"+role+"/publish/begin", map[string]string{"yaml": yaml}, want)
+	if want != 200 || string(begin["unchanged"]) == "true" {
+		return begin
+	}
+	assertion, err := p.Auth.Get(begin["options"])
+	if err != nil {
+		p.E.T.Fatal(err)
+	}
+	return p.PostRaw("/api/console/profiles/"+role+"/publish/finish?ceremony="+Str(begin["ceremony"]), assertion, 200)
+}

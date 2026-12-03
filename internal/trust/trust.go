@@ -147,6 +147,17 @@ func (s *Store) VerifyApproval(dec hub.Decision, req approval.Request, requester
 // VerifyBundle checks that an admin of the pinned roster signed exactly
 // these bundle bytes with their passkey.
 func (s *Store) VerifyBundle(signed []byte, signer string, a *hub.Assertion) error {
+	return s.verifyAdmin(hub.BundleChallenge(signed), signed, signer, a)
+}
+
+// VerifyProfile checks that an admin of the pinned roster signed exactly
+// these team-profile bytes (a separate challenge: a knowledge signature can
+// never pass as a policy).
+func (s *Store) VerifyProfile(signed []byte, signer string, a *hub.Assertion) error {
+	return s.verifyAdmin(hub.ProfileChallenge(signed), signed, signer, a)
+}
+
+func (s *Store) verifyAdmin(challenge, signed []byte, signer string, a *hub.Assertion) error {
 	s.mu.Lock()
 	roster := s.roster
 	s.mu.Unlock()
@@ -160,7 +171,7 @@ func (s *Store) VerifyBundle(signed []byte, signer string, a *hub.Assertion) err
 	if !ok || !strings.EqualFold(who.User, signer) || who.Role != "admin" {
 		return fmt.Errorf("not signed by an admin of the trusted roster (%s)", signer)
 	}
-	return s.verify(cred, hub.BundleChallenge(signed), *a)
+	return s.verify(cred, challenge, *a)
 }
 
 // Role is a person's role in the pinned roster, or "" when unknown.

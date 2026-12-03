@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ProfileEditor } from "./ProfileEditor";
 import { useLoad } from "../App";
 import { post, type LeadSettings, type Overview, type PolicyRule } from "../api";
 import { Empty, ErrorNote, Pill, tierTone } from "../ui";
@@ -50,7 +51,9 @@ function LeadAgent() {
 const decisionTone = (d: string) => (d === "allow" ? "allow" : d === "deny" ? "deny" : "ask");
 
 export function PolicyPage() {
-  const { data, error } = useLoad<Record<string, PolicyRule[]>>("/api/console/policy");
+  const { data, error, reload: reloadRules } = useLoad<Record<string, PolicyRule[]>>("/api/console/policy");
+  const { data: me } = useLoad<Overview>("/api/console/overview");
+  const isAdmin = me?.me.role === "admin";
   const names = data ? Object.keys(data).sort((a, b) => ["junior", "senior", "staff", "admin"].indexOf(a) - ["junior", "senior", "staff", "admin"].indexOf(b)) : [];
   const [profile, setProfile] = useState("junior");
   const [q, setQ] = useState("");
@@ -58,13 +61,14 @@ export function PolicyPage() {
   return (
     <>
       <h1>Policy</h1>
-      <p className="sub">What each profile's agents may do, as devices enforce it: the built-in pack merged with the profile, with routes to approvers. Read-only; teams change it in policy files under review.</p>
+      <p className="sub">What each profile's agents may do, as devices enforce it: the built-in pack merged with the profile, with routes to approvers. Admins can replace a role's profile with the company's own, signed with their passkey; repository policies still add their rules on top.</p>
       <LeadAgent />
       <div className="toolbar">
         {names.map((n) => <button key={n} aria-pressed={n === profile} className={n === profile ? "primary" : ""} onClick={() => setProfile(n)}>{n}</button>)}
         <input type="search" placeholder="Search rules" value={q} onChange={(e) => setQ(e.target.value)} />
         <span className="count">{rules.length} rules</span>
       </div>
+      {isAdmin && <div className="toolbar"><ProfileEditor role={profile} onPublished={reloadRules} /></div>}
       <ErrorNote error={error} />
       {!data ? <Empty>Loading...</Empty> : rules.length === 0 ? <Empty>No rules match.</Empty> : (
         <div className="tablewrap">

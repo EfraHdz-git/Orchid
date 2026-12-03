@@ -98,7 +98,6 @@ function Reader({ b, all, go }: { b: Bundle; all: Bundle[]; go: (n: string) => v
         {all.map((x) => <button key={x.name} className={`nav ${x.name === b.name ? "on" : ""}`} aria-current={x.name === b.name ? "page" : undefined} onClick={() => go(x.name)}>{x.title}</button>)}
       </nav>
       <article className="docs-main">
-        <div className="crumbs">Docs / Company knowledge / {b.title}</div>
         <h1>{b.title}</h1>
         <div className="toolbar"><Pill tone={statusTone(b.status)}>{b.status}</Pill><Pill tone="allow">{kindLabel[b.kind]}</Pill><Pill tone="muted">{b.classification}</Pill>
           <span className="count">revision {b.revision}, {ago(b.updated)}{b.decided_by ? ` by ${b.decided_by}` : ""}</span></div>

@@ -18,6 +18,22 @@ var profileFS embed.FS
 // profile rather than a file.
 const profilePrefix = "profile:"
 
+// teamPrefix marks a company profile file (published on the hub, signed by
+// an admin, verified by the device); it loads as a locked layer.
+const teamPrefix = "team:"
+
+// TeamProfilePath, when set, returns the file holding the company's own
+// profile for a role, or "" to use the built-in one. Set by the CLI.
+var TeamProfilePath func(name string) string
+
+// LayerFile is the file behind a layer path ("" for built-in profiles).
+func LayerFile(path string) string {
+	if strings.HasPrefix(path, profilePrefix) {
+		return ""
+	}
+	return strings.TrimPrefix(path, teamPrefix)
+}
+
 // Profiles lists the built-in profile names.
 func Profiles() []string {
 	entries, _ := profileFS.ReadDir("profiles")

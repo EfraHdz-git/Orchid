@@ -3,20 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
   <title>Owlid</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
   <div class="shell">
+    <header class="topbar">
+      <span class="brand"><img src="favicon.svg" alt="" width="22" height="22"><span>owlid</span></span>
+      <span class="spacer"></span>
+      <span class="who" id="foot"></span>
+    </header>
     <nav class="side" aria-label="Sections">
-      <div class="brand"><img src="favicon.svg" alt="" width="26" height="26"><span>owlid</span></div>
-      <button class="nav" data-view="overview">Overview</button>
+      <div class="side-title">This machine</div>
+      <button class="nav" data-view="overview" style="padding-left: 24px">Overview</button>
+      <div class="side-group">Decisions</div>
       <button class="nav" data-view="approvals">Approvals <span id="badge" class="badge" hidden></span></button>
       <button class="nav" data-view="activity">Activity</button>
       <button class="nav" data-view="sessions">Sessions</button>
+      <div class="side-group">Policy</div>
       <button class="nav" data-view="policy">Policy tester</button>
-      <div class="side-foot" id="foot"></div>
+      <div class="side-foot">Local supervisor: decisions and audit stay on this machine.</div>
     </nav>
     <main id="main" tabindex="-1"></main>
   </div>

@@ -13,18 +13,19 @@ import { KnowledgePage } from "./pages/Knowledge";
 import { SecurityPage } from "./pages/Security";
 import { ReportsPage } from "./pages/Reports";
 
+// Pages, grouped in the side navigation like a cloud console.
 const pages = [
-  { id: "overview", label: "Overview", el: () => <OverviewPage /> },
-  { id: "requests", label: "Requests", el: () => <RequestsPage /> },
-  { id: "reports", label: "Reports", el: () => <ReportsPage /> },
-  { id: "devices", label: "Devices", el: () => <DevicesPage /> },
-  { id: "team", label: "Team", el: () => <TeamPage /> },
-  { id: "tools", label: "Tools", el: () => <ToolsPage /> },
-  { id: "docs", label: "Docs", el: () => <DocsPage /> },
-  { id: "knowledge", label: "Knowledge", el: () => <KnowledgePage /> },
-  { id: "security", label: "Security", el: () => <SecurityPage /> },
-  { id: "notifications", label: "Notifications", el: () => <NotificationsPage /> },
-  { id: "policy", label: "Policy", el: () => <PolicyPage /> },
+  { id: "overview", label: "Overview", group: "", el: () => <OverviewPage /> },
+  { id: "requests", label: "Requests", group: "Operate", el: () => <RequestsPage /> },
+  { id: "security", label: "Security", group: "Operate", el: () => <SecurityPage /> },
+  { id: "reports", label: "Reports", group: "Operate", el: () => <ReportsPage /> },
+  { id: "team", label: "Team", group: "People and devices", el: () => <TeamPage /> },
+  { id: "devices", label: "Devices", group: "People and devices", el: () => <DevicesPage /> },
+  { id: "tools", label: "Tools", group: "Tools and knowledge", el: () => <ToolsPage /> },
+  { id: "docs", label: "Docs", group: "Tools and knowledge", el: () => <DocsPage /> },
+  { id: "knowledge", label: "Knowledge", group: "Tools and knowledge", el: () => <KnowledgePage /> },
+  { id: "policy", label: "Policy", group: "Settings", el: () => <PolicyPage /> },
+  { id: "notifications", label: "Notifications", group: "Settings", el: () => <NotificationsPage /> },
 ] as const;
 
 function current(): string {
@@ -65,21 +66,37 @@ export function App() {
   useEffect(() => { // on phones the nav scrolls sideways: keep the current page in view
     document.querySelector(".side .nav.on")?.scrollIntoView({ block: "nearest", inline: "center" });
   }, [page]);
+  const visible = pages.filter((p) => p.id !== "security" || me?.me.role === "admin" || me?.me.groups?.includes("security"));
+  const groups = [...new Set(visible.map((p) => p.group))];
   return (
     <div className="shell">
+      <header className="topbar">
+        <a className="brand" href="/console/"><img src="/assets/favicon.svg" alt="" /><span>owlid</span></a>
+        <span className="spacer" />
+        <a href="/"><Icon name="external" size={14} /> Approvals inbox</a>
+        {me && <span className="who">{me.me.display} ({me.me.role})</span>}
+      </header>
       <nav className="side" aria-label="Sections">
-        <div className="brand"><img src="/assets/favicon.svg" alt="" /><span>owlid</span></div>
-        {pages.filter((p) => p.id !== "security" || me?.me.role === "admin" || me?.me.groups?.includes("security")).map((p) => (
-          <button key={p.id} className={`nav ${p.id === page ? "on" : ""}`} aria-current={p.id === page ? "page" : undefined} onClick={() => go(p.id)}>
-            <Icon name={p.id} /> {p.label}
-          </button>
+        <div className="side-title">Owlid console</div>
+        {groups.map((g) => (
+          <div key={g || "home"}>
+            {g && <div className="side-group">{g}</div>}
+            {visible.filter((p) => p.group === g).map((p) => (
+              <button key={p.id} className={`nav ${p.id === page ? "on" : ""}`} style={g ? undefined : { paddingLeft: 24 }}
+                aria-current={p.id === page ? "page" : undefined} onClick={() => go(p.id)}>{p.label}</button>
+            ))}
+          </div>
         ))}
-        <a className="nav" href="/">
-          <Icon name="external" /> Approvals
-        </a>
-        <div className="side-foot">{me ? `${me.me.display} · ${me.me.role}` : ""}</div>
+        <div className="side-foot">Supervision for AI coding agents</div>
       </nav>
-      <main>{active.el()}</main>
+      <main>
+        <div className="crumbs">
+          <a href="/console/" onClick={(e) => { e.preventDefault(); go("overview"); }}>Owlid</a>
+          {active.group && <><span className="sep">&gt;</span>{active.group}</>}
+          <span className="sep">&gt;</span><span>{active.label}</span>
+        </div>
+        {active.el()}
+      </main>
     </div>
   );
 }

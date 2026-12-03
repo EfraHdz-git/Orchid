@@ -1,8 +1,8 @@
 # Owlid
 
-**An open-source supervision layer for AI coding agents.** Rules settle the obvious, a lead agent triages the ambiguous, and humans are asked only about what is actually risky, wherever they are: the terminal, a phone, Slack, or their AI assistant (Claude, ChatGPT, Gemini).
+**An open-source supervision layer for AI coding agents.** Rules settle the obvious, a lead agent triages the ambiguous, and humans are asked only about what is actually risky, wherever they are: the terminal, a phone (passkey page or WhatsApp), or their AI assistant (Claude, ChatGPT). Slack is next.
 
-> **Status: v1 rewrite in Go, phases 1 to 4 of 6 complete; phase 5 (lead agent and evaluation) in progress.** Local supervision works for Claude Code, Codex, Cursor and Antigravity CLI (live-validated on Windows). The hub routes risky actions to the right approvers, who are alerted on WhatsApp, Claude or ChatGPT and decide with a passkey, a WhatsApp button, a walk-up QR or from inside their AI assistant; devices verify high-risk approvals themselves, so even a compromised hub cannot approve them. Demo: https://owlid.codetrend.com. Evaluation results: eval/README.md. See [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Status: v1 rewrite in Go, phases 1 to 6 implemented (Slack approvals pending).** Local supervision works for Claude Code, Codex, Cursor and Antigravity CLI (live-validated on Windows). The hub routes risky actions to the right approvers, who are alerted on WhatsApp, Claude or ChatGPT and decide with a passkey, a WhatsApp button, a walk-up QR or from inside their AI assistant; devices verify high-risk approvals themselves, so even a compromised hub cannot approve them. A lead agent settles routine escalations within bounded authority, security monitoring correlates attacks across machines, and every decision is signed evidence. Demo: https://owlid.codetrend.com. Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Evaluation: [eval/README.md](eval/README.md). Roadmap: [docs/ROADMAP.md](docs/ROADMAP.md).
 >
 > Owlid was previously developed as *Orchid*, a Python prototype for Claude Code only. That code is preserved under the [`v0-python`](https://github.com/EfraHdz-git/owlid/tree/v0-python) tag.
 
@@ -11,7 +11,7 @@
 Developers now run many agents at once (Claude Code, Codex, Cursor, Antigravity) across several machines. Each one either interrupts constantly or runs with permissions nobody is watching. Owlid sits on the hooks those agents already expose and makes one decision per action:
 
 1. **Rules** decide the obvious cases instantly and explainably. Shell and PowerShell commands are parsed into a syntax tree, so `ls; git push --force` cannot hide behind `ls`.
-2. **A lead agent** (optional, bring your own model; phase 5) explains, triages and answers routine questions.
+2. **A lead agent** (optional; Claude on Amazon Bedrock today) triages what rules escalated and answers agents' routine questions, within bounded authority: it may allow only low and medium risk, never what needs a person's passkey.
 3. **A human** approves what is risky, on whatever surface they already use. Unanswered requests park safely instead of failing open.
 
 Every decision lands in a tamper-evident audit log (hash chain plus Ed25519 signatures). In team mode, risky actions route to whoever owns that risk, which makes Owlid change management for AI agents.
