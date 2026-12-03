@@ -59,6 +59,7 @@ export function DevicesPage() {
               ["Last seen", ago(sel.last_seen)],
               ["Audit", sel.audit.seq ? `verified to entry ${sel.audit.seq}, reported ${ago(sel.audit.reported)}` : "not reported yet"],
               ["Chain head", sel.audit.hash ? <span className="mono">{sel.audit.hash}</span> : ""],
+              ["Audit key", sel.audit.key ? <span className="mono">{sel.audit.key}</span> : ""],
               ["Device id", <span className="mono">{sel.id}</span>],
             ]} />
             <h2>Revoke</h2>
