@@ -56,7 +56,7 @@ func (c *policyCache) get(cwd string) *policy.Policy {
 func fileStamp(files []string) string {
 	s := ""
 	for _, f := range files {
-		data, err := os.ReadFile(f)
+		data, err := os.ReadFile(policy.LayerFile(f))
 		if err != nil {
 			s += f + ":absent;"
 			continue

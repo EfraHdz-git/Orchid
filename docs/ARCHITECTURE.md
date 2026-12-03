@@ -364,7 +364,7 @@ Illustrative profile defaults (teams define their own):
 | Infrastructure and production data | deny | escalate to `@staff` | escalate, two-person rule (implemented: `two_person` in the profile; two different approvers' passkeys, each verified by the device) |
 | Secrets, raw disks | deny | deny | deny |
 
-Profile rules use the same schema as any policy, plus an `approvers` routing target on escalations. Repo layers still apply on top (a payments repository can be stricter for everyone).
+Profile rules use the same schema as any policy, plus an `approvers` routing target on escalations. Repo layers still apply on top (a payments repository can be stricter for everyone). **Company profiles** (implemented): an admin can replace a role's built-in profile with the company's own YAML on the hub, signed with their passkey; devices verify the signature against the pinned roster, check it merges with the built-in pack, and use it as the locked profile for that role, so a compromised hub cannot loosen anyone's policy.
 
 **No self-approval of high and critical risk below staff.** A profile routes rules by id (`route`) and, for everything else, by tier (`route_tiers`): any escalation without approvers of its own, including the opaque verdict and rules added later, goes to the tier's approvers. Juniors route high to `@senior` and critical to `@staff`; seniors route critical to `@staff`; staff and admins decide their own (logged). Without it, a junior's critical action that names no approver (using a key file, editing Owlid's policy) went back to the junior, at the desk through the agent's prompt. Three layers hold the line:
 

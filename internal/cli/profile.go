@@ -91,7 +91,7 @@ func runProfile(args []string, stdout, stderr io.Writer) int {
 			}
 			cwd, _ := os.Getwd()
 			for _, p := range policy.LayerPaths(cwd) {
-				if strings.HasPrefix(p, "profile:") {
+				if strings.HasPrefix(p, "profile:") || strings.HasPrefix(p, "team:") {
 					continue // the currently active profile is being replaced
 				}
 				if f, err := policy.LoadFile(p); err == nil {

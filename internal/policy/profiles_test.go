@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -193,5 +195,37 @@ func TestTwoPersonRule(t *testing.T) {
 	bad, _ := Parse([]byte("version: 1\ntwo_person: [git.read]\nrules: []\n"), "user")
 	if _, err := Merge(Builtin(), bad); err == nil {
 		t.Fatal("two_person on a rule that is not routed was accepted")
+	}
+}
+
+// A company profile file replaces the built-in profile for its role, as a
+// locked layer.
+func TestTeamProfileLayer(t *testing.T) {
+	t.Setenv("OWLID_HOME", t.TempDir())
+	file := filepath.Join(t.TempDir(), "team-profile.yaml")
+	_ = os.WriteFile(file, []byte("version: 1\nroute:\n  packages.install: [\"@staff\"]\nrules: []\n"), 0o600)
+	floor, team := RoleFloor, TeamProfilePath
+	t.Cleanup(func() { RoleFloor, TeamProfilePath = floor, team })
+	RoleFloor = func() string { return "junior" }
+	TeamProfilePath = func(name string) string {
+		if name == "junior" {
+			return file
+		}
+		return ""
+	}
+	layers := LayerPaths(t.TempDir())
+	if len(layers) == 0 || layers[0] != "team:"+file {
+		t.Fatalf("layers: %v", layers)
+	}
+	p, err := Load(layers...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := (&Evaluator{policy: p, home: "/home/dev"}).Evaluate(shellCall("npm install left-pad"))
+	if v.Decision != Escalate || strings.Join(v.Approvers, ",") != "@staff" {
+		t.Fatalf("company profile in force: %+v", v.Hit)
+	}
+	if LayerFile(layers[0]) != file || LayerFile("profile:junior") != "" {
+		t.Fatal("LayerFile")
 	}
 }

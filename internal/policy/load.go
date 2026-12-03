@@ -31,7 +31,15 @@ func Builtin() *File {
 func LayerPaths(cwd string) []string {
 	var out []string
 	if name := activeProfile(); name != "" {
-		out = append(out, profilePrefix+name)
+		if TeamProfilePath != nil {
+			if p := TeamProfilePath(name); p != "" {
+				out = append(out, teamPrefix+p) // the company's own profile for this role
+				name = ""
+			}
+		}
+		if name != "" {
+			out = append(out, profilePrefix+name)
+		}
 	}
 	if dir, err := paths.Dir(); err == nil {
 		out = append(out, paths.UserPolicy(dir))
@@ -84,6 +92,18 @@ func LoadBestEffort(paths ...string) (*Policy, []error) {
 func LoadFile(path string) (*File, error) {
 	if name, ok := strings.CutPrefix(path, profilePrefix); ok {
 		return Profile(name)
+	}
+	if file, ok := strings.CutPrefix(path, teamPrefix); ok {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return nil, err
+		}
+		f, err := Parse(data, "team profile")
+		if err != nil {
+			return nil, err
+		}
+		f.Locked = true
+		return f, nil
 	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
