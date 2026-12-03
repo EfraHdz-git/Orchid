@@ -67,7 +67,6 @@ function Article({ s }: { s: CatalogServer }) {
   const first = tools[0] ? `${s.name}__${tools[0].name}` : `${s.name}__<tool>`;
   return (
     <article className="docs-main">
-      <div className="crumbs">Docs / Company tools / {s.title}</div>
       <h1>{s.title}</h1>
       <p className="lead">{s.description || `Company MCP server "${s.name}", available to your agents through Owlid.`}</p>
       <div className="toolbar">

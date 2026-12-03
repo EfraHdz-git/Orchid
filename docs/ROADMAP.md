@@ -2,6 +2,8 @@
 
 Each phase ends with a demo that works end to end. Later phases are direction, not commitment. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
+**Where it stands (2026-12-02):** phases 1 to 6 are implemented and running at https://owlid.codetrend.com, except Slack approvals (phase 6's last exit test). Phase 5's evaluation and paper draft are in `eval/README.md` and `docs/paper/owlid.md`. Next: Slack, then a first public release (see the end of this file).
+
 ## Phase 0: Foundations
 - Name: Owlid (decided). License: Apache-2.0.
 - Go module, CI (lint, test, race detector), goreleaser skeleton, signed releases.
@@ -102,9 +104,19 @@ Planned in five slices: **4a** local MCP gateway, **4b** tool integrity, **4c** 
 - [x] Reports (2026-12-02): devices send daily counts per repository every hour (numbers only: actions, ran alone, lead agent, asked a person, blocked, near misses; repository from the git remote without credentials, else the folder), while the company has reports on. The console's Reports page shows the autonomy rate (allowed by rules or settled by the lead agent, of actions not blocked) and near misses per repository and per day; admins get the weekly summary on Monday, and the company webhook `owlid.report`. Per repository, never per person. Live: the demo machine's last four days arrived.
 - [x] Hub dashboard: Overview, Requests, Reports, Security, Devices, Team, Tools, Docs, Knowledge, Notifications, Policy (audit escrow per device on Devices).
 - [x] Exports (2026-12-02): signed device audit export (`owlid audit export`, verified offline with `owlid audit verify-export`, device key on the Devices page), signed hub export of requests, decisions and findings (console download, same verifier), OpenTelemetry OTLP log records to the company collector (Notifications page), and the signed company webhook.
+- [x] One look across the three UIs (2026-12-02): the hub console, the hub's approval pages and the local UI share a cloud-console layout (dark top bar, grouped side navigation, breadcrumbs, containers, status labels, light and dark themes from the same tokens).
+- Slack approvals (the last phase 6 exit test): a Slack app per company, approve and deny buttons bound to the Slack user, high risk linking to the passkey page.
 - [x] Managed-settings guidance (2026-12-02): [docs/deploy/enforce.md](deploy/enforce.md) (Claude Code managed settings and managed MCP, Codex requirements, the limits stated), and `owlid init claude-code --managed` printing the files for a machine.
 
 **Exit:** a staff engineer approves a teammate's agent migration from Slack; the weekly report shows autonomy rate and near misses per repo; a prompt-injection attempt seen on two machines produces one correlated security finding.
+
+## Next: first public release
+- Merge `rewrite/go` into `main`; tag v1.0.0.
+- Release pipeline: goreleaser binaries for macOS, Linux and Windows, cosign signatures, SBOM; Homebrew and Scoop; a one-line install.
+- Nightly hub database backups (`sqlite3 .backup`) and a restore drill.
+- README with screenshots and a short demo; the landing page; the paper (blog or arXiv) and the announcement.
+- A multi-developer pilot (two or three people, two weeks) for the evaluation.
+- Smaller items carried over: answering agents' questions from WhatsApp and assistants, providers beyond Bedrock (Anthropic API, OpenAI, local models), a digest of end-of-turn events, confirming Codex's `transcript_path` and Cursor's team-hook enforcement.
 
 ## Later (direction)
 - **PR provenance check**: GitHub check summarizing which agent sessions produced a PR, which risky actions were approved and by whom, and policy compliance.

@@ -54,6 +54,8 @@ async function render(auto = false) {
   if (auto && typing) { timer = setTimeout(() => render(true), 4000); return; } // never rebuild under the cursor
   try {
     await views[view]();
+    const label = document.querySelector(`.nav[data-view="${view}"]`)?.firstChild?.textContent?.trim() || view;
+    main.prepend(h("div", { class: "crumbs" }, "This machine", h("span", { class: "sep" }, ">"), label));
   } catch (e) {
     main.replaceChildren(h("h1", {}, "Owlid"), h("p", { class: "err" }, e.message));
     if (e.status === 401) return; // a stale token never recovers: stop polling
