@@ -18,6 +18,7 @@ import (
 
 const installUsage = `usage:
   owlid init <claude-code|codex|cursor|antigravity>      [--settings file] [--exe path] [--timeout 600] [--dry-run]
+  owlid init claude-code --managed                       print managed settings that lock Owlid in (for MDM)
   owlid uninstall <claude-code|codex|cursor|antigravity> [--settings file] [--dry-run]
 
 claude-code edits ~/.claude/settings.json; codex edits $CODEX_HOME/hooks.json
@@ -31,6 +32,7 @@ type installOpts struct {
 	exe      string
 	timeout  int
 	dryRun   bool
+	managed  bool
 }
 
 func parseInstall(name string, args []string, stderr io.Writer) (*installOpts, bool) {
@@ -49,6 +51,7 @@ func parseInstall(name string, args []string, stderr io.Writer) (*installOpts, b
 	fs.StringVar(&o.exe, "exe", exe, "")
 	fs.IntVar(&o.timeout, "timeout", defaultHookTimeout, "")
 	fs.BoolVar(&o.dryRun, "dry-run", false, "")
+	fs.BoolVar(&o.managed, "managed", false, "")
 	if !known || fs.Parse(args[1:]) != nil || fs.NArg() != 0 || o.timeout < 10 {
 		fmt.Fprint(stderr, installUsage)
 		return nil, false
@@ -78,6 +81,14 @@ func runInit(args []string, stdout, stderr io.Writer) int {
 	o, ok := parseInstall("init", args, stderr)
 	if !ok {
 		return ExitUsage
+	}
+	if o.managed {
+		if o.agent != string(event.AgentClaudeCode) {
+			fmt.Fprintln(stderr, "owlid init: --managed is for claude-code (see docs/deploy/enforce.md for the other agents)")
+			return ExitUsage
+		}
+		printManaged(o, runtime.GOOS, stdout)
+		return ExitOK
 	}
 	if strings.Contains(filepath.ToSlash(o.exe), "/go-build") {
 		fmt.Fprintln(stderr, "owlid init: this binary is a temporary `go run` build; install owlid first or pass --exe")
