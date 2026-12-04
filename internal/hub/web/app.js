@@ -368,7 +368,9 @@ document.getElementById("signout").addEventListener("click", async () => {
 });
 document.addEventListener("click", (e) => {
   const a = e.target.closest("nav a");
-  if (a) { e.preventDefault(); go(a.getAttribute("href")); }
+  // Only this app's own pages are routed here; the console is a separate
+  // app and needs a real page load.
+  if (a && !a.getAttribute("href").startsWith("/console")) { e.preventDefault(); go(a.getAttribute("href")); }
 });
 window.addEventListener("popstate", route);
 route();
