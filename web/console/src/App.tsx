@@ -71,13 +71,12 @@ export function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <a className="brand" href="/console/"><img src="/assets/logo-on-dark.svg" alt="owlid" /></a>
+        <a className="brand" href="/console/"><img src="/assets/logo-on-dark.svg" alt="owlid" /><span className="product">console</span></a>
         <span className="spacer" />
         <a href="/"><Icon name="external" size={14} /> Approvals inbox</a>
         {me && <span className="who">{me.me.display} ({me.me.role})</span>}
       </header>
       <nav className="side" aria-label="Sections">
-        <div className="side-title">Owlid console</div>
         {groups.map((g) => (
           <div key={g || "home"}>
             {g && <div className="side-group">{g}</div>}
