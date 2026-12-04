@@ -118,14 +118,15 @@ function authPage(...kids) {
 const pages = {
   async login() {
     nav.hidden = true;
-    const next = new URLSearchParams(location.search).get("next") || "/";
+    // Signing in opens the console unless a link asked for a page (a request from WhatsApp or an assistant).
+    const next = new URLSearchParams(location.search).get("next") || "/console/";
     const btn = h("button", { class: "primary wide", onclick: async () => {
       btn.disabled = true;
       try {
         const begin = await api("/api/login/begin", { method: "POST", body: "{}" });
         const assertion = await usePasskey(begin.options);
         await api("/api/login/finish?ceremony=" + begin.ceremony, { method: "POST", body: JSON.stringify(assertion) });
-        location.replace(next.startsWith("/") ? next : "/");
+        location.replace(next.startsWith("/") && !next.startsWith("//") ? next : "/console/");
       } catch (e) { notify(e.status ? e.message : passkeyError(e)); btn.disabled = false; }
     } }, "Sign in with a passkey");
     authPage(h("h1", {}, "Sign in"), h("p", { class: "sub" }, "Approve your team's AI agents' risky actions."), inAppNote(), btn,
