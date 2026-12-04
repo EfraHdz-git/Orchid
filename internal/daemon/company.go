@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/gateway"
@@ -55,6 +56,13 @@ func (d *Daemon) callCompanyTool(ctx context.Context, req ipc.Request) ipc.Respo
 	res, err := d.Company().Call(ctx, req.Server, req.MCPTool, req.Args)
 	if err != nil {
 		return ipc.Response{Decision: &dec, Error: err.Error()}
+	}
+	if fs := gateway.ScanResult(req.Server, req.MCPTool, res, time.Now()); len(fs) > 0 { // before the result leaves the daemon
+		for i := range fs {
+			fs[i].Agent, fs[i].SessionID, fs[i].Project = string(agent), session, cwd
+			d.log.Warn("tool result scanned", "kind", fs[i].Kind, "server", req.Server, "tool", req.MCPTool)
+		}
+		d.reportSignals(fs, nil)
 	}
 	data, _ := json.Marshal(res)
 	return ipc.Response{Decision: &dec, Result: data}

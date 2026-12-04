@@ -153,6 +153,9 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 		return d.callCompanyTool(ctx, req)
 	case ipc.TypeContext:
 		return d.companyContext()
+	case ipc.TypeSignals:
+		d.reportSignals(req.Findings, nil)
+		return ipc.Response{}
 	case ipc.TypeResume:
 		n := d.contain.resume(req.ID)
 		d.log.Info("paused sessions resumed by the developer", "sessions", n)

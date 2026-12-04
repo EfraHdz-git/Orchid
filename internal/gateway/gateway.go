@@ -21,6 +21,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/adapter/argx"
 	"github.com/EfraHdz-git/owlid/internal/bundles"
 	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/monitor"
 	"github.com/EfraHdz-git/owlid/internal/version"
 )
 
@@ -48,6 +49,8 @@ type Options struct {
 	Pins *PinStore
 	// Company supplies the company catalog's tools (the daemon).
 	Company CompanySource
+	// Signal reports what the result scan found (to the daemon); nil: logged only.
+	Signal func([]monitor.Finding)
 }
 
 // Gateway is one MCP server fronting several upstream servers.
@@ -254,6 +257,15 @@ func (g *Gateway) call(ctx context.Context, up *upstream, tool string, raw json.
 	res, err := up.session.CallTool(ctx, &mcp.CallToolParams{Name: tool, Arguments: args})
 	if err != nil {
 		return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: up.name + ": " + err.Error()}}}, nil
+	}
+	if fs := ScanResult(up.name, tool, res, time.Now()); len(fs) > 0 {
+		for i := range fs {
+			fs[i].Agent, fs[i].SessionID, fs[i].Project = string(g.opts.Agent), g.session, g.opts.Cwd
+			g.opts.Log.Warn("tool result scanned", "kind", fs[i].Kind, "server", up.name, "tool", tool)
+		}
+		if g.opts.Signal != nil {
+			g.opts.Signal(fs)
+		}
 	}
 	return res, nil
 }
