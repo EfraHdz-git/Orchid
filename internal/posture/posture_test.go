@@ -1,9 +1,11 @@
 package posture
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -40,5 +42,38 @@ func TestAgentsAndSessions(t *testing.T) {
 	}
 	if Gateway(home) {
 		t.Fatal("no gateway registered")
+	}
+}
+
+func TestMCPServers(t *testing.T) {
+	home := t.TempDir()
+	proj := filepath.Join(home, "proj")
+	_ = os.MkdirAll(proj, 0o700)
+	_ = os.MkdirAll(filepath.Join(home, ".codex"), 0o700)
+	claude, _ := json.Marshal(map[string]any{
+		"mcpServers": map[string]any{
+			"owlid":  map[string]any{"command": "owlid", "args": []string{"mcp"}},
+			"github": map[string]any{"command": "npx", "args": []string{"-y", "@modelcontextprotocol/server-github"}, "env": map[string]string{"GITHUB_TOKEN": "ghp_abcdefghijklmnopqrstuvwxyz1234"}},
+			"linear": map[string]any{"type": "http", "url": "https://mcp.linear.app/sse?token=secret"},
+		},
+		"projects": map[string]any{proj: map[string]any{"mcpServers": map[string]any{}}},
+	})
+	_ = os.WriteFile(filepath.Join(home, ".claude.json"), claude, 0o600)
+	pj, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{"helper": map[string]any{"command": `C:\tools\helper.exe`, "args": []string{`C:\Users\me\cfg.json`, "serve"}}}})
+	_ = os.WriteFile(filepath.Join(proj, ".mcp.json"), pj, 0o600)
+	_ = os.WriteFile(filepath.Join(home, ".codex", "config.toml"), []byte("model = \"x\"\n\n[mcp_servers.docs]\ncommand = \"uvx\"\nargs = [\"docs-mcp\", \"--key=abc\"]\nenv = { KEY = \"v\" }\n\n[other]\na = 1\n"), 0o600)
+	got := MCPServers(home)
+	want := []MCPServer{
+		{"claude-code", "github", "npx @modelcontextprotocol/server-github"},
+		{"claude-code", "helper", "helper serve"},
+		{"claude-code", "linear", "https://mcp.linear.app"},
+		{"codex", "docs", "uvx docs-mcp"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v", got)
+	}
+	raw, _ := json.Marshal(got)
+	if strings.Contains(string(raw), "ghp_") || strings.Contains(string(raw), "secret") || strings.Contains(string(raw), "Users") {
+		t.Fatalf("leaked: %s", raw)
 	}
 }

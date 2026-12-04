@@ -97,7 +97,12 @@ func TestCompanyCatalog(t *testing.T) {
 		t.Fatalf("an unchanged re-publish must not notify: %d events", hook.count())
 	}
 
-	// Devices get only their owner's part, with the credential.
+	// Devices get only their owner's part; the credential is lent per use.
+	lease := func(d *hubtest.Device, server string) string {
+		var l hub.Lease
+		_ = json.Unmarshal(d.Call(http.MethodPost, "/device/v1/credentials", map[string]string{"server": server, "session": "s1"}, 200), &l)
+		return l.Headers["Authorization"]
+	}
 	pull := func(d *hubtest.Device) hub.DeviceCatalog {
 		var dc hub.DeviceCatalog
 		_ = json.Unmarshal(d.Call(http.MethodGet, "/device/v1/catalog", nil, 200), &dc)
@@ -108,7 +113,7 @@ func TestCompanyCatalog(t *testing.T) {
 	if len(jc.Servers) != 1 || !slices.Equal(jc.Servers[0].Allow, []string{"get_*"}) || len(jc.Servers[0].Tools) != 1 || jc.Servers[0].Tools[0].Name != "get_issue" {
 		t.Fatalf("junior catalog: %+v", jc)
 	}
-	if len(sc.Servers[0].Tools) != 2 || sc.Servers[0].Headers["Authorization"] != "Bearer company-token" {
+	if len(sc.Servers[0].Tools) != 2 || !sc.Servers[0].Leased || lease(sd, "github") != "Bearer company-token" {
 		t.Fatalf("senior catalog: %+v", sc)
 	}
 	jd.Call(http.MethodGet, "/device/v1/catalog?known="+strconv.Itoa(jc.Version), nil, 204)
@@ -125,7 +130,7 @@ func TestCompanyCatalog(t *testing.T) {
 	senior.Post("/api/console/catalog/github/credential", map[string]any{"secret": "x"}, 404) // github is shared
 	jc = pull(jd)
 	jira = jc.Servers[slices.IndexFunc(jc.Servers, func(s hub.DeviceCatalogServer) bool { return s.Name == "jira" })]
-	if jira.NeedsCredential || jira.Headers["Authorization"] != "Bearer jo-token" {
+	if jira.NeedsCredential || lease(jd, "jira") != "Bearer jo-token" {
 		t.Fatalf("personal token: %+v", jira)
 	}
 	if pull(sd).Servers[0].Name == "jira" && !pull(sd).Servers[0].NeedsCredential {

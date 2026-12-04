@@ -155,3 +155,10 @@ func (c *Client) WatchCatalog(ctx context.Context, log *slog.Logger, apply func(
 		}
 	}
 }
+
+// Lease borrows a company server's credential for an agent session.
+func (c *Client) Lease(ctx context.Context, server, session string) (map[string]string, time.Time, error) {
+	var l hub.Lease
+	err := c.call(ctx, c.http, http.MethodPost, "/device/v1/credentials", map[string]string{"server": server, "session": session}, &l)
+	return l.Headers, l.Expires, err
+}

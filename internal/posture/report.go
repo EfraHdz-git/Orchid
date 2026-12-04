@@ -27,6 +27,9 @@ type Report struct {
 	Profile      string    `json:"profile"`
 	Version      string    `json:"version"`
 	Unsupervised []Session `json:"unsupervised,omitempty"`
+	// MCPServers are the MCP servers configured for agents (name and what
+	// runs, nothing else), for the "new MCP server" hunt.
+	MCPServers []MCPServer `json:"mcp_servers"`
 }
 
 // Session is an agent session seen using tools.

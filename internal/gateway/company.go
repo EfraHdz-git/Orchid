@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"path"
 	"reflect"
 	"sort"
@@ -30,6 +31,7 @@ type CompanyServer struct {
 	Command         string            `json:"command,omitempty"`
 	Args            []string          `json:"args,omitempty"`
 	Headers         map[string]string `json:"headers,omitempty"`
+	Leased          bool              `json:"leased,omitempty"` // borrow the credential from the hub for each use
 	Allow           []string          `json:"allow"`
 	Tools           []ApprovedTool    `json:"tools"`
 	NeedsCredential bool              `json:"needs_credential,omitempty"`
@@ -67,6 +69,9 @@ type CompanyServerView struct {
 type Company struct {
 	Log  *slog.Logger
 	Pins *PinStore // first-use pins for command servers the hub could not list
+	// Lease borrows a leased server's credential from the hub for the
+	// agent session that needs it (leases.go).
+	Lease func(ctx context.Context, server, session string) (map[string]string, time.Time, error)
 
 	mu      sync.Mutex
 	version int
@@ -80,6 +85,7 @@ type companyUp struct {
 	tools   []*mcp.Tool
 	held    map[string]string
 	err     string
+	lease   lease
 }
 
 func (c *Company) log() *slog.Logger {
@@ -132,9 +138,15 @@ func (c *Company) Apply(ctx context.Context, cat CompanyCatalog) {
 }
 
 func (c *Company) connect(ctx context.Context, up *companyUp) error {
-	t, err := Server{Command: up.def.Command, Args: up.def.Args, URL: up.def.URL, Headers: up.def.Headers}.Transport()
-	if err != nil {
-		return err
+	var t mcp.Transport
+	if up.def.Leased && up.def.URL != "" {
+		t = &mcp.StreamableClientTransport{Endpoint: up.def.URL,
+			HTTPClient: &http.Client{Transport: leaseTransport{c: c, up: up, next: http.DefaultTransport}}}
+	} else {
+		var err error
+		if t, err = (Server{Command: up.def.Command, Args: up.def.Args, URL: up.def.URL, Headers: up.def.Headers}).Transport(); err != nil {
+			return err
+		}
 	}
 	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()

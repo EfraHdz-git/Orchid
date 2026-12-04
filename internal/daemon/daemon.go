@@ -81,7 +81,12 @@ type Hub interface {
 }
 
 // SetHub enrolls the daemon with a hub.
-func (d *Daemon) SetHub(h Hub) { d.hub = h }
+func (d *Daemon) SetHub(h Hub) {
+	d.hub = h
+	if l, ok := h.(leaser); ok {
+		d.Company().Lease = l.Lease // company credentials are borrowed from this hub
+	}
+}
 
 // New returns a daemon that records to store, in desk mode, with no notifier.
 func New(store *audit.Store, log *slog.Logger) *Daemon {

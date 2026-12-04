@@ -7,15 +7,16 @@ import (
 )
 
 // DeviceCatalogServer is what a device's gateway needs for one server: how
-// to reach it (with the owner's credential, decrypted for this request only),
-// which tools its owner may use, and the approved definitions.
+// to reach it, which tools its owner may use, and the approved definitions.
+// It carries no credential: Leased says the daemon must borrow one for
+// each use (leases.go).
 type DeviceCatalogServer struct {
 	Name    string            `json:"name"`
 	Title   string            `json:"title"`
 	URL     string            `json:"url,omitempty"`
 	Command string            `json:"command,omitempty"`
 	Args    []string          `json:"args,omitempty"`
-	Headers map[string]string `json:"headers,omitempty"`
+	Leased  bool              `json:"leased,omitempty"`
 	Allow   []string          `json:"allow"`
 	// Tools are the approved definitions; empty means the device pins the
 	// tools on first use (command servers the hub cannot start).
@@ -63,7 +64,7 @@ func (s *Server) deviceCatalog(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		_, sealed, _ := s.store.CatalogServerByName(ctx, c.Name)
-		headers, err := s.authHeaders(ctx, c, sealed, owner)
+		headers, err := s.authHeaders(ctx, c, sealed, owner) // only to learn whether one is needed and available
 		switch {
 		case errors.Is(err, errNeedsCredential):
 			ds.NeedsCredential = true
@@ -71,7 +72,7 @@ func (s *Server) deviceCatalog(w http.ResponseWriter, r *http.Request) {
 			s.log.Warn("catalog credential unavailable", "server", c.Name, "user", owner.Name, "err", err)
 			continue
 		}
-		ds.Headers = headers
+		ds.Leased = len(headers) > 0
 		out.Servers = append(out.Servers, ds)
 	}
 	writeJSON(w, out)

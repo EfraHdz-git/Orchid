@@ -106,6 +106,9 @@ rules:
 	if err != nil || cat == nil {
 		t.Fatalf("catalog: %v %v", cat, err)
 	}
+	if raw, _ := json.Marshal(cat); strings.Contains(string(raw), "company-token") || !cat.Servers[0].Leased {
+		t.Fatalf("the catalog must not carry the credential, only say it is leased: %s", raw)
+	}
 	if again, _ := c.FetchCatalog(ctx, cat.Version); again != nil {
 		t.Fatal("an unchanged catalog must not be sent again")
 	}
@@ -167,8 +170,31 @@ rules:
 	if err != nil || res.IsError || !strings.Contains(res.Content[0].(*mcp.TextContent).Text, "issue #7") {
 		t.Fatalf("allowed company call: %+v %v", res, err)
 	}
+	// The credential was borrowed for this agent session and recorded.
+	if !d.Company().HoldsCredential("github") {
+		t.Fatal("the daemon holds the lease while it is valid")
+	}
+	resp := d.Handle(ctx, ipc.Request{Type: ipc.TypeCallTool, Server: "github", MCPTool: "get_issue", Args: json.RawMessage(`{}`),
+		ToolCall: &event.ToolCall{Agent: event.AgentClaudeCode, SessionID: "sess-42", Cwd: home}})
+	if resp.Result == nil {
+		t.Fatalf("allowed call with a session: %+v", resp)
+	}
+	if l := admin.Get("/api/console/leases", 200); !strings.Contains(l, `"server":"github"`) || !strings.Contains(l, `"person":"jo"`) {
+		t.Fatalf("leases are recorded: %s", l)
+	}
+	junior.Get("/api/console/leases", 403)
+	// A stopped machine gets no new lease.
+	admin.Post("/api/console/devices/"+dev.ID+"/stop", map[string]any{"reason": "test"}, 200)
+	if _, _, err := c.Lease(ctx, "github", "s"); err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Fatalf("lease to a stopped machine: %v", err)
+	}
+	admin.Post("/api/console/devices/"+dev.ID+"/resume", map[string]any{}, 200)
+	if _, _, err := c.Lease(ctx, "github", "s"); err != nil {
+		t.Fatalf("lease after resume: %v", err)
+	}
+
 	// A direct IPC call to a tool the junior was not given is refused.
-	resp := d.Handle(ctx, ipc.Request{Type: ipc.TypeCallTool, Server: "github", MCPTool: "create_issue", Args: json.RawMessage(`{}`)})
+	resp = d.Handle(ctx, ipc.Request{Type: ipc.TypeCallTool, Server: "github", MCPTool: "create_issue", Args: json.RawMessage(`{}`)})
 	if resp.Result != nil {
 		t.Fatalf("a tool outside the junior's access must not run: %+v", resp)
 	}

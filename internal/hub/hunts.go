@@ -50,6 +50,9 @@ var hunts = []Hunt{
 	{ID: "gone-quiet", Title: "Machine gone quiet",
 		Hypothesis: "Supervision was removed on a machine that is still online: it keeps reporting, but its agents' activity dropped to almost nothing compared with its usual week.",
 		run:        huntGoneQuiet},
+	{ID: "new-mcp-server", Title: "New MCP server spreading",
+		Hypothesis: "A tool is spreading around the company catalog's review (a setup script, a README, a poisoned repository): an MCP server outside the catalog appeared on two or more machines within a week.",
+		run:        huntNewMCPServer},
 }
 
 func huntPoisonedRepo(ctx context.Context, s *Server) []StoredFinding {
