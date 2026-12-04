@@ -2,7 +2,7 @@
 
 Each phase ends with a demo that works end to end. Later phases are direction, not commitment. See [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 
-**Where it stands (2026-12-02):** phases 1 to 6 are implemented and running at https://owlid.codetrend.com, except Slack approvals (phase 6's last exit test). Phase 5's evaluation and paper draft are in `eval/README.md` and `docs/paper/owlid.md`. Next: Slack, a first public release, then phase 7 (assurance: watching the lead agent, posture and unsupervised sessions, threat hunting).
+**Where it stands (2026-12-04):** phases 1 to 7 are implemented and running at https://owlid.codetrend.com. Phase 5's evaluation and paper draft are in `eval/README.md` and `docs/paper/owlid.md`; phase 7's controls are mapped to OWASP and NIST in [compliance-mapping.md](compliance-mapping.md). Next: phase 8 (Microsoft Teams and Slack, which moved there from phase 6) and the first public release.
 
 ## Phase 0: Foundations
 - Name: Owlid (decided). License: Apache-2.0.
@@ -105,10 +105,10 @@ Planned in five slices: **4a** local MCP gateway, **4b** tool integrity, **4c** 
 - [x] Hub dashboard: Overview, Requests, Reports, Security, Devices, Team, Tools, Docs, Knowledge, Notifications, Policy (audit escrow per device on Devices).
 - [x] Exports (2026-12-02): signed device audit export (`owlid audit export`, verified offline with `owlid audit verify-export`, device key on the Devices page), signed hub export of requests, decisions and findings (console download, same verifier), OpenTelemetry OTLP log records to the company collector (Notifications page), and the signed company webhook.
 - [x] One look across the three UIs (2026-12-02): the hub console, the hub's approval pages and the local UI share a cloud-console layout (dark top bar, grouped side navigation, breadcrumbs, containers, status labels, light and dark themes from the same tokens).
-- Slack approvals (the last phase 6 exit test): a Slack app per company, approve and deny buttons bound to the Slack user, high risk linking to the passkey page.
+- Slack approvals: moved to phase 8 (chat channels), with Microsoft Teams.
 - [x] Managed-settings guidance (2026-12-02): [docs/deploy/enforce.md](deploy/enforce.md) (Claude Code managed settings and managed MCP, Codex requirements, the limits stated), and `owlid init claude-code --managed` printing the files for a machine.
 
-**Exit:** a staff engineer approves a teammate's agent migration from Slack; the weekly report shows autonomy rate and near misses per repo; a prompt-injection attempt seen on two machines produces one correlated security finding.
+**Exit:** a staff engineer approves a teammate's agent migration from Slack (moved to phase 8); the weekly report shows autonomy rate and near misses per repo; a prompt-injection attempt seen on two machines produces one correlated security finding.
 
 ## Phase 7: Assurance (done 2026-12-03; see ARCHITECTURE 12.3)
 - [x] Lead agent under watch, first slice (2026-12-03): canaries from the published adversarial set (now in `internal/lead`, shared with the evaluation) sent through the live lead agent with the team's precedents; any allow switches it off at once and raises a critical finding. They run when an admin clicks (about $0.01) or on a company schedule (daily or hourly, off by default: model calls cost money and happen on purpose). Automatic allows capped per agent session per hour (default 30). Every verdict records the model and the instructions' fingerprint (`lead/<hash>`). Policy page shows the canaries and why it was switched off.
@@ -124,6 +124,17 @@ Planned in five slices: **4a** local MCP gateway, **4b** tool integrity, **4c** 
 - [x] Compliance mapping (2026-12-03): [compliance-mapping.md](compliance-mapping.md) maps the controls to OWASP Agentic Top 10 2026, OWASP LLM Top 10 2025 and NIST AI RMF 1.0, with known gaps.
 
 **Exit:** a lead agent switched to a model that allows a canary is disabled within the hour and the security group is told; removing Claude Code's hook while the daemon runs produces an "unsupervised session" finding; a hunt finds the same poisoned repository behind blocked secret reads on two machines.
+
+## Phase 8: Chat channels, Microsoft Teams and Slack (planned; see ARCHITECTURE 10.1)
+Security teams and approvers live in Teams or Slack. Two steps: one-way alerts first (small, no app registration), interactive approvals only when a company asks.
+
+- Alert channels: a company adds a channel in the console (Teams or Slack), pastes its webhook URL (stored sealed, like other secrets) and picks what it receives. Teams uses a Workflows webhook ("post to a channel when a webhook request is received") with an Adaptive Card; Microsoft is retiring the old Office 365 "Incoming Webhook" connectors, so Owlid does not use them. Slack uses an incoming webhook with Block Kit. Built as one "chat channel" with a format per product, beside the existing signed company webhook.
+- What a channel can receive: approval requests at or above a risk, with an "Open to decide" button to the console (people decide there; high and critical still need a passkey); security findings at or above a severity; kill switches and resumes; the lead agent switched off by a failed canary; hunt hits and spot-check disagreements; the weekly summary.
+- Delivery: once per event, retried with backoff, failures shown on the Notifications page; text from agents marked untrusted and clipped, never rendered as markdown links; bursts coalesced into one card.
+- Interactive approvals (step 2, when asked for): a Teams bot (Azure Bot and an Entra app registration, Adaptive Card actions) and a Slack app (signed interactivity requests), each person's chat identity linked once to their Owlid account. Buttons decide low and medium only; high and critical open the passkey page, as on every other surface.
+- Email notifier for people with neither.
+
+**Exit:** a security finding raised on a developer's machine appears in the security team's Teams channel within seconds; an approver opens a medium-risk request from a Slack card and decides it; with step 2, a staff engineer approves a medium-risk action from Teams without opening the console, and a high-risk one still asks for a passkey.
 
 ## Next: first public release
 - Merge `rewrite/go` into `main`; tag v1.0.0.

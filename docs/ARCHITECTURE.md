@@ -1,6 +1,6 @@
 # Owlid v1 Architecture
 
-> Status: implemented through phase 6 (Slack approvals pending), see docs/ROADMAP.md; evaluation in eval/README.md; paper draft in docs/paper/owlid.md. Owlid was previously developed as "Orchid" (v0, Python);
+> Status: implemented through phase 7; phase 8 (Microsoft Teams and Slack channels, section 10.1) planned. See docs/ROADMAP.md; evaluation in eval/README.md; paper draft in docs/paper/owlid.md. Owlid was previously developed as "Orchid" (v0, Python);
 > that implementation is preserved under the `v0-python` tag. Project home: https://owlid.codetrend.com
 
 ## Architecture at a glance
@@ -31,7 +31,7 @@ AI coding agents are most useful when they run unattended and most dangerous at 
 
 1. **Rules settle the obvious cases** (deterministic, explainable, instant).
 2. **A lead agent handles the ambiguous ones** (optional LLM, bring your own model).
-3. **Humans are asked only about what is actually risky**, on whatever surface they are already using: the terminal, a phone, Slack, or their AI assistant (Claude, ChatGPT, Gemini).
+3. **Humans are asked only about what is actually risky**, on whatever surface they are already using: the terminal, a phone, Teams or Slack, or their AI assistant (Claude, ChatGPT, Gemini).
 
 Every decision is recorded in a tamper-evident audit log that doubles as a training dataset.
 
@@ -56,7 +56,7 @@ The same core scales from one developer to a team: in team mode, risky actions r
 | Mode | Who | Owlid's behavior |
 |---|---|---|
 | **Solo, at desk** | One developer, present | Logs everything, enforces critical rules, routes routine prompts to the agent's native UI, runs the attention router ("terminal 4 has waited 8 min"). |
-| **Solo, away** | One developer, away | Escalations go to remote surfaces: push, Slack, AI assistant. Unanswered approvals park instead of failing open. |
+| **Solo, away** | One developer, away | Escalations go to remote surfaces: push, Teams or Slack, AI assistant. Unanswered approvals park instead of failing open. |
 | **Team** | Developers plus approvers | Escalations route by risk ownership defined in repo policy (two-person rule supported). Hub provides inbox, audit, reports and exports. |
 
 Presence (present, away, unknown) is detected per machine from OS idle time (the daemon runs in the user's session, which makes this readable on Windows). In `auto` mode, the default, the developer counts as away after `away_after` (5 minutes) without input; `owlid away` and `owlid desk` are manual overrides. If the developer returns while a request waits on a remote surface, the request is withdrawn and answered at the desk instead. Unknown presence counts as desk. Presence is recorded on every audit entry. Escalations to other people ignore the developer's presence.
@@ -79,7 +79,7 @@ flowchart LR
   subgraph HUB["owlid hub (self-hosted or Owlid Cloud)"]
     I["inbox · routing · identity"]
     MCP["MCP server + MCP Apps card"]
-    NT["notifiers: Slack, ChatGPT Events,<br/>Claude trigger, ntfy, email"]
+    NT["notifiers: Teams, Slack, ChatGPT Events,<br/>Claude trigger, ntfy, email"]
     X["exports: OpenTelemetry, webhook, SIEM"]
     P["passkey approval page"]
   end
@@ -205,7 +205,7 @@ Implemented later (phases 4 to 6):
 - **Reports**: daily per-repository counts from devices, the autonomy rate and near misses, a weekly summary to admins.
 - **Exports**: signed hub export, OpenTelemetry (OTLP logs), with the signed device audit export on the CLI.
 
-Planned: Slack approvals, OIDC SSO, email notifier, per-surface rate limits and daily caps, Postgres for multi-instance hubs.
+Planned: Microsoft Teams and Slack channels with an email notifier (phase 8, section 10.1), OIDC SSO, per-surface rate limits and daily caps, Postgres for multi-instance hubs.
 
 ### 5.4 CLI
 
@@ -356,7 +356,7 @@ Routing inputs: tier, policy `escalate` rules, mode, presence, approver availabi
 | MCP Apps card in a chat client | no | yes | yes, with the WhatsApp code typed into the card | no (opens the passkey page) |
 | MCP tool call by an assistant | no | yes | yes, with the WhatsApp code | no (returns the passkey link) |
 | ntfy action (HMAC-signed) | yes | short | yes | no |
-| Slack button (SSO-bound user, planned) | yes | short | yes | configurable |
+| Teams or Slack button (chat identity linked to the Owlid account, phase 8, planned) | yes | short | yes | configurable |
 | ChatGPT MCP Events / Claude routine or scheduled task | yes | yes | **no** | **no** |
 | Company webhook (signed) | yes | short | no | no |
 | Lead agent (hub, opt-in) | no | yes (reason on the request) | low and medium, above a confidence threshold (actions and questions); deny at any tier below critical | no (recommends; a person's passkey decides) |
@@ -379,7 +379,7 @@ Teams assign each developer a **profile**: a named policy pack such as `junior`,
 | The override covers one void | One-time grant: exact action, same session, single use, expiring |
 | The receipt shows who authorized it | Audit records `decided_by: human:<approver>`, hash-chained and signed |
 
-Approvers do not walk to the developer's machine: they approve from their phone (ntfy, WhatsApp, Slack, an AI assistant card) or their workstation (hub inbox). When they are nearby, the **walk-up override** reproduces the register exactly: the developer's terminal or local UI shows a QR code, the approver scans it and approves with their own passkey.
+Approvers do not walk to the developer's machine: they approve from their phone (ntfy, WhatsApp, Teams or Slack, an AI assistant card) or their workstation (hub inbox). When they are nearby, the **walk-up override** reproduces the register exactly: the developer's terminal or local UI shows a QR code, the approver scans it and approves with their own passkey.
 
 Illustrative profile defaults (teams define their own):
 
@@ -435,11 +435,26 @@ MCP Events are implemented in Go as a thin layer in front of the MCP SDK on `/mc
 | Claude | Scheduled task (claude.ai "Scheduled") calling `inbox` with `since_minutes: 60` | hourly at most | works today with the connector, no code; **phone push verified 2026-11-30** |
 | Claude | Routine fired by the hub (`POST /v1/claude_code/routines/{id}/fire`); each person connects their routine and token in the console (or `owlid hub user claude`); the run calls `explain` and Claude pushes its one-line result | about 1 s after WhatsApp (measured) | **live, verified 2026-11-30** |
 | ChatGPT | MCP Events (`approval.requested`, and `owlid.notice` for news meant for the person; webhook delivery, Standard Webhooks signatures; Work plans) | about 1 s (measured) | **live, verified 2026-11-30** |
-| Any | WhatsApp (live), company webhook (live), ntfy (daemon), Slack and email (planned) | instant | baseline, no AI vendor dependency |
+| Any | WhatsApp (live), company webhook (live), ntfy (daemon), Microsoft Teams, Slack and email (phase 8, planned) | instant | baseline, no AI vendor dependency |
 
 **WhatsApp** uses the WhatsApp Business Cloud API with pre-approved templates (`owlid_request_quick`, `owlid_request_review`). Button taps reach only the number's webhook; its owner relays `owlid:` payloads to the hub (`POST /whatsapp/v1/relay`, HMAC-signed), and the hub checks the relay signature, its own payload MAC (bound to the approver's phone), the sender, the separation of duties and the tier.
 
 Events carry the request id, requester, device, the redacted action (marked untrusted: it comes from an agent), risk, rule, decision link and reminder count; assistants pull more through `explain`. Every AI-triggered run consumes the user's plan quota, so reminders are capped by the company schedule; coalescing bursts and per-surface daily caps are planned.
+
+### 10.1 Chat channels: Microsoft Teams and Slack (planned, phase 8)
+
+The company webhook already sends every request as signed JSON for a company's own systems. Chat channels are for people: the hub posts a card to a Teams or Slack channel, formatted for that product, for the events the company picks.
+
+| Step | Teams | Slack | Needs |
+|---|---|---|---|
+| 1. Alerts (one way) | Workflows webhook, Adaptive Card | Incoming webhook, Block Kit | a webhook URL pasted in the console |
+| 2. Approvals (interactive, on request) | Bot (Azure Bot, Entra app registration), card actions | Slack app, signed interactivity requests | an app per company, each person's chat identity linked once |
+
+**Events.** Approval requests at or above a chosen risk (the card carries the action, the risk, the rule, who asked and an "Open to decide" link), security findings at or above a chosen severity, containment (a machine or every machine stopped, and resumed), the lead agent switched off by a canary, hunt hits, spot-check disagreements, and the weekly summary. Each channel subscribes to its own set, so the security team's channel can take findings while a team's channel takes its requests.
+
+**Trust.** A chat channel is a notifier, never an authority: in step 1 nobody decides from the card, and in step 2 a button decides low and medium only, with the decision recorded and signed by the hub as for every other surface; high and critical always open the passkey page, verified on the device. Text that comes from agents (actions, findings' evidence) is marked untrusted, clipped and escaped, so an injected action cannot become a link or a mention in the channel. Webhook URLs are sealed at rest like other secrets, and a channel whose deliveries keep failing is shown on the Notifications page rather than retried forever.
+
+**Why not the old connectors.** Microsoft is retiring the Office 365 "Incoming Webhook" connectors for Teams in favor of Workflows, so Owlid targets Workflows webhooks from the start.
 
 ## 11. Data classes and transport
 
@@ -459,7 +474,7 @@ Redaction runs on the daemon before anything is queued: secret patterns, high-en
 | Threat | Mitigation |
 |---|---|
 | Prompt injection makes an LLM approve a risky action (lead agent or chat assistant reading attacker-controlled commands, diffs, files) | P1: models cannot decide high/critical; chat approvals need a user gesture (MCP Apps click, passkey) or an out-of-band one-time code. |
-| Spoofed or replayed approval | Approvals are bound to request id, signed (HMAC for ntfy, WebAuthn for passkeys, SSO identity for Slack), single use, and expire. Grants are tied to the exact tool-call hash. |
+| Spoofed or replayed approval | Approvals are bound to request id, signed (HMAC for ntfy, WebAuthn for passkeys, the linked chat identity for Teams and Slack), single use, and expire. Grants are tied to the exact tool-call hash. |
 | Shell obfuscation to slip past rules (chaining, `sh -c`, substitution, aliases) | Syntax-tree analysis of every sub-command; unanalyzable constructs escalate. |
 | Agent hook fails or is skipped (Codex fails open on hook errors and on untrusted hooks) | `owlid doctor` verifies each installed agent's hook; managed hooks (trusted by policy) in team deployments; security monitoring flags sessions with tool activity but no audit entries. |
 | Daemon down, crashed or upgrading | The hook enforces critical rules itself; everything else goes to the agent's own permission system. Never silent allow. |
