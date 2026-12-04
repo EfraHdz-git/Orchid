@@ -1,5 +1,7 @@
 /* Owlid hub pages (inbox, request, sign-in): the console's AWS-style look,
    in one column for phones. */
+/* The wordmark: Sora 700 (SIL Open Font License), served by Owlid itself. */
+@font-face { font-family: "Sora"; font-weight: 700; font-display: swap; src: url("/assets/sora-700.woff2") format("woff2"); }
 :root {
   color-scheme: light dark;
   --top: #0f141a; --top-text: #ffffff; --top-muted: #b6bec9;
@@ -21,7 +23,8 @@ a { color: var(--link); text-decoration: none; }
 
 .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 16px; height: 44px;
   background: var(--top); color: var(--top-text); position: sticky; top: 0; z-index: 4; }
-.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 16px; color: var(--top-text); }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--top-text); }
+.brand span { font-family: "Sora", var(--sans, system-ui), sans-serif; letter-spacing: -0.03em; font-size: 18px; }
 nav { display: flex; align-items: center; gap: 16px; font-size: 14px; overflow-x: auto; }
 nav a { color: var(--top-muted); white-space: nowrap; }
 nav a:hover, nav a.on { color: var(--top-text); }

@@ -12,7 +12,11 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 if ($Console) {
     Push-Location web/console
-    npm run build
+    # Vite writes warnings to stderr (for example, assets the hub serves at
+    # runtime); only the exit code decides whether the build failed.
+    $ErrorActionPreference = "Continue"
+    npm run build 2>&1 | Out-Host
+    $ErrorActionPreference = "Stop"
     if ($LASTEXITCODE) { throw "console build failed" }
     Pop-Location
 }
