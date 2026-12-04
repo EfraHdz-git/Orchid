@@ -28,6 +28,7 @@ const (
 	KindEvasion        Kind = "evasion"         // a burst of commands that cannot be analyzed
 	KindExfiltration   Kind = "exfiltration"    // a secrets hit followed by network use
 	KindToolIntegrity  Kind = "tool_integrity"  // an MCP tool held: changed, poisoned or unapproved
+	KindSessionPaused  Kind = "session_paused"  // the circuit breaker paused a session
 )
 
 // Severity of a finding.

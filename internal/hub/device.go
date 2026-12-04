@@ -142,6 +142,7 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 	wait, _ := strconv.Atoi(r.URL.Query().Get("wait"))
 	wait = min(max(wait, 0), 50)
 	deadline := time.After(time.Duration(wait) * time.Second)
+	woken := false
 	for {
 		woke := s.waitFor(d.ID) // registered before reading, so no decision is missed
 		pending, err := s.store.Undelivered(r.Context(), d.ID)
@@ -149,7 +150,7 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		if len(pending) > 0 || wait == 0 {
+		if len(pending) > 0 || wait == 0 || woken { // a wake with no decision is a control change (a stop)
 			out := make([]Decision, 0, len(pending))
 			for _, q := range pending {
 				d := Decision{RequestID: q.ID, DeviceID: q.DeviceID, Approved: q.Status == StatusApproved,
@@ -162,13 +163,14 @@ func (s *Server) deviceEvents(w http.ResponseWriter, r *http.Request) {
 				}
 				out = append(out, d)
 			}
-			writeJSON(w, map[string]any{"decisions": out})
+			writeJSON(w, map[string]any{"decisions": out, "controls": s.store.controls(r.Context(), d.ID)})
 			return
 		}
 		select {
 		case <-woke:
+			woken = true
 		case <-deadline:
-			writeJSON(w, map[string]any{"decisions": []Decision{}})
+			writeJSON(w, map[string]any{"decisions": []Decision{}, "controls": s.store.controls(r.Context(), d.ID)})
 			return
 		case <-r.Context().Done():
 			return

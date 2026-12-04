@@ -18,6 +18,15 @@ export function DevicesPage() {
   const [sel, setSel] = useState<DeviceRow | null>(null);
   const [armed, setArmed] = useState(false);
   const [err, setErr] = useState<unknown>();
+  const [reason, setReason] = useState("");
+  const [stopArmed, setStopArmed] = useState(false);
+  const contain = async (what: "stop" | "resume") => {
+    if (!sel) return;
+    try {
+      await api(`/api/console/devices/${sel.id}/${what}`, { method: "POST", body: JSON.stringify({ reason }) });
+      setReason(""); setStopArmed(false); setSel(null); reload();
+    } catch (e) { setErr(e); }
+  };
   const revoke = async () => {
     if (!sel) return;
     if (!armed) { setArmed(true); return; } // two-step, no dialog
@@ -77,6 +86,21 @@ export function DevicesPage() {
                 ["Owlid version", sel.posture.version],
                 ["Reported", ago(sel.posture.at)],
               ]} />
+            )}
+            <h2>Kill switch</h2>
+            {sel.stopped ? (
+              <>
+                <p className="err">Agents on this machine were stopped {ago(sel.stopped.at)} by {sel.stopped.by}: {sel.stopped.reason}. Every agent action is denied.</p>
+                <button className="primary" onClick={() => contain("resume")}>Resume agents</button>
+              </>
+            ) : (
+              <>
+                <p className="sub">Denies every agent action on this machine within seconds, until you resume it. The developer and admins are told why. Use it for a suspected compromise.</p>
+                <div className="toolbar">
+                  <input placeholder="Reason (the developer sees it)" value={reason} onChange={(e) => { setReason(e.target.value); setStopArmed(false); }} aria-label="Reason" />
+                  <button className="danger" disabled={!reason.trim()} onClick={() => stopArmed ? contain("stop") : setStopArmed(true)}>{stopArmed ? "Confirm stop" : "Stop agents"}</button>
+                </div>
+              </>
             )}
             <h2>Revoke</h2>
             <p className="sub">Revoking stops this device's token at once. Its agents fall back to local decisions until it is enrolled again with owlid login.</p>

@@ -67,7 +67,12 @@ type Client struct {
 	trust *trust.Store
 
 	settings settingsCache
+	controls func(hub.Controls) // kill switches from the hub (see OnControls)
 }
+
+// OnControls sets what to do with the hub's kill switches, delivered with
+// every long poll.
+func (c *Client) OnControls(fn func(hub.Controls)) { c.controls = fn }
 
 // New returns a client for an enrolled device.
 func New(l *Link) (*Client, error) {
@@ -145,6 +150,7 @@ func (c *Client) Run(ctx context.Context, log *slog.Logger, resolve func(hub.Dec
 	for ctx.Err() == nil {
 		var out struct {
 			Decisions []hub.Decision `json:"decisions"`
+			Controls  *hub.Controls  `json:"controls"`
 		}
 		if err := c.call(ctx, c.poll, http.MethodGet, "/device/v1/events?wait=50", nil, &out); err != nil {
 			if ctx.Err() != nil {
@@ -160,6 +166,9 @@ func (c *Client) Run(ctx context.Context, log *slog.Logger, resolve func(hub.Dec
 			continue
 		}
 		backoff = time.Second
+		if out.Controls != nil && c.controls != nil {
+			c.controls(*out.Controls)
+		}
 		var ack []string
 		for _, d := range out.Decisions {
 			switch {

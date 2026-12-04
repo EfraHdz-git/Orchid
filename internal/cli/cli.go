@@ -44,6 +44,7 @@ func commands() []command {
 		{name: "approvals", summary: "List waiting and parked approvals", run: runApprovals},
 		{name: "approve", summary: "Approve a request: owlid approve <id>", run: runResolve(true)},
 		{name: "deny", summary: "Deny a request: owlid deny <id>", run: runResolve(false)},
+		{name: "resume", summary: "Resume agent sessions the circuit breaker paused: owlid resume [session]", run: runResume},
 		{name: "notify", summary: "Set up or test notifications (ntfy, WhatsApp)", run: runNotify},
 		{name: "service", summary: "Start the daemon at logon: install, uninstall, status", run: runService},
 		{name: "ui", summary: "Open the local web UI (approvals, activity, sessions, policy tester)", run: runUI},

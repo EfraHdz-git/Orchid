@@ -93,6 +93,7 @@ func newRig(t *testing.T, profile string, before func(*hubtest.Env)) *leadRig {
 	r.d.SetHub(c)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
+	c.OnControls(r.d.ApplyControls) // as the daemon wires it
 	go c.Run(ctx, log, r.d.ResolveFromHub)
 	r.c, r.ctx = c, ctx
 	return r

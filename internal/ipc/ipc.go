@@ -29,6 +29,7 @@ const (
 	TypeSetMode   = "set_mode"
 	TypeApprovals = "approvals"
 	TypeResolve   = "resolve"
+	TypeResume    = "resume" // lift the circuit breaker's pauses (ID: one session, empty: all)
 	TypeUI        = "ui"
 	TypeCatalog   = "catalog"   // company MCP tools for a gateway (no credentials)
 	TypeCallTool  = "call_tool" // decide and forward a call to a company MCP server
@@ -64,7 +65,11 @@ type Status struct {
 	// SharesTask: the company's lead agent receives the developer's latest
 	// request with each escalation (shown so it is never a surprise).
 	SharesTask bool `json:"shares_task,omitempty"`
-	Open       int  `json:"open"` // waiting or parked approvals
+	// Stopped is why an admin's kill switch denies every agent action ("" when none).
+	Stopped string `json:"stopped,omitempty"`
+	// Paused lists agent sessions the circuit breaker paused.
+	Paused []string `json:"paused,omitempty"`
+	Open   int      `json:"open"` // waiting or parked approvals
 	// Attention lists signals worth a look (waiting requests, cross-session
 	// file conflicts, agents stuck retrying a blocked action).
 	Attention []attention.Signal `json:"attention,omitempty"`
