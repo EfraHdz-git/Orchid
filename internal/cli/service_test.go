@@ -17,6 +17,10 @@ func TestPlanServicePerOS(t *testing.T) {
 		!strings.Contains(add, "-WindowStyle Hidden") || len(win.files) != 0 || win.startNow == nil {
 		t.Fatalf("windows plan: %+v", win)
 	}
+	if tray := strings.Join(win.install[1], " "); !strings.Contains(tray, "/v OwlidTray") || !strings.Contains(tray, "'tray'") ||
+		len(win.remove) != 2 || win.startTray == nil {
+		t.Fatalf("windows tray autostart: %+v", win)
+	}
 
 	mac := planService("darwin", exe, home, log)
 	plist := mac.files[filepath.Join(home, "Library", "LaunchAgents", "dev.owlid.daemon.plist")]
@@ -29,6 +33,9 @@ func TestPlanServicePerOS(t *testing.T) {
 	unit := lin.files[filepath.Join(home, ".config", "systemd", "user", "owlid.service")]
 	if !strings.Contains(unit, "ExecStart="+exe+" daemon --log "+log) || strings.Join(lin.install[1], " ") != "systemctl --user enable --now owlid.service" {
 		t.Fatalf("linux plan: %+v", lin)
+	}
+	if d := lin.files[filepath.Join(home, ".config", "autostart", "owlid-tray.desktop")]; !strings.Contains(d, "Exec="+exe+" tray") {
+		t.Fatalf("linux tray autostart: %q", d)
 	}
 }
 

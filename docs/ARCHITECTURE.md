@@ -217,6 +217,7 @@ Planned: Microsoft Teams and Slack channels with an email notifier (phase 8, sec
 | `owlid run <cmd>` / `owlid shim add <name>` | Launch-time policy for tools without hooks |
 | `owlid login` | Enroll the device with a hub |
 | `owlid replay <file>` | Re-run recorded tool calls through the current policy (evaluation) |
+| `owlid tray` | The Owlid eye in the notification area (Windows, Linux): coral badge when approvals wait, a session is paused or agents are stopped, grey when the daemon is down (agents unsupervised); menu to open approvals or the console, switch desk or away, resume paused sessions, start the daemon. A separate process that only talks to the daemon over the local socket, so closing it never stops supervision; `owlid service install` starts it at logon |
 
 ## 6. Canonical event model
 

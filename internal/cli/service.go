@@ -27,11 +27,12 @@ Linux: systemd user unit.
 
 // servicePlan is what installing or removing autostart does on one OS.
 type servicePlan struct {
-	files    map[string]string // path -> content, written on install
-	install  [][]string        // commands run after writing files
-	remove   [][]string        // commands run on uninstall, before deleting files
-	status   []string          // command whose success means "installed"
-	startNow []string          // command that starts the daemon detached (Windows)
+	files     map[string]string // path -> content, written on install
+	install   [][]string        // commands run after writing files
+	remove    [][]string        // commands run on uninstall, before deleting files
+	status    []string          // command whose success means "installed"
+	startNow  []string          // command that starts the daemon detached (Windows)
+	startTray []string          // command that starts the tray icon now (Windows)
 }
 
 const winRunKey = `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
@@ -42,11 +43,17 @@ func planService(goos, exe, home, logPath string) servicePlan {
 		// The daemon is a console program; launching it through a hidden
 		// PowerShell Start-Process keeps a console window from appearing.
 		ps := fmt.Sprintf("Start-Process -WindowStyle Hidden -FilePath '%s' -ArgumentList 'daemon','--log','%s'", exe, logPath)
+		// The tray is its own process: closing it never stops supervision.
+		tray := fmt.Sprintf("Start-Process -WindowStyle Hidden -FilePath '%s' -ArgumentList 'tray'", exe)
 		return servicePlan{
-			install:  [][]string{{"reg", "add", winRunKey, "/v", "Owlid", "/t", "REG_SZ", "/d", `powershell.exe -NoProfile -WindowStyle Hidden -Command "` + ps + `"`, "/f"}},
-			remove:   [][]string{{"reg", "delete", winRunKey, "/v", "Owlid", "/f"}},
-			status:   []string{"reg", "query", winRunKey, "/v", "Owlid"},
-			startNow: []string{"powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps},
+			install: [][]string{
+				{"reg", "add", winRunKey, "/v", "Owlid", "/t", "REG_SZ", "/d", `powershell.exe -NoProfile -WindowStyle Hidden -Command "` + ps + `"`, "/f"},
+				{"reg", "add", winRunKey, "/v", "OwlidTray", "/t", "REG_SZ", "/d", `powershell.exe -NoProfile -WindowStyle Hidden -Command "` + tray + `"`, "/f"},
+			},
+			remove:    [][]string{{"reg", "delete", winRunKey, "/v", "Owlid", "/f"}, {"reg", "delete", winRunKey, "/v", "OwlidTray", "/f"}},
+			status:    []string{"reg", "query", winRunKey, "/v", "Owlid"},
+			startNow:  []string{"powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps},
+			startTray: []string{"powershell.exe", "-NoProfile", "-WindowStyle", "Hidden", "-Command", tray},
 		}
 	case "darwin":
 		plist := filepath.Join(home, "Library", "LaunchAgents", "dev.owlid.daemon.plist")
@@ -69,8 +76,10 @@ func planService(goos, exe, home, logPath string) servicePlan {
 		}
 	default: // linux and other systemd hosts
 		unit := filepath.Join(home, ".config", "systemd", "user", "owlid.service")
+		desktop := filepath.Join(home, ".config", "autostart", "owlid-tray.desktop") // the tray, in desktop sessions
 		return servicePlan{
-			files: map[string]string{unit: fmt.Sprintf(`[Unit]
+			files: map[string]string{desktop: fmt.Sprintf("[Desktop Entry]\nType=Application\nName=Owlid tray\nExec=%s tray\nX-GNOME-Autostart-enabled=true\n", exe),
+				unit: fmt.Sprintf(`[Unit]
 Description=Owlid supervision daemon for AI coding agents
 
 [Service]
@@ -149,6 +158,9 @@ func runService(args []string, stdout, stderr io.Writer) int {
 			if err := runCommand(plan.startNow[0], plan.startNow[1:]...); err != nil {
 				fmt.Fprintf(stderr, "owlid service: start now: %v\n", err)
 			}
+		}
+		if plan.startTray != nil {
+			_ = runCommand(plan.startTray[0], plan.startTray[1:]...) // a second tray exits on its own
 		}
 		fmt.Fprintln(stdout, "autostart installed; the daemon starts at logon (log: "+filepath.Join(dir, "daemon.log")+")")
 		return ExitOK

@@ -47,6 +47,7 @@ func commands() []command {
 		{name: "resume", summary: "Resume agent sessions the circuit breaker paused: owlid resume [session]", run: runResume},
 		{name: "notify", summary: "Set up or test notifications (ntfy, WhatsApp)", run: runNotify},
 		{name: "service", summary: "Start the daemon at logon: install, uninstall, status", run: runService},
+		{name: "tray", summary: "Show Owlid in the notification area (Windows, Linux): status, approvals, mode", run: runTray},
 		{name: "ui", summary: "Open the local web UI (approvals, activity, sessions, policy tester)", run: runUI},
 		{name: "profile", summary: "Choose a policy profile: admin, staff, senior, junior", run: runProfile},
 		{name: "doctor", summary: "Check health (exit 0 healthy, 1 degraded, 2 unhealthy)", run: runDoctor},
