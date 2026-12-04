@@ -146,7 +146,7 @@ func (s *Server) consoleOverview(w http.ResponseWriter, r *http.Request) {
 	byStatus, byVia, byRule := map[string]int{}, map[string]int{}, map[string]int{}
 	var waits []float64
 	waitByVia := map[string][]float64{}
-	today := time.Now().Truncate(24 * time.Hour)
+	today := startOfDay(time.Now(), r.URL.Query().Get("tz"))
 	decidedToday := 0
 	for _, req := range all {
 		if !visible(u, req) {
@@ -316,4 +316,16 @@ func sentence(m string) string {
 		m += "."
 	}
 	return m
+}
+
+// startOfDay is midnight of now's day for a viewer whose clock is tzOffset
+// minutes behind UTC (JavaScript's getTimezoneOffset: 360 in Mexico City);
+// without one, midnight UTC.
+func startOfDay(now time.Time, tzOffset string) time.Time {
+	off, err := strconv.Atoi(tzOffset)
+	if err != nil || off < -14*60 || off > 14*60 {
+		off = 0
+	}
+	shift := time.Duration(off) * time.Minute
+	return now.Add(-shift).Truncate(24 * time.Hour).Add(shift)
 }
