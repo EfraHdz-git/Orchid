@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ProfileEditor } from "./ProfileEditor";
+import { SpotChecks } from "./SpotChecks";
 import { useLoad } from "../App";
 import { ago, post, type LeadSettings, type LeadStatus, type Overview, type PolicyRule } from "../api";
 import { Empty, ErrorNote, Pill, tierTone } from "../ui";
@@ -56,7 +57,7 @@ function LeadAgent() {
         <p className="count" style={{ margin: 0 }}>
           This week: {st.week.triaged} escalations triaged; allowed {pct(st.week.allowed, st.week.triaged)}, denied {pct(st.week.denied, st.week.triaged)},
           passed to people {pct(st.week.deferred, st.week.triaged)}{st.week.errors ? `, ${st.week.errors} errors or refusals` : ""}.
-          {st.week.decided > 0 && ` People overruled ${st.week.overruled} of ${st.week.decided} of its recommendations.`} Drift is watched hourly (Security, Hunts).
+          {st.week.decided > 0 && ` People overruled ${st.week.overruled} of ${st.week.decided} of its recommendations.`}{st.week.reviewed > 0 && ` Spot checks: ${st.week.disputed} of ${st.week.reviewed} disputed.`} Drift is watched hourly (Security, Hunts).
         </p>
       )}
       {st && (
@@ -83,6 +84,7 @@ function LeadAgent() {
               </tbody>
             </table>
           )}
+          <SpotChecks admin={admin} />
         </div>
       )}
       <ErrorNote error={err} />

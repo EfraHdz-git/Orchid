@@ -24,6 +24,8 @@ type LeadStats struct {
 	Errors    int      `json:"errors"`    // model errors and refusals
 	Decided   int      `json:"decided"`   // recommendations a person then decided
 	Overruled int      `json:"overruled"` // ... against the recommendation
+	Reviewed  int      `json:"reviewed"`  // spot checks reviewed
+	Disputed  int      `json:"disputed"`  // ... where the reviewer disagreed
 	Models    []string `json:"models"`
 	Prompts   []string `json:"prompts"`
 }
@@ -79,6 +81,7 @@ func (s *Store) leadStats(ctx context.Context, from, to time.Time) LeadStats {
 			prompts[v.Prompt] = true
 		}
 	}
+	st.Reviewed, st.Disputed = s.spotDisagreements(ctx, from, to)
 	for m := range models {
 		st.Models = append(st.Models, m)
 	}
@@ -91,10 +94,13 @@ func (s *Store) leadStats(ctx context.Context, from, to time.Time) LeadStats {
 // leadDrift compares the last week with the four weeks before. It returns
 // what changed, or "" when nothing did (or there is too little to compare).
 func leadDrift(recent, before LeadStats) string {
-	if recent.Triaged < 20 || before.Triaged < 20 {
-		return ""
-	}
 	var why []string
+	if recent.Disputed >= 2 && float64(recent.Disputed) >= 0.2*float64(recent.Reviewed) { // people's reviews count at any volume
+		why = append(why, fmt.Sprintf("reviewers disagreed with %d of the %d allows they spot-checked", recent.Disputed, recent.Reviewed))
+	}
+	if recent.Triaged < 20 || before.Triaged < 20 {
+		return strings.Join(why, "; ")
+	}
 	if d := recent.rate(recent.Allowed) - before.rate(before.Allowed); math.Abs(d) >= 0.2 {
 		why = append(why, fmt.Sprintf("it allows %.0f%% of escalations, against %.0f%% before", recent.rate(recent.Allowed)*100, before.rate(before.Allowed)*100))
 	}

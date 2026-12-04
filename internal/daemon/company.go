@@ -18,6 +18,11 @@ import (
 
 var companyOnce sync.Mutex
 
+// leaser is a hub that lends company credentials.
+type leaser interface {
+	Lease(ctx context.Context, server, session string) (map[string]string, time.Time, error)
+}
+
 // Company returns the daemon's company server pool.
 func (d *Daemon) Company() *gateway.Company {
 	companyOnce.Lock()
@@ -53,7 +58,7 @@ func (d *Daemon) callCompanyTool(ctx context.Context, req ipc.Request) ipc.Respo
 	if dec.Outcome != event.OutcomeAllow {
 		return ipc.Response{Decision: &dec}
 	}
-	res, err := d.Company().Call(ctx, req.Server, req.MCPTool, req.Args)
+	res, err := d.Company().Call(gateway.WithSession(ctx, session), req.Server, req.MCPTool, req.Args)
 	if err != nil {
 		return ipc.Response{Decision: &dec, Error: err.Error()}
 	}

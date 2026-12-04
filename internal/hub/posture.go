@@ -66,7 +66,7 @@ var agentLabel = map[string]string{"claude-code": "Claude Code", "codex": "Codex
 func (s *Server) devicePosture(w http.ResponseWriter, r *http.Request) {
 	d := deviceOf(r)
 	var rep posture.Report
-	if decode(r, &rep) != nil || len(rep.Agents) > 10 || len(rep.Unsupervised) > 50 {
+	if decode(r, &rep) != nil || len(rep.Agents) > 10 || len(rep.Unsupervised) > 50 || len(rep.MCPServers) > 200 {
 		fail(w, http.StatusBadRequest, "a posture report is required")
 		return
 	}
@@ -77,6 +77,7 @@ func (s *Server) devicePosture(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.store.recordMCPServers(ctx, d.ID, rep.MCPServers)
 	var fresh []StoredFinding
 	base := StoredFinding{DeviceID: d.ID, OwnerID: d.UserID, Status: "open", Created: s.store.now()}
 	for _, a := range rep.Agents {

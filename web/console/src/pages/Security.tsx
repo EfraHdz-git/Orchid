@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useLoad } from "../App";
 import { ago, post, type Finding } from "../api";
 import { Drawer, Empty, ErrorNote, Fields, Pill, tierTone } from "../ui";
+import { Leases } from "./Leases";
 
 interface Stop { reason: string; by: string; at: string }
 interface Hunt { id: string; title: string; hypothesis: string; last_run: string; hits: number }
@@ -24,6 +25,8 @@ const kindLabel: Record<string, string> = {
   hunt_poisoned_repo: "Hunt: poisoned repository",
   hunt_burst: "Hunt: burst of risky actions",
   hunt_gone_quiet: "Hunt: machine gone quiet",
+  hunt_new_mcp_server: "Hunt: new MCP server spreading",
+  lead_spotcheck: "Reviewer disagreed with the lead agent",
 };
 
 export function SecurityPage() {
@@ -104,6 +107,7 @@ export function SecurityPage() {
           </div>
         ))}
       </div>
+      <Leases />
       <Drawer title="Finding" open={!!sel} onClose={() => setSel(null)}>
         {sel && (
           <>

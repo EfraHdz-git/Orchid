@@ -57,7 +57,8 @@ func (d *Daemon) WatchPosture(ctx context.Context) {
 func (d *Daemon) posture(now time.Time) posture.Report {
 	home := agentHome()
 	rep := posture.Report{Agents: posture.Agents(home, runtime.GOOS), Managed: posture.Managed(runtime.GOOS),
-		Gateway: posture.Gateway(home), Profile: policy.ActiveProfile(), Version: version.Get().Version}
+		Gateway: posture.Gateway(home), Profile: policy.ActiveProfile(), Version: version.Get().Version,
+		MCPServers: posture.MCPServers(home)}
 	since := now.Add(-15 * time.Minute)
 	sessions := posture.ClaudeSessions(home, since)
 	if len(sessions) == 0 {
