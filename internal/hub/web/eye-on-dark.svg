@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs><clipPath id="owlid-iris"><circle cx="32" cy="32" r="18.6"/></clipPath></defs>
+  <circle cx="32" cy="32" r="24" fill="none" stroke="#f2f3f5" stroke-width="12"/>
+  <g clip-path="url(#owlid-iris)">
+    <circle cx="32" cy="32" r="18.6" fill="#ff6a3d"/>
+    <circle cx="38.5" cy="36.5" r="6.4" fill="#0f141a"/>
+    <rect x="10" y="10" width="44" height="21" fill="#f2f3f5"/>
+  </g>
+</svg>

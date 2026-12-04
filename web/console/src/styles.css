@@ -37,15 +37,17 @@ textarea { width: 100%; min-height: 64px; }
 :focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 
 /* Frame: top bar, side navigation, content. */
-.shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); grid-template-rows: 40px 1fr; min-height: 100%; }
+.shell { display: grid; grid-template-columns: 260px minmax(0, 1fr); grid-template-rows: 56px 1fr; min-height: 100%; }
 .topbar { grid-column: 1 / -1; position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 16px; padding: 0 20px;
   background: var(--top); color: var(--top-text); }
-.topbar .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--top-text); }
-.topbar .brand img { height: 22px; width: auto; display: block; }
+.topbar .brand { display: flex; align-items: center; gap: 14px; color: var(--top-text); }
+.topbar .brand img { height: 32px; width: auto; display: block; }
+.topbar .brand .product { color: var(--top-muted); font-size: 17px; font-weight: 400; padding-left: 14px; border-left: 1px solid #414d5c; line-height: 22px; }
+.topbar a.brand, .topbar a.brand:hover { color: var(--top-text); }
 .topbar .spacer { flex: 1; }
 .topbar a, .topbar .who { color: var(--top-muted); font-size: 13px; white-space: nowrap; }
 .topbar a:hover { color: var(--top-text); }
-.side { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 0 24px; position: sticky; top: 40px; height: calc(100vh - 40px); overflow-y: auto; }
+.side { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 0 24px; position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; }
 .side-title { font-weight: 700; font-size: 18px; padding: 0 24px 14px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 .side-group { padding: 10px 24px 4px; font-weight: 700; font-size: 14px; color: var(--text); }
 .nav { all: unset; cursor: pointer; display: block; padding: 4px 24px 4px 36px; color: var(--muted); }
@@ -148,7 +150,7 @@ dt { color: var(--muted); font-weight: 700; } dd { margin: 0; overflow-wrap: any
 
 /* Phones: the side navigation becomes a scrolling row under the top bar. */
 @media (max-width: 900px) {
-  .shell { grid-template-columns: 1fr; grid-template-rows: 40px auto 1fr; }
+  .shell { grid-template-columns: 1fr; grid-template-rows: 56px auto 1fr; }
   .topbar .who { display: none; }
   .side { position: static; height: auto; display: flex; overflow-x: auto; padding: 6px 8px; border-right: none; border-bottom: 1px solid var(--line); }
   .side-title, .side-group, .side-foot { display: none; }

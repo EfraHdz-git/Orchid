@@ -94,6 +94,22 @@ function passkeyError(e) {
   return e.message || String(e);
 }
 
+// Sign-in and invite pages: a split screen, the brand on the left.
+function authPage(...kids) {
+  document.body.classList.add("auth");
+  const point = (title, text) => h("li", {}, h("strong", {}, title), h("span", {}, text));
+  fill(main, h("div", { class: "auth-grid" },
+    h("section", { class: "auth-brand" },
+      h("img", { class: "auth-logo", src: "/assets/logo-on-dark.svg", alt: "owlid" }),
+      h("p", { class: "auth-tag" }, "Your AI agents, supervised."),
+      h("ul", { class: "auth-points" },
+        point("Rules settle the obvious.", "Routine work runs without asking anyone."),
+        point("A lead agent triages the rest.", "Within the limits your company sets."),
+        point("People decide what is risky.", "With a passkey, verified on the developer's own machine.")),
+      h("img", { class: "auth-eye", src: "/assets/eye-on-dark.svg", alt: "" })),
+    h("section", { class: "auth-form" }, h("div", { class: "auth-card" }, ...kids))));
+}
+
 // ---- pages ----
 const pages = {
   async login() {
@@ -108,8 +124,7 @@ const pages = {
         location.replace(next.startsWith("/") ? next : "/");
       } catch (e) { notify(e.status ? e.message : passkeyError(e)); btn.disabled = false; }
     } }, "Sign in with a passkey");
-    fill(main, h("div", { class: "hero" }, h("img", { src: "/assets/favicon.svg", alt: "" }), h("h1", {}, "Owlid hub"),
-      h("p", { class: "sub" }, "Approve your team's AI agents' risky actions.")), inAppNote(), btn,
+    authPage(h("h1", {}, "Sign in"), h("p", { class: "sub" }, "Approve your team's AI agents' risky actions."), inAppNote(), btn,
       h("p", { class: "meta" }, "No passkey yet? Open the invite link your Owlid admin sent you; it creates one. Sign in only works on a device where you already created a passkey."));
   },
 
@@ -121,13 +136,13 @@ const pages = {
         const begin = await api("/api/register/begin", { method: "POST", body: JSON.stringify({ invite: token }) });
         const cred = await createPasskey(begin.options);
         await api(`/api/register/finish?ceremony=${begin.ceremony}&invite=${encodeURIComponent(token)}`, { method: "POST", body: JSON.stringify(cred) });
-        fill(main, h("div", { class: "hero" }, h("h1", {}, "Passkey created"),
-          h("p", { class: "sub" }, "You will confirm every approval with it. You can close this page.")),
+        authPage(h("h1", {}, "Passkey created"),
+          h("p", { class: "sub" }, "You will confirm every approval with it. You can close this page."),
           h("button", { class: "primary wide", onclick: () => go("/") }, "Open the inbox"));
       } catch (e) { notify(e.status ? e.message : passkeyError(e)); btn.disabled = false; }
     } }, "Create my passkey");
-    fill(main, h("div", { class: "hero" }, h("img", { src: "/assets/favicon.svg", alt: "" }), h("h1", {}, "Welcome to Owlid"),
-      h("p", { class: "sub" }, "Create a passkey on this phone or computer. It stays on your device; Owlid never sees it.")), inAppNote(), btn);
+    authPage(h("h1", {}, "Welcome to Owlid"),
+      h("p", { class: "sub" }, "Create a passkey on this phone or computer. It stays on your device; Owlid never sees it."), inAppNote(), btn);
   },
 
   async inbox() {
@@ -324,6 +339,7 @@ const pages = {
 let timer = null;
 async function route() {
   clearTimeout(timer);
+  document.body.classList.remove("auth");
   const p = location.pathname;
   nav.querySelectorAll("a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === p));
   try {

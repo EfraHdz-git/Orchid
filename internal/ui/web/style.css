@@ -19,9 +19,11 @@
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/20px var(--font); }
 
 /* Frame. */
-.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: 40px minmax(0, 1fr); height: 100%; }
+.shell { display: grid; grid-template-columns: 240px minmax(0, 1fr); grid-template-rows: 56px minmax(0, 1fr); height: 100%; }
 .topbar { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 20px; background: var(--top); color: var(--top-text); }
-.topbar .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.topbar .brand { display: flex; align-items: center; gap: 14px; }
+.topbar .brand img { display: block; height: 32px; width: auto; }
+.topbar .brand .product { color: var(--top-muted); font-size: 17px; font-weight: 400; padding-left: 14px; border-left: 1px solid #414d5c; line-height: 22px; }
 .topbar .spacer { flex: 1; }
 .topbar .who { color: var(--top-muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 0 24px; overflow-y: auto; display: flex; flex-direction: column; }
@@ -118,7 +120,7 @@ dt { color: var(--muted); font-weight: 700; } dd { margin: 0; word-break: break-
 
 /* Phones: the side navigation becomes a scrolling row under the top bar. */
 @media (max-width: 760px) {
-  .shell { grid-template-columns: 1fr; grid-template-rows: 40px auto minmax(0, 1fr); }
+  .shell { grid-template-columns: 1fr; grid-template-rows: 56px auto minmax(0, 1fr); }
   .side { flex-direction: row; overflow-x: auto; padding: 6px 8px; border-right: none; border-bottom: 1px solid var(--line); }
   .side-title, .side-group, .side-foot { display: none; }
   .nav { white-space: nowrap; gap: 6px; flex: none; padding: 6px 12px !important; }
