@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, type Overview } from "./api";
+import { api, post, type Overview } from "./api";
 import { Icon } from "./ui";
 import { OverviewPage } from "./pages/Overview";
 import { RequestsPage } from "./pages/Requests";
@@ -75,6 +75,7 @@ export function App() {
         <span className="spacer" />
         <a href="/"><Icon name="external" size={14} /> Approvals inbox</a>
         {me && <span className="who">{me.me.display} ({me.me.role})</span>}
+        <button className="signout" onClick={() => post("/api/logout", {}).catch(() => {}).finally(() => location.replace("/login"))}>Sign out</button>
       </header>
       <nav className="side" aria-label="Sections">
         {groups.map((g) => (
