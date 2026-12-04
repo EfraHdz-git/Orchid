@@ -47,6 +47,8 @@ textarea { width: 100%; min-height: 64px; }
 .topbar .spacer { flex: 1; }
 .topbar a, .topbar .who { color: var(--top-muted); font-size: 13px; white-space: nowrap; }
 .topbar a:hover { color: var(--top-text); }
+.topbar .signout { background: transparent; border: 1px solid #5f6b7a; color: var(--top-muted); border-radius: 16px; padding: 3px 12px; font: inherit; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.topbar .signout:hover { color: var(--top-text); border-color: var(--top-text); }
 .side { background: var(--panel); border-right: 1px solid var(--line); padding: 18px 0 24px; position: sticky; top: 56px; height: calc(100vh - 56px); overflow-y: auto; }
 .side-title { font-weight: 700; font-size: 18px; padding: 0 24px 14px; border-bottom: 1px solid var(--line); margin-bottom: 10px; }
 .side-group { padding: 10px 24px 4px; font-weight: 700; font-size: 14px; color: var(--text); }
