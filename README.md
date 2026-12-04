@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/owlid-logo-on-dark.svg">
-    <img src="docs/brand/owlid-logo.svg" alt="Owlid" width="120">
+    <img src="docs/brand/owlid-logo.svg" alt="Owlid" width="240">
   </picture>
 </p>
 
