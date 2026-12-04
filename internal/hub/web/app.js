@@ -97,15 +97,20 @@ function passkeyError(e) {
 // Sign-in and invite pages: a split screen, the brand on the left.
 function authPage(...kids) {
   document.body.classList.add("auth");
-  const point = (title, text) => h("li", {}, h("strong", {}, title), h("span", {}, text));
+  const plane = (label, title, tags) => h("li", {}, h("span", { class: "plane-label" }, label), h("strong", {}, title),
+    h("span", { class: "tags" }, tags.map((t) => h("span", { class: "tag" }, t))));
   fill(main, h("div", { class: "auth-grid" },
     h("section", { class: "auth-brand" },
       h("img", { class: "auth-logo", src: "/assets/logo-on-dark.svg", alt: "owlid" }),
       h("p", { class: "auth-tag" }, "Your AI agents, supervised."),
-      h("ul", { class: "auth-points" },
-        point("Rules settle the obvious.", "Routine work runs without asking anyone."),
-        point("A lead agent triages the rest.", "Within the limits your company sets."),
-        point("People decide what is risky.", "With a passkey, verified on the developer's own machine.")),
+      h("p", { class: "auth-lede" }, "One supervision layer for Claude Code, Codex and Cursor: what agents may do, who decides, and proof of every decision."),
+      h("ul", { class: "auth-planes" },
+        plane("User plane", "Agents keep working; people decide only what is risky.",
+          ["Rules", "Lead agent triage", "Passkey approvals", "Phone, WhatsApp, Claude, ChatGPT"]),
+        plane("Company plane", "One policy, one set of tools and knowledge for every agent.",
+          ["Role profiles", "Company MCP tools", "Shared knowledge", "Approver routing"]),
+        plane("Security plane", "Every action traceable, every risk contained.",
+          ["Signed audit trail", "Threat hunts", "Kill switches", "SIEM export"])),
       h("img", { class: "auth-eye", src: "/assets/eye-on-dark.svg", alt: "" })),
     h("section", { class: "auth-form" }, h("div", { class: "auth-card" }, ...kids))));
 }
