@@ -75,7 +75,7 @@ export function App() {
         <span className="spacer" />
         <a href="/"><Icon name="external" size={14} /> Approvals inbox</a>
         {me && <span className="who">{me.me.display} ({me.me.role})</span>}
-        <button className="signout" onClick={() => post("/api/logout", {}).catch(() => {}).finally(() => location.replace("/login"))}>Sign out</button>
+        <button className="signout" onClick={() => post("/api/logout", {}).catch(() => {}).finally(() => location.replace("/login?next=/console/"))}>Sign out</button>
       </header>
       <nav className="side" aria-label="Sections">
         {groups.map((g) => (
