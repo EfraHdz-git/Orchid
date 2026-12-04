@@ -85,6 +85,12 @@ func printStatus(w io.Writer, s *ipc.Status) {
 		if s.SharesTask {
 			fmt.Fprintln(w, "sharing:   your latest request in a session goes with each escalation to the company's lead agent (secrets masked, 300 characters)")
 		}
+		if s.Stopped != "" {
+			fmt.Fprintln(w, "STOPPED:   "+s.Stopped+" Every agent action is denied until an admin resumes it.")
+		}
+	}
+	for _, p := range s.Paused {
+		fmt.Fprintf(w, "paused:    session %s (circuit breaker); run `owlid resume` to continue\n", p)
 	}
 	for _, a := range s.Attention {
 		fmt.Fprintf(w, "attention: [%s] %s\n", a.Kind, a.Summary)
@@ -176,4 +182,28 @@ func walkupQR(id string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stderr, "owlid approvals: no open request %s\n", id)
 	return ExitError
+}
+
+// runResume lifts the circuit breaker's pauses: `owlid resume` (every
+// session) or `owlid resume <session>`. An admin's kill switch is not
+// lifted here; only an admin resumes it on the hub.
+func runResume(args []string, stdout, stderr io.Writer) int {
+	if len(args) > 1 {
+		fmt.Fprintln(stderr, "usage: owlid resume [session-id]")
+		return ExitUsage
+	}
+	id := ""
+	if len(args) == 1 {
+		id = args[0]
+	}
+	resp, err := callDaemon(ipc.Request{Type: ipc.TypeResume, ID: id})
+	if err != nil {
+		fmt.Fprintf(stderr, "owlid resume: %v\n", err)
+		return ExitError
+	}
+	fmt.Fprintln(stdout, "paused sessions resumed")
+	if resp.Status != nil && resp.Status.Stopped != "" {
+		fmt.Fprintln(stdout, "note: "+resp.Status.Stopped+" Only an admin can resume that, on the hub.")
+	}
+	return ExitOK
 }

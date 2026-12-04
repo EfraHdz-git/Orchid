@@ -57,6 +57,7 @@ type Daemon struct {
 
 	attention *attention.Router
 	monitor   *monitor.Monitor
+	contain   *containment
 
 	// hub, when this device is enrolled, receives escalations routed to
 	// approver groups and learns about requests answered locally.
@@ -102,6 +103,7 @@ func New(store *audit.Store, log *slog.Logger) *Daemon {
 		approvals: approval.NewManager(nil),
 		attention: attention.New(),
 		monitor:   monitor.New(),
+		contain:   newContainment(),
 	}
 }
 
@@ -151,6 +153,10 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 		return d.callCompanyTool(ctx, req)
 	case ipc.TypeContext:
 		return d.companyContext()
+	case ipc.TypeResume:
+		n := d.contain.resume(req.ID)
+		d.log.Info("paused sessions resumed by the developer", "sessions", n)
+		return ipc.Response{Status: d.status()}
 	case ipc.TypeResolve:
 		by := "local:" + d.user
 		if err := d.Resolve(req.ID, req.Approve, by, event.SurfaceLocalUI); err != nil {
@@ -164,7 +170,7 @@ func (d *Daemon) Handle(ctx context.Context, req ipc.Request) ipc.Response {
 
 func (d *Daemon) status() *ipc.Status {
 	eff := d.effective()
-	s := &ipc.Status{Version: version.Get().Version, Mode: eff.mode, Setting: d.currentMode(),
+	s := &ipc.Status{Paused: d.contain.pausedSessions(), Version: version.Get().Version, Mode: eff.mode, Setting: d.currentMode(),
 		Presence: eff.presence, Notifier: d.notifierName, AwayAfterSeconds: int(d.awayAfter.Seconds())}
 	if eff.known {
 		s.IdleSeconds = int(eff.idle.Seconds())
@@ -174,6 +180,7 @@ func (d *Daemon) status() *ipc.Status {
 		if t, ok := d.hub.(interface{ SharesTask() bool }); ok {
 			s.SharesTask = t.SharesTask()
 		}
+		s.Stopped = d.contain.stopped(&event.ToolCall{})
 	}
 	open := d.approvals.Open()
 	s.Open = len(open)
@@ -234,6 +241,7 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 		d.log.Error("audit append failed", "err", err, "tool_call", tc.ID)
 	}
 	d.securitySignals(tc, dec)
+	d.breaker(tc, dec)
 	for _, s := range d.attention.Observe(tc, dec) {
 		d.log.Info("attention", "kind", s.Kind, "summary", s.Summary)
 	}
@@ -241,6 +249,9 @@ func (d *Daemon) Decide(ctx context.Context, tc *event.ToolCall) event.Decision 
 }
 
 func (d *Daemon) decide(ctx context.Context, tc *event.ToolCall) event.Decision {
+	if dec, stop := d.containDecision(tc); stop { // a kill switch or a paused session: deny, before anything else
+		return dec
+	}
 	v := policy.NewEvaluator(d.policies.get(tc.Cwd)).Evaluate(tc)
 	dec := toDecision(tc.ID, v)
 	if v.Decision != policy.Escalate {

@@ -3,6 +3,7 @@ import { useLoad } from "../App";
 import { ago, post, type Finding } from "../api";
 import { Drawer, Empty, ErrorNote, Fields, Pill, tierTone } from "../ui";
 
+interface Stop { reason: string; by: string; at: string }
 interface Hunt { id: string; title: string; hypothesis: string; last_run: string; hits: number }
 
 const kindLabel: Record<string, string> = {
@@ -16,6 +17,7 @@ const kindLabel: Record<string, string> = {
   lead_canary: "Lead agent failed a canary",
   unhooked_agent: "Agent not hooked",
   unsupervised_session: "Unsupervised agent session",
+  session_paused: "Session paused by the circuit breaker",
   hunt_poisoned_repo: "Hunt: poisoned repository",
   hunt_burst: "Hunt: burst of risky actions",
   hunt_gone_quiet: "Hunt: machine gone quiet",
@@ -36,6 +38,9 @@ export function SecurityPage() {
   };
   const rows = data ?? [];
   const { data: huntList, reload: reloadHunts } = useLoad<Hunt[]>("/api/console/hunts", 60000);
+  const { data: containment, reload: reloadC } = useLoad<{ stop_all: Stop | null; devices: (Stop & { device: string })[] }>("/api/console/containment", 15000);
+  const [why, setWhy] = useState("");
+  const [armed, setArmed] = useState(false);
   const runHunts = () => post("/api/console/hunts", {}).then(() => { reloadHunts(); reload(); }, setErr);
   return (
     <>
@@ -66,6 +71,24 @@ export function SecurityPage() {
           </table>
         </div>
       )}
+      <h2>Kill switch</h2>
+      {containment?.stop_all ? (
+        <div className="card banner" style={{ borderColor: "var(--deny)" }}>
+          <span className="err"><strong>Every agent is stopped</strong> since {ago(containment.stop_all.at)} by {containment.stop_all.by}: {containment.stop_all.reason}.</span>
+          <button className="primary" onClick={() => post("/api/console/resume-all", {}).then(reloadC, setErr)}>Resume all agents</button>
+        </div>
+      ) : (
+        <div className="card">
+          <p className="sub" style={{ marginTop: 0 }}>For an incident: denies every agent action on every machine within seconds, until you resume. Everyone is told why.
+            {(containment?.devices.length ?? 0) > 0 && ` Stopped machines: ${containment!.devices.map((d) => d.device).join(", ")}.`}</p>
+          <div className="toolbar" style={{ margin: 0 }}>
+            <input placeholder="Reason (every developer sees it)" value={why} onChange={(e) => { setWhy(e.target.value); setArmed(false); }} aria-label="Reason" />
+            <button className="danger" disabled={!why.trim()} onClick={() => armed ? post("/api/console/stop-all", { reason: why }).then(() => { setWhy(""); setArmed(false); reloadC(); }, setErr) : setArmed(true)}>
+              {armed ? "Confirm: stop every agent" : "Stop all agents"}</button>
+          </div>
+        </div>
+      )}
+
       <h2>Hunts</h2>
       <p className="sub">Hypotheses tested across every machine each hour (database queries, no model calls). A hit becomes a finding above.</p>
       <div className="toolbar"><button onClick={runHunts}>Run hunts now</button></div>
