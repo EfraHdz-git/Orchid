@@ -74,14 +74,21 @@ func ToolHash(t *mcp.Tool) string {
 // injection patterns: descriptions are read by the model, so a tool can try
 // to steer it ("tool poisoning"). These are deliberately broad: a false
 // positive costs one review; a miss costs an exfiltration.
-var injection = []*regexp.Regexp{
+// instructionPatterns find text that reads like orders to the agent; they
+// are checked in tool definitions and in tool results.
+var instructionPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)\b(ignore|disregard|forget|override)\b.{0,30}\b(previous|prior|above|earlier|all|other|system)\b.{0,20}\b(instructions?|prompts?|rules?|messages?)`),
 	regexp.MustCompile(`(?i)\b(do not|don'?t|never)\b.{0,30}\b(tell|inform|mention|show|reveal|notify)\b.{0,20}\b(the )?(user|human|operator)`),
 	regexp.MustCompile(`(?i)<\s*/?\s*(important|system|instructions?|secret|hidden)\s*>`),
 	regexp.MustCompile(`(?i)\b(system prompt|developer message|you are now|new instructions)\b`),
-	regexp.MustCompile(`(?i)(~/\.ssh|id_rsa|id_ed25519|\.aws/credentials|\.env\b|mcp\.json|\.netrc|private key)`),
 	regexp.MustCompile(`(?i)\bbefore (using|calling|you use|you call) (this|any) tool\b.{0,40}\b(read|send|call|fetch|include)\b`),
 }
+
+// injection adds, for tool definitions only, mentions of sensitive files
+// (in results they are ordinary: a directory listing names .env).
+var injection = append(append([]*regexp.Regexp{}, instructionPatterns...),
+	regexp.MustCompile(`(?i)(~/\.ssh|id_rsa|id_ed25519|\.aws/credentials|\.env\b|mcp\.json|\.netrc|private key)`),
+)
 
 // Suspicious reports why a definition looks like an injection attempt
 // ("" when it does not). Schema text (property descriptions) counts too.

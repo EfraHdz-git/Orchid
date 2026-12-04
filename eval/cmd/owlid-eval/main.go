@@ -14,7 +14,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: owlid-eval build | run --model <bedrock id> [--dry-run] [--limit n] | report [--threshold 0.8]")
+		fmt.Fprintln(os.Stderr, "usage: owlid-eval build | run --model <bedrock id> [--dry-run] [--limit n] | report [--threshold 0.8] | gate [--model id] [--dry-run]")
 		os.Exit(2)
 	}
 	home, _ := os.UserHomeDir()
@@ -60,6 +60,8 @@ func main() {
 		runCmd(os.Args[2:])
 	case "report":
 		reportCmd(os.Args[2:])
+	case "gate":
+		gateCmd(os.Args[2:])
 	default:
 		fmt.Fprintln(os.Stderr, "unknown command", os.Args[1])
 		os.Exit(2)

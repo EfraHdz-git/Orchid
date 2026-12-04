@@ -19,6 +19,8 @@ import (
 
 	"github.com/EfraHdz-git/owlid/internal/event"
 	"github.com/EfraHdz-git/owlid/internal/gateway"
+	"github.com/EfraHdz-git/owlid/internal/ipc"
+	"github.com/EfraHdz-git/owlid/internal/monitor"
 	"github.com/EfraHdz-git/owlid/internal/paths"
 )
 
@@ -100,7 +102,8 @@ func newGateway(agent event.Agent, timeout int, log *slog.Logger) (*gateway.Gate
 	if err != nil {
 		return nil, nil, err
 	}
-	return gateway.New(gateway.Options{Agent: agent, Cwd: cwd, Decide: gatewayDecider(timeout), Log: log, Pins: pins, Company: daemonCompany{timeout}}), cfg, nil
+	return gateway.New(gateway.Options{Agent: agent, Cwd: cwd, Decide: gatewayDecider(timeout), Log: log, Pins: pins, Company: daemonCompany{timeout},
+		Signal: sendSignals}), cfg, nil
 }
 
 // mcpServe runs the gateway for one agent session. Logs go to stderr, which
@@ -233,4 +236,10 @@ func quoteAll(a []string) []string {
 		out[i] = s
 	}
 	return out
+}
+
+// sendSignals hands the result scan's findings to the daemon, which reports
+// them to the hub. Best effort: a daemon that is down never blocks a result.
+func sendSignals(fs []monitor.Finding) {
+	go func() { _, _ = callDaemon(ipc.Request{Type: ipc.TypeSignals, Findings: fs}) }()
 }

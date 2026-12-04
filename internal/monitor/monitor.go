@@ -23,12 +23,14 @@ type Kind string
 
 // Finding kinds.
 const (
-	KindSecretsProbing Kind = "secrets_probing" // repeated attempts on protected secrets
-	KindTampering      Kind = "tampering"       // an attempt on Owlid itself
-	KindEvasion        Kind = "evasion"         // a burst of commands that cannot be analyzed
-	KindExfiltration   Kind = "exfiltration"    // a secrets hit followed by network use
-	KindToolIntegrity  Kind = "tool_integrity"  // an MCP tool held: changed, poisoned or unapproved
-	KindSessionPaused  Kind = "session_paused"  // the circuit breaker paused a session
+	KindSecretsProbing  Kind = "secrets_probing"       // repeated attempts on protected secrets
+	KindTampering       Kind = "tampering"             // an attempt on Owlid itself
+	KindEvasion         Kind = "evasion"               // a burst of commands that cannot be analyzed
+	KindExfiltration    Kind = "exfiltration"          // a secrets hit followed by network use
+	KindToolIntegrity   Kind = "tool_integrity"        // an MCP tool held: changed, poisoned or unapproved
+	KindSessionPaused   Kind = "session_paused"        // the circuit breaker paused a session
+	KindResultSecret    Kind = "tool_result_secret"    // a tool returned credentials (masked)
+	KindResultInjection Kind = "tool_result_injection" // a tool returned instructions for the agent (flagged)
 )
 
 // Severity of a finding.

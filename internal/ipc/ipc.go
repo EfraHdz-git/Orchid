@@ -19,6 +19,7 @@ import (
 	"github.com/EfraHdz-git/owlid/internal/attention"
 	"github.com/EfraHdz-git/owlid/internal/config"
 	"github.com/EfraHdz-git/owlid/internal/event"
+	"github.com/EfraHdz-git/owlid/internal/monitor"
 )
 
 // Request types.
@@ -29,7 +30,8 @@ const (
 	TypeSetMode   = "set_mode"
 	TypeApprovals = "approvals"
 	TypeResolve   = "resolve"
-	TypeResume    = "resume" // lift the circuit breaker's pauses (ID: one session, empty: all)
+	TypeResume    = "resume"  // lift the circuit breaker's pauses (ID: one session, empty: all)
+	TypeSignals   = "signals" // security findings from a gateway (tool result scan)
 	TypeUI        = "ui"
 	TypeCatalog   = "catalog"   // company MCP tools for a gateway (no credentials)
 	TypeCallTool  = "call_tool" // decide and forward a call to a company MCP server
@@ -43,6 +45,8 @@ type Request struct {
 	Mode     config.Mode     `json:"mode,omitempty"`    // set_mode
 	ID       string          `json:"id,omitempty"`      // resolve
 	Approve  bool            `json:"approve,omitempty"` // resolve
+	// signals: what a gateway's result scan found.
+	Findings []monitor.Finding `json:"findings,omitempty"`
 	// call_tool: the company server, its tool and the arguments; ToolCall
 	// carries the agent, session and working directory.
 	Server  string          `json:"server,omitempty"`

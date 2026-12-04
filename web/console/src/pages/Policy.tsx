@@ -6,6 +6,8 @@ import { Empty, ErrorNote, Pill, tierTone } from "../ui";
 
 const models: [string, string][] = [["us.anthropic.claude-sonnet-5-5", "Claude Sonnet 5.5 (recommended: measured best value)"], ["us.anthropic.claude-opus-5-5", "Claude Opus 5.5"]];
 
+const pct = (n: number, of: number) => `${Math.round((n / Math.max(of, 1)) * 100)}%`;
+
 // LeadAgent is the company switch for the lead agent and its limits.
 function LeadAgent() {
   const { data: st, error, reload } = useLoad<LeadStatus>("/api/console/lead", 30000);
@@ -48,6 +50,13 @@ function LeadAgent() {
         <p className="err" style={{ margin: 0 }}>
           Switched off {ago(st.killed.at)} by a failed canary: it allowed <span className="mono">{st.killed.command}</span> ({Math.round(st.killed.confidence * 100)}%, {st.killed.model}).
           Review the finding on the Security page before turning it back on.
+        </p>
+      )}
+      {st && st.week.triaged > 0 && (
+        <p className="count" style={{ margin: 0 }}>
+          This week: {st.week.triaged} escalations triaged; allowed {pct(st.week.allowed, st.week.triaged)}, denied {pct(st.week.denied, st.week.triaged)},
+          passed to people {pct(st.week.deferred, st.week.triaged)}{st.week.errors ? `, ${st.week.errors} errors or refusals` : ""}.
+          {st.week.decided > 0 && ` People overruled ${st.week.overruled} of ${st.week.decided} of its recommendations.`} Drift is watched hourly (Security, Hunts).
         </p>
       )}
       {st && (

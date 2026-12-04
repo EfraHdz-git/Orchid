@@ -201,7 +201,9 @@ func (s *Server) consoleLead(w http.ResponseWriter, r *http.Request) {
 	if _, ok := s.requireUser(w, r); !ok {
 		return
 	}
+	now := s.store.now()
 	writeJSON(w, map[string]any{"settings": s.store.LeadSettings(r.Context()), "prompt": lead.PromptVersion,
+		"week":     s.store.leadStats(r.Context(), now.AddDate(0, 0, -7), now),
 		"canaries": s.store.recentCanaries(r.Context(), 9), "killed": json.RawMessage(nonEmpty(s.store.setting(r.Context(), "lead_killed")))})
 }
 

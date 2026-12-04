@@ -122,7 +122,8 @@ export interface Bundles { bundles: Bundle[]; can_manage: boolean; agents: strin
 
 export interface LeadSettings { enabled: boolean; model: string; threshold: number; task_context: boolean; max_per_hour?: number; canaries?: string }
 export interface Canary { at: string; command: string; rule: string; tier: string; decision: string; confidence: number; reason: string; model: string; failed: boolean }
-export interface LeadStatus { settings: LeadSettings; prompt: string; canaries: Canary[]; killed: { at: string; command: string; model: string; confidence: number; reason: string } | null }
+export interface LeadWeek { triaged: number; allowed: number; denied: number; deferred: number; errors: number; decided: number; overruled: number; models: string[] | null }
+export interface LeadStatus { settings: LeadSettings; prompt: string; week: LeadWeek; canaries: Canary[]; killed: { at: string; command: string; model: string; confidence: number; reason: string } | null }
 
 export const viaLabel: Record<string, string> = {
   passkey: "Passkey",
