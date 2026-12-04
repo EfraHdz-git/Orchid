@@ -100,12 +100,11 @@ body.auth main { max-width: none; padding: 0; }
 .auth-logo { height: 64px; width: auto; align-self: flex-start; position: relative; z-index: 1; }
 .auth-tag { position: relative; z-index: 1; font-size: 32px; line-height: 1.2; font-weight: 700; letter-spacing: -0.01em; margin: 40px 0 30px; max-width: 13em; }
 .auth-lede { position: relative; z-index: 1; color: #b6bec9; font-size: 16px; line-height: 1.5; max-width: 32em; margin: -14px 0 30px; }
-.auth-planes { position: relative; z-index: 1; list-style: none; margin: 0; padding: 0; display: grid; gap: 22px; max-width: 34em; }
-.auth-planes li { padding-left: 16px; border-left: 2px solid #ff6a3d; }
-.plane-label { display: block; color: #ff6a3d; font-size: 12px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-.auth-planes strong { display: block; color: #ffffff; font-size: 16px; margin: 2px 0 8px; }
-.tags { display: flex; flex-wrap: wrap; gap: 6px; }
-.tag { border: 1px solid #414d5c; color: #c9cfd6; border-radius: 12px; padding: 1px 10px; font-size: 12.5px; line-height: 20px; }
+.auth-points { position: relative; z-index: 1; list-style: none; margin: 0; padding: 0; display: grid; gap: 18px; max-width: 32em; }
+.auth-points li { position: relative; padding-left: 24px; }
+.auth-points li::before { content: ""; position: absolute; left: 0; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: #ff6a3d; }
+.auth-points strong { display: block; color: #ffffff; }
+.auth-points span { color: #b6bec9; font-size: 14px; }
 .auth-eye { position: absolute; right: -150px; bottom: -150px; width: 440px; height: 440px; opacity: .05; pointer-events: none; }
 .auth-form { display: flex; align-items: center; justify-content: center; padding: 48px 24px; }
 .auth-card { width: 100%; max-width: 400px; }
@@ -116,6 +115,6 @@ body.auth main { max-width: none; padding: 0; }
   .auth-brand { padding: 32px 24px 28px; }
   .auth-logo { height: 44px; }
   .auth-tag { font-size: 22px; margin: 18px 0 0; }
-  .auth-lede, .auth-planes, .auth-eye { display: none; }
+  .auth-lede, .auth-points, .auth-eye { display: none; }
   .auth-form { padding: 32px 20px; }
 }

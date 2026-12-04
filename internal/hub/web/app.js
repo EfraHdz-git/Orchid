@@ -97,20 +97,19 @@ function passkeyError(e) {
 // Sign-in and invite pages: a split screen, the brand on the left.
 function authPage(...kids) {
   document.body.classList.add("auth");
-  const plane = (label, title, tags) => h("li", {}, h("span", { class: "plane-label" }, label), h("strong", {}, title),
-    h("span", { class: "tags" }, tags.map((t) => h("span", { class: "tag" }, t))));
+  const point = (title, text) => h("li", {}, h("strong", {}, title), h("span", {}, text));
   fill(main, h("div", { class: "auth-grid" },
     h("section", { class: "auth-brand" },
       h("img", { class: "auth-logo", src: "/assets/logo-on-dark.svg", alt: "owlid" }),
       h("p", { class: "auth-tag" }, "Your AI agents, supervised."),
       h("p", { class: "auth-lede" }, "One supervision layer for Claude Code, Codex and Cursor: what agents may do, who decides, and proof of every decision."),
-      h("ul", { class: "auth-planes" },
-        plane("User plane", "Agents keep working; people decide only what is risky.",
-          ["Rules", "Lead agent triage", "Passkey approvals", "Phone, WhatsApp, Claude, ChatGPT"]),
-        plane("Company plane", "One policy, one set of tools and knowledge for every agent.",
-          ["Role profiles", "Company MCP tools", "Shared knowledge", "Approver routing"]),
-        plane("Security plane", "Every action traceable, every risk contained.",
-          ["Signed audit trail", "Threat hunts", "Kill switches", "SIEM export"])),
+      h("ul", { class: "auth-points" },
+        point("User plane: agents keep working, people decide what is risky.",
+          "Rules, lead agent triage, passkey approvals from a phone, WhatsApp, Claude or ChatGPT."),
+        point("Company plane: one policy, one set of tools for every agent.",
+          "Role profiles, company MCP tools, shared knowledge, routing to the right approvers."),
+        point("Security plane: every action traceable, every risk contained.",
+          "Signed audit trail, threat hunts, kill switches, export to your SIEM.")),
       h("img", { class: "auth-eye", src: "/assets/eye-on-dark.svg", alt: "" })),
     h("section", { class: "auth-form" }, h("div", { class: "auth-card" }, ...kids))));
 }
