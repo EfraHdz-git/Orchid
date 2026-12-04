@@ -19,7 +19,7 @@ function Bars({ data, label }: { data: [string, number][]; label: (k: string) =>
 }
 
 export function OverviewPage() {
-  const { data: o, error } = useLoad<Overview>("/api/console/overview", 10000);
+  const { data: o, error } = useLoad<Overview>("/api/console/overview?tz=" + new Date().getTimezoneOffset(), 10000); // "today" is the viewer's day
   if (error) return <ErrorNote error={error} />;
   if (!o) return <Empty>Loading...</Empty>;
   const open = Object.values(o.open_by_tier).reduce((a, b) => a + (b ?? 0), 0);
