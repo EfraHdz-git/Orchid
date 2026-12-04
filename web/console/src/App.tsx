@@ -71,7 +71,7 @@ export function App() {
   return (
     <div className="shell">
       <header className="topbar">
-        <a className="brand" href="/console/"><img src="/assets/favicon.svg" alt="" /><span>owlid</span></a>
+        <a className="brand" href="/console/"><img src="/assets/logo-on-dark.svg" alt="" /><span>owlid</span></a>
         <span className="spacer" />
         <a href="/"><Icon name="external" size={14} /> Approvals inbox</a>
         {me && <span className="who">{me.me.display} ({me.me.role})</span>}
